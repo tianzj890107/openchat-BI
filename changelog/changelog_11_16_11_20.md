@@ -91,6 +91,16 @@
 - 验证：tar 大小与 SHA256 和 `SHA256SUMS` 一致，`docker load` 与容器内 import 正常；
   仅打包，未部署、未重启服务、未改动服务器数据。
 
+### Teambition 迭代同步规范对齐（11-16）
+
+- `AGENTS.md` 增加「Teambition 迭代同步（按版本号）」小节：同步单位是 `ontology-vX.Y.Z`，一版一
+  任务，只同步用户当次点名的版本；目标与进展只取本仓库该版本的 GitLab Release，不据工作区、
+  changelog 或提交历史推断。
+- 规则主文档沿用同主目录下 `eimosp-ontology-agent/docs/teambition-sync.md`，本仓库差异只在父任务：
+  迭代挂 `#178` 下的迭代跟踪节点 `6ad0a1a94aece85c62bf39f2`；同时约定 `v0.1.11` 这类两条版本线
+  重名的版本号必须先确认归属。
+- 本次只改规则文档，未改代码与版本文档，未推送、未创建 MR/tag/Release、未部署。
+
 ## 补齐说明
 
 - 2026-11-16 补记：`11-09` 至 `11-13` 的周文件此前缺失，已按 Git 记录新建

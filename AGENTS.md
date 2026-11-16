@@ -78,6 +78,17 @@
 - 周 changelog 记录工程细节，版本文档只归纳最终用户可见能力、兼容变化、升级说明和验证结论。
 - 完整版本规则见 `docs/versions/versioning-policy.md`（`ontology-vMAJOR.MINOR.PATCH`；当前版本 `ontology-v0.1.14`）。
 
+## Teambition 迭代同步（按版本号）
+
+- 同步单位是迭代版本号 `ontology-vX.Y.Z`，一版一任务；只同步用户当次明确点名的版本，不扫描
+  全量、不自动补齐历史缺口。本仓库与 `eimosp-ontology-agent` 版本线独立编号且会出现同名版本
+  （`v0.1.11` 两边都有），用户只说版本号时先确认是哪条线。
+- 目标与进展只能取自本仓库该版本的 GitLab Release（与 `docs/versions/ontology-vX.Y.Z.md` 一致），
+  不据工作区、changelog 或提交历史推断；Release 缺失的版本不建任务，只报缺口。
+- 完整规则沿用 `../eimosp-ontology-agent/docs/teambition-sync.md`（同主目录下的规则主文档），差异
+  只在父任务：本仓库迭代挂 `#178` 下的迭代跟踪节点 `6ad0a1a94aece85c62bf39f2`。
+- 同步 Teambition 不等于发布：不改代码与版本文档，不 push、不打 tag、不建 Release、不部署。
+
 ## 版本升级强制规则（最高优先级）
 
 - Agent 不得自行判断并升级正式版本；只有用户在当前任务中明确指定目标版本（如“发布 ontology-v0.0.11”“版本升级到 ontology-v0.1.0”）时才能修改版本号。
