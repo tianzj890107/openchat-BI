@@ -1,7 +1,8 @@
 # 前端交付元数据：feature/demo_1021
 
 来源：[iba-demo](http://gitlab.boulderaitech.com/shimenglan/iba-demo/-/tree/feature/demo_1021)，
-当前 SDK 与模板配置固定 commit `325ffcd1022250affac987015b766d20d735efd6`（2026-11-09 同步）。
+当前 SDK 固定 commit `5bbfcf796d7a47d3e00dc649e8a811e096009290`，模板配置基线 `325ffcd1022250affac987015b766d20d735efd6`（2026-11-09），
+`template-registry.json` 于 2026-11-24 再同步到上游 `17b8342f6a3ebe6293c93cfaa600728ee805c80c`（补 `valueConfig`；措辞已于 11-23 同步）。
 `components.json`、`template-registry.json`、`insights.js` 和 `activate-rules.json`
 按上游同步；根激活规则及 AP 表格适配保留本项目接入。`insights.json` 由声明式 `insights.js` 转为 JSON。
 产品部分解通过组件公开的 `visualization.displayLimit.enabled=false` 关闭自动“其他”合并，SDK 不改。
