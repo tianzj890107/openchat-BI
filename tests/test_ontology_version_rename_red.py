@@ -182,7 +182,9 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
             tags,
             set(NEW_TAGS)
             | {LATEST_RELEASED_TAG, SKILL_PATCH_TAG, PROGRESS_PATCH_TAG,
-               RELEASED_MCP_TAG, RELEASED_COCKPIT_TAG, LOADING_PERFORMANCE_TAG} | {f"ontology-v0.1.{n}" for n in range(6,17)},
+               RELEASED_MCP_TAG, RELEASED_COCKPIT_TAG, LOADING_PERFORMANCE_TAG} | {f"ontology-v0.1.{n}" for n in range(6,17)}
+            # The pre-rename tag is kept as the historical source of v0.0.1.
+            | {"v0.1.0"},
         )
 
 
