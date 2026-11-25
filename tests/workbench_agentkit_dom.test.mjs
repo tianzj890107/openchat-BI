@@ -656,7 +656,13 @@ test('legacy assets appear in the new history, and a board question locates the 
     document.querySelector('.ak-turn-question').click();
     await new Promise((done) => setTimeout(done, 100));
     assert.equal(document.activeElement.textContent, '旧问题');
-    assert.equal(document.querySelector('[aria-label="问题定位"] button').textContent, '1. 旧问题');
+    // The thread no longer carries a question locator strip, and the session
+    // list has no delete (×) control.
+    assert.equal(document.querySelector('.ak-question-rail'), null);
+    assert.equal(
+      Array.from(document.querySelectorAll('.ak-session-items button')).some((button) => button.textContent.includes('×')),
+      false,
+    );
     const word = [...document.querySelectorAll('.ak-delivery button')].find((button) => button.textContent === '导出 Word');
     word.click();
     await new Promise((done) => setTimeout(done, 100));

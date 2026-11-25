@@ -508,7 +508,6 @@ export default function App({version}) {
               onNew={() => { startNew(); runtime.thread.composer.setText(""); setView("thread"); }}
               onSelect={(cid) => { void selectConversation(cid); setView("thread"); }}
               onRefresh={refreshConversations}
-              onRemoved={(cid) => { if (cid === activeConversation) startNew(); }}
             />
           </div>
           <nav className="ak-nav-footer" aria-label="工作台视图">
@@ -525,12 +524,6 @@ export default function App({version}) {
 
         <section className="ak-thread" data-agentkit-thread aria-label="对话">
           <SopBar key={`sop:${sessionId}`} sop={workbench.turns.at(-1)?.sop} status={workbench.status} />
-          {workbench.turns.some((turn) => turn.user) ? <nav className="ak-question-rail" aria-label="问题定位">
-            {workbench.turns.map((turn, index) => turn.user && <button type="button" key={turn.id}
-              className="ak-ghost" title={turn.user} aria-current={jump?.id === turn.id ? "location" : undefined}
-              aria-label={`第 ${index + 1} 轮：${turn.user}`}
-              onClick={() => jumpTo(turn.id)}>{index + 1}. {turn.user}</button>)}
-          </nav> : null}
           {handoffVisible ? (
             <HandoffBanner
               handoff={handoff}

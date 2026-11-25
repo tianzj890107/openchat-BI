@@ -163,3 +163,11 @@
 - 发布：annotated tag `ontology-v0.1.15` → `ce405db`（master 头部，补发式），`ontology-v0.1.16` → `2fd51cc`（工作台定版提交）；两个 tag 已推送，GitLab Release 已创建（仓库合计 27 个 Release），只新建、未覆盖或移动任何已有 tag/Release。
 - 备注：tag 创建后紧接的 `f9278ac` 仅修正 tag 集合测试（显式列入历史 `v0.1.0` 与 `ontology-v0.1.14`），按规则未移动已推送 tag；`ontology-v0.1.16` 位于 `feature/agentkit-ontology-workbench-spec`，合入 master 仍需 review MR。
 - 版本契约测试 31 项、路由测试 4 项、版本相关回归 8 项通过；本次不涉及部署。
+
+### 2026-11-25 工作台交互收敛：去掉问题条与蓝色链接标题、会话列表去掉删除叉号
+
+- 对话区不再显示「问题定位」条（`ak-question-rail`）：移除 App 中的轮次问题导航；报表配置弹层的步骤导航仍复用同名样式，未受影响。
+- 右栏「分析结果 · 按轮」的轮次问题标题改为普通文本按钮：去掉 `ak-link` 的蓝色与下划线，保留点击定位对话的行为。
+- 左栏会话列表去掉每行的删除（×）按钮及对应 `removeConversation` 调用与回收站确认逻辑；删除入口不再出现在工作台，回收站接口本身未改动。
+- 验证：Node 187 项、路由 4 项通过；产物重建（`workbench-agentkit.js` 785 KB / gzip 233 KB）。
+- 主要文件：`frontend/agentkit/{App.jsx,components/Board.jsx,components/SessionList.jsx,agentkit-theme.css}`、`tests/workbench_agentkit_{dom,shell}.test.mjs`。

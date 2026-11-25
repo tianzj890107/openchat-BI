@@ -1329,6 +1329,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
+  /* A board title, not a link: no accent colour, no underline. */
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .ak-turn-results-body {
@@ -1409,10 +1417,6 @@
   gap: 6px;
 }
 
-.ak-question-rail button[aria-current] {
-  color: var(--ak-accent);
-  background: var(--ak-accent-soft);
-}
 .ak-session-search {
   display: block;
   width: 100%;
@@ -1428,8 +1432,6 @@
 }
 .ak-session-row { display: flex; align-items: center; gap: 4px; }
 .ak-session-row .ak-session { flex: 1; min-width: 0; }
-.ak-trash-trigger { flex-shrink: 0; }
-
 .ak-main { position: relative; }
 .ak-divider {
   position: absolute;
@@ -1445,6 +1447,8 @@
 .ak-divider--thread {
   left: calc(var(--ak-sidebar-width) + (100% - var(--ak-sidebar-width)) * var(--ak-thread-ratio));
 }
+/* Step navigation shared by the report-config dialog; the conversation no
+ * longer renders a question locator strip. */
 .ak-question-rail {
   display: flex;
   flex: 0 0 auto;
@@ -1459,6 +1463,10 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.ak-question-rail button[aria-current] {
+  color: var(--ak-accent);
+  background: var(--ak-accent-soft);
 }
 .ak-user[data-question-anchor]:focus {
   outline: 2px solid var(--ak-accent);

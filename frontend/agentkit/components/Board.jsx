@@ -122,7 +122,7 @@ export default function Board({turns, status, onJump, onInsight, onPrefill, busy
               <details key={group.turn.id} className="ak-turn-results" open={isLatest}>
                 <summary className="ak-turn-results-head">
                   <span className="ak-turn-index">第 {group.index + 1} 轮</span>
-                  <button type="button" className="ak-link ak-turn-question" title="定位到对话"
+                  <button type="button" className="ak-turn-question" title="定位到对话"
                     aria-label={`定位到对话：${group.turn.user}`} onClick={(event) => {
                       event.preventDefault();
                       onJump(group.turn.id);

@@ -176,3 +176,24 @@ test('assistant bodies render markdown instead of raw markers', async () => {
   const js = await read('bi_agent/web/static/vendor/agentkit/workbench-agentkit.js');
   assert.match(js, /ak-markdown/);
 });
+
+test('the thread has no question strip and board titles are not links', async () => {
+  const app = await read('frontend/agentkit/App.jsx');
+  assert.ok(!/ak-question-rail/.test(app), 'question locator strip removed');
+
+  const board = await read('frontend/agentkit/components/Board.jsx');
+  assert.ok(!/ak-link[^\n]*ak-turn-question/.test(board), 'board turn title is not a link');
+
+  const css = await read('frontend/agentkit/agentkit-theme.css');
+
+  const start = css.indexOf('.ak-turn-question {');
+  const rule = css.slice(start, css.indexOf('}', start));
+  assert.ok(!/text-decoration/.test(rule), 'board title has no underline');
+  assert.ok(!/color:\s*var\(--ak-accent\)/.test(rule), 'board title is not accent-coloured');
+});
+
+test('the session list has no delete control', async () => {
+  const list = await read('frontend/agentkit/components/SessionList.jsx');
+  assert.ok(!/ak-trash-trigger/.test(list), 'no trash trigger');
+  assert.ok(!/移入回收站|removeConversation/.test(list), 'no delete action in the list');
+});
