@@ -51,11 +51,18 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
   const selectedRepo = pairs.find((pair) => pair.value === values.ontology);
   const isRemote = Boolean(selectedRepo || (production?.value && values.ontology === production.value));
   const genericDoris = data.doris?.value && values.database === data.doris.value && !isRemote;
-  const ontologyOptions = optionsWithActive(data.ontology?.options, values.ontology,
-    (value) => pairs.find((pair) => pair.value === value)?.name || (value === production?.value ? production.label : ""));
+  // Local files show their basename; platform entries are explicit so a local
+  // session still sees 本体平台 as a switchable target.
+  const ontologyOptions = optionsWithActive(data.ontology?.options, values.ontology, (value) => {
+    const remote = pairs.find((pair) => pair.value === value);
+    if (remote) return `${remote.name}（平台）`;
+    if (value === production?.value) return `${production.label}（平台）`;
+    if (/\.(xlsx|xlsm|xls)$/i.test(value)) return value.split("/").pop();
+    return value;
+  });
   const databaseOptions = optionsWithActive(data.database?.options, values.database, (value) => {
     const related = pairs.find((pair) => pair.databaseValue === value);
-    if (related) return related.dorisDatabase || related.name;
+    if (related) return `${related.dorisDatabase || related.name}（平台）`;
     return value === data.doris?.value ? "Doris" : "";
   });
 

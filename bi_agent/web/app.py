@@ -1539,6 +1539,41 @@ def put_config_endpoint(req: ConfigUpdate) -> JSONResponse:
     })
 
 
+_PLATFORM_CATALOG_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_PLATFORM_CATALOG_TTL = 60.0
+
+
+def _platform_catalog_client() -> Optional[RemoteOntologyClient]:
+    """A platform client even when the active session is a local Excel source.
+
+    Settings must be able to switch local → 本体平台; that needs the platform
+    repository catalog, which used to be fetched only when the session already
+    was remote. Returns None when the environment has no platform base URL.
+    """
+    if not os.environ.get("ONTOLOGY_BASE_URL", "").strip():
+        return None
+    try:
+        return RemoteOntologyClient.from_env()
+    except Exception:  # invalid/partial platform env must not break settings
+        return None
+
+
+def _platform_repositories(client: RemoteOntologyClient) -> list[dict[str, Any]]:
+    key = f"{getattr(client, 'base_url', '')}:{getattr(client, 'repository_id', '')}"
+    cached = _PLATFORM_CATALOG_CACHE.get(key)
+    if cached is not None and time.monotonic() - cached[0] < _PLATFORM_CATALOG_TTL:
+        return list(cached[1])
+    try:
+        repositories = _remote_repository_catalog(client)
+    except Exception:
+        # A dead manager must not make every settings open wait for the timeout;
+        # remember the failure for the same cooldown window.
+        _PLATFORM_CATALOG_CACHE[key] = (time.monotonic(), [])
+        raise
+    _PLATFORM_CATALOG_CACHE[key] = (time.monotonic(), list(repositories))
+    return repositories
+
+
 def _remote_repository_catalog(client: RemoteOntologyClient) -> list[dict[str, Any]]:
     """Return the complete remote catalog with stable paired source values."""
     repositories: list[dict[str, Any]] = []
@@ -2002,6 +2037,9 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
     # documented manager endpoint. Keep the local Excel entries as offline
     # fallbacks, and expose each remote repository by its stable id.
     remote_repositories: list[dict[str, Any]] = []
+    platform_client = source.remote_ontology
+    if platform_client is None:
+        platform_client = _platform_catalog_client()
     if source.remote_ontology is not None:
         # Do not make every settings-page open wait for a dead manager
         # endpoint. Retry after a short cooldown so recovery is picked up
@@ -2042,6 +2080,13 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
                 "value": f"{REMOTE_ONTOLOGY_PREFIX}{repository_id}",
                 "databaseValue": f"{REMOTE_DORIS_PREFIX}{repository_id}",
             }]
+    elif platform_client is not None:
+        # Local session with a configured platform: still offer the platform
+        # repositories so the user can switch back to 本体平台.
+        try:
+            remote_repositories = _platform_repositories(platform_client)
+        except OntologyApiError:
+            remote_repositories = []
     if remote_repositories:
         # Keep the original local Excel sources and append the real remote
         # repository catalog. Repository IDs remain internal option values.
