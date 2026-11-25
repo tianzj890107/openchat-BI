@@ -171,3 +171,11 @@
 - 左栏会话列表去掉每行的删除（×）按钮及对应 `removeConversation` 调用与回收站确认逻辑；删除入口不再出现在工作台，回收站接口本身未改动。
 - 验证：Node 187 项、路由 4 项通过；产物重建（`workbench-agentkit.js` 785 KB / gzip 233 KB）。
 - 主要文件：`frontend/agentkit/{App.jsx,components/Board.jsx,components/SessionList.jsx,agentkit-theme.css}`、`tests/workbench_agentkit_{dom,shell}.test.mjs`。
+
+### 2026-11-25 看板轮次标题：整行只折叠，跳转改为悬浮按钮
+
+- 「分析结果 · 按轮」的轮次标题行恢复为纯折叠行为：点击整行只展开/收起该轮看板，不再跳转对话。
+- 标题行右侧新增「跳转到会话」按钮，鼠标悬浮在标题行时才显示（键盘 focus 亦显示；无 hover 的触屏设备常显），点击后才定位对话中的对应轮次。
+- 轮次问题文字改为普通文本（`span`），不再是链接样式；`ak-turn-jump` 保留 `aria-label`/`title` 便于读屏与悬浮提示。
+- 验证：Node 187 项、路由 4 项通过；jsdom 用例断言「整行点击不跳转、跳转按钮才定位」。产物重建（785 KB / gzip 233 KB）。
+- 主要文件：`frontend/agentkit/components/Board.jsx`、`frontend/agentkit/agentkit-theme.css`、`tests/workbench_agentkit_{dom,shell}.test.mjs`。

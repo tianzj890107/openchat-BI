@@ -120,13 +120,18 @@ export default function Board({turns, status, onJump, onInsight, onPrefill, busy
             const isLatest = position === groups.length - 1;
             return (
               <details key={group.turn.id} className="ak-turn-results" open={isLatest}>
-                <summary className="ak-turn-results-head">
+                <summary className="ak-turn-results-head" title="展开/收起本轮看板">
                   <span className="ak-turn-index">第 {group.index + 1} 轮</span>
-                  <button type="button" className="ak-turn-question" title="定位到对话"
-                    aria-label={`定位到对话：${group.turn.user}`} onClick={(event) => {
+                  {/* The row itself only toggles the section; jumping to the
+                      conversation is an explicit, hover-revealed button. */}
+                  <span className="ak-turn-question">{group.turn.user}</span>
+                  <button type="button" className="ak-turn-jump"
+                    aria-label={`跳转到会话：${group.turn.user}`} title="跳转到会话"
+                    onClick={(event) => {
                       event.preventDefault();
+                      event.stopPropagation();
                       onJump(group.turn.id);
-                    }}>{group.turn.user}</button>
+                    }}>跳转到会话</button>
                 </summary>
                 <div className="ak-turn-results-body">
                   {group.items.map((item) => (

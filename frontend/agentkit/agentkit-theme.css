@@ -1300,7 +1300,7 @@
 
 .ak-turn-results-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   padding: 9px 12px;
   cursor: pointer;
@@ -1325,18 +1325,51 @@
 }
 
 .ak-turn-question {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
   /* A board title, not a link: no accent colour, no underline. */
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: inherit;
-  font-family: inherit;
-  text-align: left;
+}
+
+/* Hover-revealed jump button; the row itself only toggles the section. */
+.ak-turn-jump {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid var(--ak-border-strong);
+  border-radius: 999px;
+  background: var(--ak-panel);
+  color: var(--ak-text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
   cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
+}
+
+.ak-turn-results-head:hover .ak-turn-jump,
+.ak-turn-results-head:focus-within .ak-turn-jump {
+  opacity: 1;
+  visibility: visible;
+}
+
+.ak-turn-jump:hover {
+  color: var(--ak-accent);
+  border-color: var(--ak-accent);
+}
+
+/* Touch devices have no hover: keep the action reachable. */
+@media (hover: none) {
+  .ak-turn-jump {
+    opacity: 1;
+    visibility: visible;
+  }
 }
 
 .ak-turn-results-body {

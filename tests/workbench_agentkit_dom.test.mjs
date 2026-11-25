@@ -653,7 +653,14 @@ test('legacy assets appear in the new history, and a board question locates the 
     assert.match(document.querySelector('.ak-assistant').textContent, /旧结论/);
     assert.doesNotMatch(document.querySelector('.ak-assistant').textContent, /throw 1/);
     assert.match(document.querySelector('.ak-board table').textContent, /华东/);
-    document.querySelector('.ak-turn-question').click();
+    // The row toggles the section; jumping is an explicit button on the right.
+    assert.equal(document.querySelector('.ak-turn-question').tagName, 'SPAN');
+    const jump = document.querySelector('.ak-turn-jump');
+    assert.ok(jump, 'hover jump button rendered');
+    document.querySelector('.ak-turn-results-head').click();
+    await new Promise((done) => setTimeout(done, 100));
+    assert.notEqual(document.activeElement.textContent, '旧问题', 'row click must not jump');
+    jump.click();
     await new Promise((done) => setTimeout(done, 100));
     assert.equal(document.activeElement.textContent, '旧问题');
     // The thread no longer carries a question locator strip, and the session

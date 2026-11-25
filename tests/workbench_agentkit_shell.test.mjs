@@ -183,6 +183,12 @@ test('the thread has no question strip and board titles are not links', async ()
 
   const board = await read('frontend/agentkit/components/Board.jsx');
   assert.ok(!/ak-link[^\n]*ak-turn-question/.test(board), 'board turn title is not a link');
+  // The row only toggles; a hover-revealed button jumps to the conversation.
+  assert.match(board, /<span className="ak-turn-question">/);
+  assert.match(board, /className="ak-turn-jump"/);
+  const boardCss = await read('frontend/agentkit/agentkit-theme.css');
+  assert.match(boardCss, /\.ak-turn-results-head:hover \.ak-turn-jump/);
+  assert.match(boardCss, /\.ak-turn-jump \{[^}]*visibility: hidden/s);
 
   const css = await read('frontend/agentkit/agentkit-theme.css');
 
