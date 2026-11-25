@@ -155,3 +155,11 @@
 
 - 部署发送/停止按钮靠右的修复；`/workbench` 等页面与 CSS 规则验证通过，未触碰 8765。
 - 主要文件：`DEPLOYMENT.md`（§9）。
+
+### 2026-11-25 发布 ontology-v0.1.15 与 ontology-v0.1.16（两个 PATCH）
+
+- 用户明确授权只发 PATCH，并按建议发两个：`ontology-v0.1.15` 覆盖 master 上尚未发版的驾驶舱/商机 V3-V2、共同分析排版、Process360 客户 schema 与客户镜像本体；`ontology-v0.1.16` 覆盖 AgentKit 工作台（`/workbench` 切换、`/workbench-legacy` 恢复 demo2 `07ac670`、assistant-ui 运行时、结果/证据/本体子图、V6.1 交接、按轮看板与历史恢复）。
+- 版本面统一到 `0.1.16`：`pyproject.toml`、`bi_agent/__init__.py`、`open_claude/__init__.py`、`APP_VERSION`、`frontend/package.json`/`package-lock.json`、`frontend/src/main.jsx`、`frontend/src/shell.html`；新增 `docs/versions/ontology-v0.1.15.md`、`ontology-v0.1.16.md`，同步版本索引、根 README、AGENTS 与版本契约测试；重建 Pro UI 产物使其与源码一致。
+- 发布：annotated tag `ontology-v0.1.15` → `ce405db`（master 头部，补发式），`ontology-v0.1.16` → `2fd51cc`（工作台定版提交）；两个 tag 已推送，GitLab Release 已创建（仓库合计 27 个 Release），只新建、未覆盖或移动任何已有 tag/Release。
+- 备注：tag 创建后紧接的 `f9278ac` 仅修正 tag 集合测试（显式列入历史 `v0.1.0` 与 `ontology-v0.1.14`），按规则未移动已推送 tag；`ontology-v0.1.16` 位于 `feature/agentkit-ontology-workbench-spec`，合入 master 仍需 review MR。
+- 版本契约测试 31 项、路由测试 4 项、版本相关回归 8 项通过；本次不涉及部署。
