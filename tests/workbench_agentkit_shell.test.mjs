@@ -121,6 +121,8 @@ test('the board uses the same Pro BI chart adapter and library as the legacy wor
   const renderer = await read('frontend/agentkit/components/ProBiChart.jsx');
   assert.match(renderer, /analyticsChartAdapter\.js/);
   assert.match(renderer, /ProHorizontalBarChart/);
+  const css = await read('frontend/agentkit/agentkit-theme.css');
+  assert.match(css, /\.ak-board \.ak-pro-bi-chart \.pro-bi-comp-wrap\s*\{\s*border:\s*0;\s*border-radius:\s*0;\s*\}/);
 });
 
 test('hosts can build the handoff URL through one helper', async () => {
