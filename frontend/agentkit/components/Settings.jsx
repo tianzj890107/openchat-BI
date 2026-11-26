@@ -35,7 +35,7 @@ function SelectField({label, name, value, options, onChange, allowEmpty = false}
       <span>{label}</span>
       <select name={name} value={value} onChange={(event) => onChange(name, event.target.value)}>
         {allowEmpty || value === "" ? <option value="">{allowEmpty ? "默认" : "请选择"}</option> : null}
-        {options.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        {options.map((item) => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}
       </select>
     </label>
   );
@@ -47,7 +47,9 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
   const [status, setStatus] = useState(null);
   const [builtGraphs, setBuiltGraphs] = useState([]);
   const pairs = data.ontology?.remote_repositories || [];
+  const postgres = data.database?.local_postgres;
   const production = data.ontology?.production;
+  const hasBinding = (pair) => Boolean(pair.databaseValue && pair.namespace !== "");
   const selectedRepo = pairs.find((pair) => pair.value === values.ontology);
   const isRemote = Boolean(selectedRepo || (production?.value && values.ontology === production.value));
   const genericDoris = data.doris?.value && values.database === data.doris.value && !isRemote;
@@ -55,15 +57,26 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
   // session still sees 本体平台 as a switchable target.
   const ontologyOptions = optionsWithActive(data.ontology?.options, values.ontology, (value) => {
     const remote = pairs.find((pair) => pair.value === value);
-    if (remote) return `${remote.name}（平台）`;
+    if (remote) return hasBinding(remote) ? `${remote.name}（平台）` : `${remote.name}（平台 · 缺少数据源配置）`;
     if (value === production?.value) return `${production.label}（平台）`;
-    if (/\.(xlsx|xlsm|xls)$/i.test(value)) return value.split("/").pop();
+    if (/\.(xlsx|xlsm|xls)$/i.test(value)) return `${value.split("/").pop()}（本地）`;
     return value;
+  }).map((option) => {
+    const remote = pairs.find((pair) => pair.value === option.value);
+    return remote && !hasBinding(remote) && option.value !== values.ontology
+      ? {...option, disabled: true} : option;
   });
   const databaseOptions = optionsWithActive(data.database?.options, values.database, (value) => {
     const related = pairs.find((pair) => pair.databaseValue === value);
-    if (related) return `${related.dorisDatabase || related.name}（平台）`;
-    return value === data.doris?.value ? "Doris" : "";
+    if (related) return `${related.dorisDatabase || related.name} · ${related.name}（平台）`;
+    if (value === postgres?.value) return postgres.label || value;
+    if (value === data.doris?.value) return "Doris（自定义）";
+    if (/\.db$/i.test(value)) return `${value.split("/").pop()}（本地 SQLite）`;
+    return value;
+  }).map((option) => {
+    const remote = pairs.find((pair) => pair.databaseValue === option.value);
+    return remote && !hasBinding(remote) && option.value !== values.database
+      ? {...option, disabled: true} : option;
   });
 
   const change = (name, value) => {
@@ -73,13 +86,16 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
       if (name === "ontology") {
         const pair = pairs.find((item) => item.value === value);
         if (pair?.databaseValue) next.database = pair.databaseValue;
-        else if (pairs.some((item) => item.databaseValue === current.database)) {
-          next.database = databaseOptions.find((item) => !pairs.some((pair) => pair.databaseValue === item.value))?.value || "";
+        else if (value === postgres?.ontology) next.database = postgres.value;
+        else if (current.database === postgres?.value || pairs.some((item) => item.databaseValue === current.database)) {
+          next.database = databaseOptions.find((item) => item.value !== postgres?.value
+            && !pairs.some((pair) => pair.databaseValue === item.value))?.value || "";
         }
       }
       if (name === "database") {
         const pair = pairs.find((item) => item.databaseValue === value);
         if (pair) next.ontology = pair.value;
+        else if (value === postgres?.value) next.ontology = postgres.ontology;
         else if (isRemote) {
           next.ontology = ontologyOptions.find((item) => item.value !== production?.value
             && !pairs.some((pair) => pair.value === item.value))?.value || "";

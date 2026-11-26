@@ -53,7 +53,9 @@ from ..paths import (
     GRAPHS_DIR,
     HTML_DIR,
     SPREADSHEETS_DIR,
+    WORKBENCH_LOCAL_DIR,
     project_path,
+    project_source_file,
 )
 from ..ontology.store import OntologyStore
 from ..ontology.remote import OntologyApiError, RemoteOntologyClient
@@ -512,14 +514,13 @@ def _doris_http_conn(
     database: str,
     remote: Optional[RemoteOntologyClient] = None,
 ) -> DorisHttpConn:
-    """Build a Doris connection carrying the active ontology identity."""
-    client = remote if remote is not None else STATE.remote_ontology
+    """Build a Doris connection carrying only this source's ontology identity."""
     return DorisHttpConn(
         api_url,
         database,
-        repository_id=(client.repository_id if client else ""),
-        app_id=(client.app_id if client else ""),
-        auth_token=(client.auth_token if client else ""),
+        repository_id=(remote.repository_id if remote else ""),
+        app_id=(remote.app_id if remote else ""),
+        auth_token=(remote.auth_token if remote else ""),
     )
 
 
@@ -1168,23 +1169,27 @@ def _html_page(filename: str) -> Path:
 def _cwd_file(name: str, *, label: str) -> Path:
     """Resolve a user-selected working-directory file without path escape."""
     root = Path(STATE.cwd).resolve()
-    candidate = (root / str(name or "")).resolve()
-    if candidate == root or root not in candidate.parents:
-        raise HTTPException(400, f"{label}路径无效")
-    # Accept basename-only values saved by releases that predate dataset/.
-    # New API responses always contain the canonical relative path.
-    if not candidate.exists() and Path(str(name)).parent == Path("."):
-        suffix = candidate.suffix.lower()
-        legacy_dir = (
-            SPREADSHEETS_DIR if suffix in {".xlsx", ".xls"}
-            else DATABASES_DIR if suffix == ".db"
-            else GRAPHS_DIR if suffix in {Path(pat).suffix for pat in GRAPH_PATTERNS}
-            else None
-        )
-        if legacy_dir is not None:
-            migrated = project_path(root, legacy_dir) / candidate.name
+    requested = Path(name)
+    suffix = requested.suffix.lower()
+    legacy_dir = (
+        SPREADSHEETS_DIR if suffix in {".xlsx", ".xls"}
+        else DATABASES_DIR if suffix == ".db"
+        else GRAPHS_DIR if suffix in {Path(pat).suffix for pat in GRAPH_PATTERNS}
+        else None
+    )
+    shared = (legacy_dir,) if legacy_dir is not None else ()
+    configured_workbook = os.environ.get("WORKBENCH_LOCAL_ONTOLOGY_PATH", "").strip()
+    if suffix == ".xlsx" and configured_workbook and (root / requested).absolute() == (root / configured_workbook).absolute():
+        shared += (WORKBENCH_LOCAL_DIR,)
+    try:
+        candidate = project_source_file(root, requested, shared_directories=shared)
+        # Accept basename-only values saved before the dataset subdirectories.
+        if not candidate.exists() and requested.parent == Path(".") and legacy_dir is not None:
+            migrated = project_source_file(root, legacy_dir / candidate.name, shared_directories=shared)
             if migrated.is_file():
-                candidate = migrated
+                return migrated
+    except ValueError as exc:
+        raise HTTPException(400, f"{label}路径无效") from exc
     return candidate
 
 
@@ -1193,7 +1198,7 @@ def _cwd_relative_value(path: str) -> str:
     if not path:
         return ""
     try:
-        return Path(path).resolve().relative_to(Path(STATE.cwd).resolve()).as_posix()
+        return Path(os.path.abspath(path)).relative_to(Path(STATE.cwd).resolve()).as_posix()
     except ValueError:
         return os.path.basename(path)
 
@@ -2010,29 +2015,38 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
 
     def _scan(directory: Path, pattern: str) -> list[str]:
         root = project_path(cwd, directory)
-        return sorted(
-            p.relative_to(cwd).as_posix() for p in root.glob(pattern)
-            if p.is_file() and not p.name.startswith("~$")
-        )
+        options = []
+        for path in root.glob(pattern):
+            if not path.is_file() or path.name.startswith("~$"):
+                continue
+            try:
+                selectable = project_source_file(cwd, path, shared_directories=(directory,))
+            except ValueError:
+                continue
+            options.append(selectable.relative_to(cwd).as_posix())
+        return sorted(options)
 
     # The local graph file remains visible as a read-only compatibility hint in
     # remote mode, but remote graph retrieval never consumes it.
     graph_options: list[str] = []
-    production_source = source.ontology_backend in {"production", "remote"}
     for pat in GRAPH_PATTERNS:
         graph_options.extend(_scan(GRAPHS_DIR, pat))
     graph_options = sorted(set(graph_options))
-    local_ontology_options = [] if production_source else _scan(SPREADSHEETS_DIR, "*.xlsx")
+    local_ontology_options = _scan(SPREADSHEETS_DIR, "*.xlsx")
     from ..workbench_pg import SOURCE_VALUE as PG_SOURCE, preset as pg_preset
-    pg_available = False
+    local_postgres = None
     try:
-        _pg_cfg, _pg_workbook = pg_preset(cwd)
-        local_ontology_options.append(_pg_workbook.relative_to(cwd).as_posix())
+        pg_config, pg_workbook = pg_preset(cwd)
+        workbook_value = pg_workbook.relative_to(cwd).as_posix()
+        local_ontology_options.append(workbook_value)
         local_ontology_options = sorted(set(local_ontology_options))
-        pg_available = True
+        local_postgres = {
+            "value": PG_SOURCE,
+            "ontology": workbook_value,
+            "label": f"PostgreSQL · {pg_config.schema}（本地 Excel 配对）",
+        }
     except ValueError:
         pass
-    ontology_options = local_ontology_options + [METAERP_ONTOLOGY_VALUE]
     # The production service exposes all selectable repositories through the
     # documented manager endpoint. Keep the local Excel entries as offline
     # fallbacks, and expose each remote repository by its stable id.
@@ -2087,10 +2101,10 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
             remote_repositories = _platform_repositories(platform_client)
         except OntologyApiError:
             remote_repositories = []
-    if remote_repositories:
-        # Keep the original local Excel sources and append the real remote
-        # repository catalog. Repository IDs remain internal option values.
-        ontology_options = local_ontology_options + [repo["value"] for repo in remote_repositories]
+    platform_options = [repo["value"] for repo in remote_repositories]
+    if not platform_options and (platform_client is not None or source.ontology_backend in {"production", "remote"}):
+        platform_options.append(METAERP_ONTOLOGY_VALUE)
+    ontology_options = local_ontology_options + platform_options
     ontology_active = (
         METAERP_ONTOLOGY_VALUE
         if source.ontology_backend in {"production", "remote"}
@@ -2107,19 +2121,17 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
     remote_db_options = [
         repo["databaseValue"] for repo in remote_repositories if repo["databaseValue"]
     ]
-    local_db_options = [] if production_source else _scan(DATABASES_DIR, "*.db")
-    db_options = local_db_options + remote_db_options + ([] if production_source else [DORIS_SOURCE_VALUE])
-    if pg_available:
+    local_db_options = _scan(DATABASES_DIR, "*.db")
+    db_options = local_db_options + remote_db_options + [DORIS_SOURCE_VALUE]
+    if local_postgres:
         db_options.append(PG_SOURCE)
     db_active = _cwd_relative_value(source.db_path)
     if source.use_doris:
         paired = next((
             repo for repo in remote_repositories
-            if repo["dorisDatabase"] == source.doris_database
-            and (
-                source.remote_ontology is None
-                or repo["id"] == source.remote_ontology.repository_id
-            )
+            if source.remote_ontology is not None
+            and repo["id"] == source.remote_ontology.repository_id
+            and repo["dorisDatabase"] == source.doris_database
         ), None)
         db_active = paired["databaseValue"] if paired else DORIS_SOURCE_VALUE
     return JSONResponse({
@@ -2148,6 +2160,7 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
             "options": db_options,
             "active": db_active,
             "remote_databases": remote_repositories,
+            "local_postgres": local_postgres,
         },
         "retrieval": {
             "mode": source.retrieval_mode,
@@ -2236,6 +2249,7 @@ def _put_sources_endpoint_impl(
     source = source or STATE
     from ..workbench_pg import SOURCE_VALUE as PG_SOURCE, preset as pg_preset, normalize_store
     pg_config = None
+    leaving_pg = source.db_path == PG_SOURCE and not source.use_doris and bool(req.database and req.database != PG_SOURCE)
     if req.database == PG_SOURCE:
         try:
             pg_config, workbook = pg_preset(STATE.cwd)
@@ -2243,6 +2257,10 @@ def _put_sources_endpoint_impl(
             raise HTTPException(400, str(exc)) from exc
         # One fixed local pair, never a remote ontology + local PG mismatch.
         req = req.model_copy(update={"ontology": workbook.relative_to(Path(STATE.cwd).resolve()).as_posix()})
+    elif leaving_pg and not req.ontology:
+        # The live PG store may have schema aliases applied. A database-only
+        # switch must reload the original workbook for the new executor.
+        req = req.model_copy(update={"ontology": _cwd_relative_value(source.ontology_path)})
     # The settings page prefills the connection inputs with the placeholders
     # from ``GET /api/sources``.  Normalise them to "not provided" *before* any
     # URL/schema validation so an untouched form saves without side effects
@@ -2359,6 +2377,7 @@ def _put_sources_endpoint_impl(
             source.remote_ontology is None
             and source.ontology_backend == "local"
             and Path(source.ontology_path).resolve() == op.resolve()
+            and not leaving_pg
         )
         if not same_local:
             try:
@@ -2369,10 +2388,13 @@ def _put_sources_endpoint_impl(
             source.ontology_path = str(op)
             source.ontology_backend = "local"
             source.remote_ontology = None
+            source.ontology_namespace = ""
+            source.remote_catalog_error = ""
+            source.remote_catalog_last_attempt = 0.0
             _mark("ontology")
 
     if not paired_repo_id and req.database == PG_SOURCE:
-        if source.db_path != PG_SOURCE or source.use_doris:
+        if source.db_path != PG_SOURCE or source.use_doris or "ontology" in changed:
             source.db_path = PG_SOURCE
             source.use_doris = False
             source.ontology_store = normalize_store(source.ontology_store, pg_config.schema)

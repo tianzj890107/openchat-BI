@@ -413,8 +413,9 @@ test('workbench settings save paired sources and models and keep history on its 
           ? (rejectSource = false, {status: 400, body: {detail: '源暂不可用'}})
           : {body: {...JSON.parse(options.body), changed: ['ontology', 'database']}}
         : {body: {
-          ontology: {active: 'repo:a', options: pairs.map((pair) => pair.value), remote_repositories: pairs},
-          database: {active: 'db:a', options: pairs.map((pair) => pair.databaseValue), remote_databases: pairs},
+          ontology: {active: 'repo:a', options: ['local.xlsx', 'pg.xlsx', ...pairs.map((pair) => pair.value)], remote_repositories: pairs},
+          database: {active: 'db:a', options: ['local.db', 'postgres', ...pairs.map((pair) => pair.databaseValue)],
+            remote_databases: pairs, local_postgres: {value: 'postgres', ontology: 'pg.xlsx'}},
           retrieval: {mode: 'semantic', graph: {options: []}},
         }},
       '/api/config': (options) => ({body: options.method === 'PUT'
@@ -431,9 +432,18 @@ test('workbench settings save paired sources and models and keep history on its 
   settings.click();
   const ontology = await waitFor(() => document.querySelector('select[name="ontology"]'));
   assert.ok(ontology);
-  ontology.value = 'repo:b';
-  ontology.dispatchEvent(new window.Event('change', {bubbles: true}));
   const database = document.querySelector('select[name="database"]');
+  const select = async (field, value, pairedField, pairedValue) => {
+    field.value = value;
+    field.dispatchEvent(new window.Event('change', {bubbles: true}));
+    assert.ok(await waitFor(() => pairedField.value === pairedValue));
+  };
+  await select(database, 'postgres', ontology, 'pg.xlsx');
+  await select(ontology, 'local.xlsx', database, 'local.db');
+  await select(ontology, 'pg.xlsx', database, 'postgres');
+  await select(ontology, 'repo:b', database, 'db:b');
+  assert.ok([...ontology.options].some((option) => option.value === 'local.xlsx'));
+  assert.ok([...database.options].some((option) => option.value === 'postgres'));
   await waitFor(() => database.value === 'db:b');
   assert.equal(database.value, 'db:b');
   findButton(document, '保存本体库与数据源').click();

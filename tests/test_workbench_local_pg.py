@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -102,6 +103,70 @@ def test_source_option_and_atomic_local_excel_pair(configured,monkeypatch):
     assert source.remote_ontology is None and source.ontology_backend=='local'
     assert source.ontology_store.logical_entities['LE1'].physical_table=='ywln_crm.orders'
     assert not source.use_doris
+    sqlite = root / "test.db"
+    sqlite.touch()
+    web._put_sources_endpoint_impl(web.SourcesUpdate(database=sqlite.name), source, register_global=False)
+    assert source.db_path == str(sqlite)
+    assert source.ontology_store.logical_entities["LE1"].physical_table == "ywln.orders"
+
+
+def test_shared_source_files_are_selectable_by_their_release_paths(configured, monkeypatch):
+    from fastapi import HTTPException
+    from bi_agent.web import app as web
+
+    root, workbook = configured
+    release = root / "release"
+    release.mkdir()
+    shared_data = root / "shared-data"
+    (shared_data / "spreadsheets").mkdir(parents=True)
+    (shared_data / "databases").mkdir()
+    (shared_data / "databases" / "test.db").touch()
+    shutil.copyfile(workbook, shared_data / "spreadsheets" / "listed.xlsx")
+    (shared_data / "spreadsheets" / "outside.xlsx").symlink_to(workbook)
+    (release / "dataset").symlink_to(shared_data, target_is_directory=True)
+    shared_workbooks = root / "shared-workbooks"
+    shared_workbooks.mkdir()
+    shutil.copyfile(workbook, shared_workbooks / "pg.xlsx")
+    (release / "dataset-local").symlink_to(shared_workbooks, target_is_directory=True)
+    monkeypatch.setenv("WORKBENCH_LOCAL_ONTOLOGY_PATH", "dataset-local/pg.xlsx")
+    monkeypatch.setattr(web.STATE, "cwd", str(release))
+    client = web.RemoteOntologyClient("http://fixture.example/ontology", "9", namespace="fixture")
+    platform_repo = {
+        "id": "9", "name": "测试平台库", "namespace": "fixture", "dorisDatabase": "fixture_platform",
+        "value": web.REMOTE_ONTOLOGY_PREFIX + "9", "databaseValue": web.REMOTE_DORIS_PREFIX + "9",
+    }
+    monkeypatch.setattr(web, "_remote_repository_catalog", lambda _: [platform_repo])
+    monkeypatch.setattr(web.RemoteOntologyClient, "from_env", classmethod(lambda _: client))
+    source = web._snapshot_source()
+    source.ontology_backend = "production"
+    source.remote_ontology = client
+    source.ontology_namespace = "fixture"
+    source.ontology_store = OntologyStore()
+    source.ontology_path = ""
+    source.use_doris = True
+    source.doris_database = "fixture_platform"
+    source.doris_api_url = "http://fixture.example/query"
+    monkeypatch.setattr(web, "_source_for_session", lambda _: source)
+
+    payload = json.loads(web.get_sources_endpoint().body)
+    assert "dataset/spreadsheets/listed.xlsx" in payload["ontology"]["options"]
+    assert "dataset/spreadsheets/outside.xlsx" not in payload["ontology"]["options"]
+    assert payload["database"]["local_postgres"]["ontology"] == "dataset-local/pg.xlsx"
+    with pytest.raises(HTTPException, match="路径无效"):
+        web._cwd_file("dataset/spreadsheets/outside.xlsx", label="本体")
+    bound = web._put_sources_endpoint_impl(web.SourcesUpdate(database=SOURCE_VALUE), source, register_global=False)
+    assert json.loads(bound.body)["ontology"] == "dataset-local/pg.xlsx"
+    assert source.remote_ontology is None
+    sqlite = web._put_sources_endpoint_impl(web.SourcesUpdate(
+        ontology="dataset/spreadsheets/listed.xlsx", database="dataset/databases/test.db",
+    ), source, register_global=False)
+    assert json.loads(sqlite.body)["database"] == "dataset/databases/test.db"
+    assert source.ontology_store.logical_entities["LE1"].physical_table == "ywln.orders"
+    platform = web._put_sources_endpoint_impl(
+        web.SourcesUpdate(ontology=platform_repo["value"]), source, register_global=False,
+    )
+    assert json.loads(platform.body)["database"] == platform_repo["databaseValue"]
+    assert source.remote_ontology.repository_id == "9"
 
 
 def test_switch_does_not_mutate_other_sessions_ontology(configured,monkeypatch):

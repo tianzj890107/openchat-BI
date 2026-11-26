@@ -47,7 +47,7 @@ class EnvironmentScopedOntologyGatewayTests(unittest.TestCase):
         os.getenv("RUN_DEMO2_ONTOLOGY_ENV_TESTS") == "1",
         "set RUN_DEMO2_ONTOLOGY_ENV_TESTS=1 for live demo2 verification",
     )
-    def test_live_demo2_uses_demo2_gateway_and_only_ecore_source(self) -> None:
+    def test_live_demo2_uses_demo2_gateway_and_only_ecore_platform_source(self) -> None:
         url = "http://demo2.eimos.com/api/ontology-agentic-analytics/api/sources"
         with urlopen(url, timeout=10) as response:
             payload = json.load(response)
@@ -61,7 +61,7 @@ class EnvironmentScopedOntologyGatewayTests(unittest.TestCase):
         self.assertEqual(str(repositories[0]["id"]), "1")
         self.assertIn("ECore", repositories[0]["name"])
         self.assertEqual(
-            payload["database"]["options"],
+            [value for value in payload["database"]["options"] if value.startswith("__doris_repository__:")],
             [repositories[0]["databaseValue"]],
         )
 

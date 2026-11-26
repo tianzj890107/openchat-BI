@@ -180,13 +180,14 @@
 - 验证：Node 187 项、路由 4 项通过；jsdom 用例断言「整行点击不跳转、跳转按钮才定位」。产物重建（785 KB / gzip 233 KB）。
 - 主要文件：`frontend/agentkit/components/Board.jsx`、`frontend/agentkit/agentkit-theme.css`、`tests/workbench_agentkit_{dom,shell}.test.mjs`。
 
-### 2026-11-25 设置里的本体平台选项：本地会话也列出平台库
+### 2026-11-25 至 2026-11-26 本体库与业务数据源使用统一目录
 
 - 原因：`/api/sources` 原来只有当前会话已是远程本体时才拉取平台仓库目录；切到本地 Excel 后，本体库/数据源下拉只剩本地文件与 PostgreSQL，平台库（聚光、ECore）看着像消失了，也无法再切回平台。
 - 修复：本地会话也会在配置了 `ONTOLOGY_BASE_URL` 时读取平台目录（60 秒缓存，失败同样缓存冷却，避免设置页等待超时），并把平台仓库并入本体库与数据源选项；选择后按既有逻辑切回 `production` 原子源。
 - 展示：平台项标注「聚光（平台）」「ECore 本体库-勿动（平台）」「ontology_juguang（平台）」等，本地 Excel 显示文件名而非完整相对路径。
 - 验证：后端新增 3 项测试（本地会话列出平台库、无平台配置不请求、目录缓存），AgentKit 后端 21 项、Node 187 项通过；产物重建。
-- 主要文件：`bi_agent/web/app.py`、`frontend/agentkit/components/Settings.jsx`、`tests/test_workbench_agentkit_sources.py`。
+- 2026-11-26：两个下拉框在本地与平台会话中同时列出配置好的选项。本地 PostgreSQL 和指定 Excel 双向配对，平台本体与对应 Doris 继续联动。自定义 Doris 即使与平台同名库也保留本地绑定，发布目录中的受管共享数据可以直接选择。
+- 主要文件：`bi_agent/web/app.py`、`bi_agent/paths.py`、`bi_agent/workbench_pg.py`、`frontend/agentkit/components/Settings.jsx`。
 
 ### 2026-11-26 工作台工具调用状态文案
 
