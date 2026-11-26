@@ -587,6 +587,17 @@ git diff --name-only
   `settings.local.json`，两者也已移入该隔离目录，原有配置文件（`config.json`、密钥、`projects/` 等）未改动。
 - 回滚：停止 PID 2946874 即下线本预览；上一 release `agentkit-31a9b08-…` 与数据仍保留。
 
+### 2026-11-26 预览更新到 `82eed4d`（8766，本地与平台源同时可选）
+
+- 授权：用户当次要求「最新的提交推送部署到 34」。仅更新 8766 预览；8765 的 `serve-frozen.py`（PID 1300026）未停止、未重启、未改动。
+- 代码：`82eed4d`（含 `7962225` 本地/平台源并列修复与图表嵌套边框修复），release
+  `agentkit-82eed4d-20261126-1404`，`RELEASE_COMMIT` 同提交；PID 4143387。
+- 运行：`.venv` 复用 `mcp-11dc92c-20261020/.venv`；`.env` 沿用上一预览；`dataset` 与 `dataset-local` 指向既有预览数据目录，历史会话保留。
+- 验证：`/healthz`、`/workbench`、`/workbench-legacy` 均 200；`/api/sources` 本体库 9 项
+  （6 个本地工作簿 + 聚光/ECore 平台），数据源 6 项（本地 `.db` + 平台 Doris + `__doris_api__` + PostgreSQL），
+  本地与远程已同时可选。
+- 回滚：停止 PID 4143387 即下线；上一 release `agentkit-426602f-…` 仍保留。
+
 ### 历史记录：Cockpit 三页看板（8876 已停止维护；当前统一使用 8765）
 
 > 本节保留 2026-10-26 的历史发布过程，其中的 `8876`、`18765`、`8877` 地址和目录均不再维护。
