@@ -205,3 +205,11 @@ test('the session list has no delete control', async () => {
   assert.ok(!/ak-trash-trigger/.test(list), 'no trash trigger');
   assert.ok(!/移入回收站|removeConversation/.test(list), 'no delete action in the list');
 });
+
+test('settings label platform sources as 本体平台 and the local pair by name', async () => {
+  const settings = await read('frontend/agentkit/components/Settings.jsx');
+  assert.match(settings, /const LOCAL_PAIR_LABEL = "亿纬锂能dev"/);
+  assert.ok(!/（平台）|（平台 ·/.test(settings), 'old （平台） suffix removed');
+  assert.match(settings, /（本体平台）/);
+  assert.match(settings, /value === postgres\.ontology\) return LOCAL_PAIR_LABEL/);
+});

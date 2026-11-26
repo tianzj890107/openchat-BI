@@ -433,6 +433,11 @@ test('workbench settings save paired sources and models and keep history on its 
   const ontology = await waitFor(() => document.querySelector('select[name="ontology"]'));
   assert.ok(ontology);
   const database = document.querySelector('select[name="database"]');
+  // Platform entries are labelled 本体平台; the local Excel+PG pair is named.
+  assert.equal([...ontology.options].find((option) => option.value === 'pg.xlsx').textContent, '亿纬锂能dev');
+  assert.equal([...database.options].find((option) => option.value === 'postgres').textContent, '亿纬锂能dev');
+  assert.ok([...ontology.options].some((option) => option.textContent === '样例库 A（本体平台）'));
+  assert.ok([...database.options].some((option) => option.textContent === 'schema_a · 样例库 A（本体平台）'));
   const select = async (field, value, pairedField, pairedValue) => {
     field.value = value;
     field.dispatchEvent(new window.Event('change', {bubbles: true}));

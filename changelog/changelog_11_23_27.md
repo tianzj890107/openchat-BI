@@ -193,3 +193,10 @@
 ### 2026-11-26 工作台工具调用状态文案
 
 - 成功且有本体命中的调用摘要只显示「命中 N 个本体」。其他调用延用原来的状态和耗时显示，展开仍可查看具体命中。主要文件为 `frontend/agentkit/adapters/ToolGroup.jsx`。
+
+### 2026-11-26 设置文案：平台源改称「本体平台」，本地 Excel 配对改名「亿纬锂能dev」
+
+- 本体库/数据源下拉中的平台仓库统一标注「（本体平台）」，原「（平台）」「（平台 · 缺少数据源配置）」同步替换。
+- 本地 Excel + PostgreSQL 配对（`WORKBENCH_LOCAL_ONTOLOGY_PATH` 指向的工作簿与其配对库）作为一个源显示为「亿纬锂能dev」，本体库与数据源两侧一致，不再显示文件全名与 `PostgreSQL · ded_public（本地 Excel 配对）`。
+- 仅改展示文案，接口、数据与保存行为不变；jsdom 断言下拉文案，Node 188 项、设置相关后端 9 项通过。
+- 主要文件：`frontend/agentkit/components/Settings.jsx`、`bi_agent/web/static/vendor/agentkit/workbench-agentkit.js`、`tests/workbench_agentkit_{dom,shell}.test.mjs`。

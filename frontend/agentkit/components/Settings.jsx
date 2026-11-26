@@ -4,6 +4,9 @@ import {loadSources, requestJson, updateModelConfig} from "../api.js";
 import {readPreferences} from "../preferences.js";
 import {sourceSelection} from "../sourcePreference.js";
 
+// The local Excel + PostgreSQL pair is delivered as one named source.
+const LOCAL_PAIR_LABEL = "亿纬锂能dev";
+
 const localModes = [
   {value: "semantic", label: "语义检索"},
   {value: "graph", label: "图谱检索"},
@@ -57,8 +60,9 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
   // session still sees 本体平台 as a switchable target.
   const ontologyOptions = optionsWithActive(data.ontology?.options, values.ontology, (value) => {
     const remote = pairs.find((pair) => pair.value === value);
-    if (remote) return hasBinding(remote) ? `${remote.name}（平台）` : `${remote.name}（平台 · 缺少数据源配置）`;
-    if (value === production?.value) return `${production.label}（平台）`;
+    if (remote) return hasBinding(remote) ? `${remote.name}（本体平台）` : `${remote.name}（本体平台 · 缺少数据源配置）`;
+    if (value === production?.value) return `${production.label}（本体平台）`;
+    if (postgres?.ontology && value === postgres.ontology) return LOCAL_PAIR_LABEL;
     if (/\.(xlsx|xlsm|xls)$/i.test(value)) return `${value.split("/").pop()}（本地）`;
     return value;
   }).map((option) => {
@@ -68,8 +72,8 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
   });
   const databaseOptions = optionsWithActive(data.database?.options, values.database, (value) => {
     const related = pairs.find((pair) => pair.databaseValue === value);
-    if (related) return `${related.dorisDatabase || related.name} · ${related.name}（平台）`;
-    if (value === postgres?.value) return postgres.label || value;
+    if (related) return `${related.dorisDatabase || related.name} · ${related.name}（本体平台）`;
+    if (value === postgres?.value) return LOCAL_PAIR_LABEL;
     if (value === data.doris?.value) return "Doris（自定义）";
     if (/\.db$/i.test(value)) return `${value.split("/").pop()}（本地 SQLite）`;
     return value;
