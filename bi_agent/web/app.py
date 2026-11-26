@@ -16,7 +16,7 @@ from urllib.request import Request as UpstreamRequest
 from urllib.request import urlopen
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, List, Optional
+from typing import Any, Callable, List, Literal, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
@@ -53,7 +53,9 @@ from ..paths import (
     GRAPHS_DIR,
     HTML_DIR,
     SPREADSHEETS_DIR,
+    WORKBENCH_LOCAL_DIR,
     project_path,
+    project_source_file,
 )
 from ..ontology.store import OntologyStore
 from ..ontology.remote import OntologyApiError, RemoteOntologyClient
@@ -74,7 +76,7 @@ from ..tools.sql_tools import (
     DorisConn,
     DorisHttpConn,
 )
-from .conversations import ConversationStore, sanitize_source_config
+from .conversations import ConversationStore, bounded_agentkit, sanitize_source_config
 from ..runtime.session import TurnContext, AgentSession as WebSession
 
 
@@ -512,14 +514,13 @@ def _doris_http_conn(
     database: str,
     remote: Optional[RemoteOntologyClient] = None,
 ) -> DorisHttpConn:
-    """Build a Doris connection carrying the active ontology identity."""
-    client = remote if remote is not None else STATE.remote_ontology
+    """Build a Doris connection carrying only this source's ontology identity."""
     return DorisHttpConn(
         api_url,
         database,
-        repository_id=(client.repository_id if client else ""),
-        app_id=(client.app_id if client else ""),
-        auth_token=(client.auth_token if client else ""),
+        repository_id=(remote.repository_id if remote else ""),
+        app_id=(remote.app_id if remote else ""),
+        auth_token=(remote.auth_token if remote else ""),
     )
 
 
@@ -691,7 +692,7 @@ def configure(
 # ---------------------------------------------------------------------------
 APP_NAME = "eimosp-ontology-agentic-analytics"              # 应用名（容器/服务/配置中心统一使用）
 APP_DISPLAY_NAME = "eimosp-ontology-agentic-analytics 智能分析"  # 产品名
-APP_VERSION = "ontology-v0.1.14"                 # 与 pyproject.toml / docs/versions 保持同步
+APP_VERSION = "ontology-v0.1.16"                 # 与 pyproject.toml / docs/versions 保持同步
 def _default_app_port() -> int:
     """实际监听端口来源：优先 APP_PORT 环境变量（容器内 Dockerfile 显式注入 8080），
     缺省回退非容器本地默认端口 8765。"""
@@ -839,6 +840,10 @@ class ChatRequest(BaseModel):
     message: str
     visible_user_text: Optional[str] = None
     session_id: Optional[str] = None
+    # V6.1 handoff scope: source/anchor/period/filters/evidence.  It is folded
+    # into the model-visible prompt while `visible_user_text` stays the plain
+    # question the user typed (spec §3.2, §4.1).
+    scope: Optional[dict[str, Any]] = None
 
 
 class ChoiceRequest(BaseModel):
@@ -1164,23 +1169,27 @@ def _html_page(filename: str) -> Path:
 def _cwd_file(name: str, *, label: str) -> Path:
     """Resolve a user-selected working-directory file without path escape."""
     root = Path(STATE.cwd).resolve()
-    candidate = (root / str(name or "")).resolve()
-    if candidate == root or root not in candidate.parents:
-        raise HTTPException(400, f"{label}路径无效")
-    # Accept basename-only values saved by releases that predate dataset/.
-    # New API responses always contain the canonical relative path.
-    if not candidate.exists() and Path(str(name)).parent == Path("."):
-        suffix = candidate.suffix.lower()
-        legacy_dir = (
-            SPREADSHEETS_DIR if suffix in {".xlsx", ".xls"}
-            else DATABASES_DIR if suffix == ".db"
-            else GRAPHS_DIR if suffix in {Path(pat).suffix for pat in GRAPH_PATTERNS}
-            else None
-        )
-        if legacy_dir is not None:
-            migrated = project_path(root, legacy_dir) / candidate.name
+    requested = Path(name)
+    suffix = requested.suffix.lower()
+    legacy_dir = (
+        SPREADSHEETS_DIR if suffix in {".xlsx", ".xls"}
+        else DATABASES_DIR if suffix == ".db"
+        else GRAPHS_DIR if suffix in {Path(pat).suffix for pat in GRAPH_PATTERNS}
+        else None
+    )
+    shared = (legacy_dir,) if legacy_dir is not None else ()
+    configured_workbook = os.environ.get("WORKBENCH_LOCAL_ONTOLOGY_PATH", "").strip()
+    if suffix == ".xlsx" and configured_workbook and (root / requested).absolute() == (root / configured_workbook).absolute():
+        shared += (WORKBENCH_LOCAL_DIR,)
+    try:
+        candidate = project_source_file(root, requested, shared_directories=shared)
+        # Accept basename-only values saved before the dataset subdirectories.
+        if not candidate.exists() and requested.parent == Path(".") and legacy_dir is not None:
+            migrated = project_source_file(root, legacy_dir / candidate.name, shared_directories=shared)
             if migrated.is_file():
-                candidate = migrated
+                return migrated
+    except ValueError as exc:
+        raise HTTPException(400, f"{label}路径无效") from exc
     return candidate
 
 
@@ -1189,7 +1198,7 @@ def _cwd_relative_value(path: str) -> str:
     if not path:
         return ""
     try:
-        return Path(path).resolve().relative_to(Path(STATE.cwd).resolve()).as_posix()
+        return Path(os.path.abspath(path)).relative_to(Path(STATE.cwd).resolve()).as_posix()
     except ValueError:
         return os.path.basename(path)
 
@@ -1229,13 +1238,36 @@ def _render_workbench_index() -> str:
     return html.replace("</head>", runtime_config + "</head>", 1)
 
 
-def _workbench_response() -> HTMLResponse:
-    """Build the single workbench response shared by every HTML entry point.
+_WORKBENCH_LEGACY_TEMPLATE = STATIC_DIR / "workbench-legacy" / "index.html"
 
-    The application root (``/``, or ``APP_ROOT_PATH`` when configured) and the
-    compatibility entry ``/workbench`` must return byte-identical HTML, so the
-    template rendering and the no-store cache headers live here only.
+
+def _render_workbench_legacy_index() -> str:
+    """Render the restored demo2-era workbench (commit 07ac670) as history.
+
+    The page is kept byte-faithful to what demo2 served: its own bundle/CSS live
+    under ``vendor/antd-legacy`` and the historical ``?v=127/162`` strings stay
+    frozen, because this entry is a regression reference, not a live product.
     """
+    template = _WORKBENCH_LEGACY_TEMPLATE.read_text(encoding="utf-8")
+    html = template.replace(_APP_ROOT_PATH_TOKEN, APP_ROOT_PATH)
+    runtime_config = (
+        '<script id="app-root-path-config">'
+        "window.APP_ROOT_PATH = "
+        + json.dumps(APP_ROOT_PATH)
+        + ";</script>"
+    )
+    return html.replace("</head>", runtime_config + "</head>", 1)
+
+
+def _legacy_workbench_response() -> HTMLResponse:
+    return HTMLResponse(
+        content=_render_workbench_legacy_index(),
+        headers=dict(_NO_STORE_HEADERS),
+    )
+
+
+def _workbench_response() -> HTMLResponse:
+    """Serve the legacy Pro UI workbench for explicit fallback."""
     return HTMLResponse(
         content=_render_workbench_index(),
         headers={
@@ -1252,7 +1284,7 @@ def index() -> HTMLResponse:
     # workbench directly: no redirect, so the browser address bar keeps the
     # configured external base path (e.g. /api/ontology-agentic-analytics).
     # The role dashboard remains directly available at /dashboard.html.
-    return _workbench_response()
+    return _agentkit_workbench_response()
 
 
 @app.get("/healthz")
@@ -1332,7 +1364,66 @@ def analysis_nav_prototype_page() -> FileResponse:
 
 @app.get("/workbench")
 def workbench() -> HTMLResponse:
-    return _workbench_response()
+    return _agentkit_workbench_response()
+
+
+@app.get("/workbench-legacy")
+def workbench_legacy() -> HTMLResponse:
+    """Historical demo2-era workbench, restored from git commit 07ac670."""
+    return _legacy_workbench_response()
+
+
+_NO_STORE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+def _asset_version(directory: Path, name: str) -> str:
+    """Cache-bust one built asset by its mtime (never a frozen ?v= constant)."""
+    try:
+        return str(int((directory / name).stat().st_mtime))
+    except OSError:
+        return "1"
+
+
+def _render_workbench_agentkit_index() -> str:
+    """Render the AgentKit workbench shell.
+
+    Same templating contract as the Pro UI workbench: one @@APP_ROOT_PATH@@
+    token for every browser-facing URL, plus mtime-versioned asset URLs so a
+    deployment invalidates exactly the files that changed (spec §2, §2.1).
+    """
+    template = (STATIC_DIR / "agentkit" / "index.html").read_text(encoding="utf-8")
+    html = template.replace(_APP_ROOT_PATH_TOKEN, APP_ROOT_PATH).replace("@@APP_VERSION@@", APP_VERSION)
+    assets = STATIC_DIR / "vendor" / "agentkit"
+    html = html.replace(
+        "@@AGENTKIT_JS_VERSION@@", _asset_version(assets, "workbench-agentkit.js"),
+    )
+    html = html.replace(
+        "@@AGENTKIT_CSS_VERSION@@", _asset_version(assets, "workbench-agentkit.css"),
+    )
+    runtime_config = (
+        '<script id="app-root-path-config">'
+        "window.APP_ROOT_PATH = "
+        + json.dumps(APP_ROOT_PATH)
+        + ";</script>"
+    )
+    return html.replace("</head>", runtime_config + "</head>", 1)
+
+
+def _agentkit_workbench_response() -> HTMLResponse:
+    return HTMLResponse(
+        content=_render_workbench_agentkit_index(),
+        headers=dict(_NO_STORE_HEADERS),
+    )
+
+
+@app.get("/workbench-agentkit")
+def workbench_agentkit() -> HTMLResponse:
+    """Explicit AgentKit alias also used by V6.1 host embeds."""
+    return _agentkit_workbench_response()
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -1451,6 +1542,41 @@ def put_config_endpoint(req: ConfigUpdate) -> JSONResponse:
         "current": cfg.to_dict(),
         "api_keys": get_api_key_status(),
     })
+
+
+_PLATFORM_CATALOG_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_PLATFORM_CATALOG_TTL = 60.0
+
+
+def _platform_catalog_client() -> Optional[RemoteOntologyClient]:
+    """A platform client even when the active session is a local Excel source.
+
+    Settings must be able to switch local → 本体平台; that needs the platform
+    repository catalog, which used to be fetched only when the session already
+    was remote. Returns None when the environment has no platform base URL.
+    """
+    if not os.environ.get("ONTOLOGY_BASE_URL", "").strip():
+        return None
+    try:
+        return RemoteOntologyClient.from_env()
+    except Exception:  # invalid/partial platform env must not break settings
+        return None
+
+
+def _platform_repositories(client: RemoteOntologyClient) -> list[dict[str, Any]]:
+    key = f"{getattr(client, 'base_url', '')}:{getattr(client, 'repository_id', '')}"
+    cached = _PLATFORM_CATALOG_CACHE.get(key)
+    if cached is not None and time.monotonic() - cached[0] < _PLATFORM_CATALOG_TTL:
+        return list(cached[1])
+    try:
+        repositories = _remote_repository_catalog(client)
+    except Exception:
+        # A dead manager must not make every settings open wait for the timeout;
+        # remember the failure for the same cooldown window.
+        _PLATFORM_CATALOG_CACHE[key] = (time.monotonic(), [])
+        raise
+    _PLATFORM_CATALOG_CACHE[key] = (time.monotonic(), list(repositories))
+    return repositories
 
 
 def _remote_repository_catalog(client: RemoteOntologyClient) -> list[dict[str, Any]]:
@@ -1889,33 +2015,45 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
 
     def _scan(directory: Path, pattern: str) -> list[str]:
         root = project_path(cwd, directory)
-        return sorted(
-            p.relative_to(cwd).as_posix() for p in root.glob(pattern)
-            if p.is_file() and not p.name.startswith("~$")
-        )
+        options = []
+        for path in root.glob(pattern):
+            if not path.is_file() or path.name.startswith("~$"):
+                continue
+            try:
+                selectable = project_source_file(cwd, path, shared_directories=(directory,))
+            except ValueError:
+                continue
+            options.append(selectable.relative_to(cwd).as_posix())
+        return sorted(options)
 
     # The local graph file remains visible as a read-only compatibility hint in
     # remote mode, but remote graph retrieval never consumes it.
     graph_options: list[str] = []
-    production_source = source.ontology_backend in {"production", "remote"}
     for pat in GRAPH_PATTERNS:
         graph_options.extend(_scan(GRAPHS_DIR, pat))
     graph_options = sorted(set(graph_options))
-    local_ontology_options = [] if production_source else _scan(SPREADSHEETS_DIR, "*.xlsx")
+    local_ontology_options = _scan(SPREADSHEETS_DIR, "*.xlsx")
     from ..workbench_pg import SOURCE_VALUE as PG_SOURCE, preset as pg_preset
-    pg_available = False
+    local_postgres = None
     try:
-        _pg_cfg, _pg_workbook = pg_preset(cwd)
-        local_ontology_options.append(_pg_workbook.relative_to(cwd).as_posix())
+        pg_config, pg_workbook = pg_preset(cwd)
+        workbook_value = pg_workbook.relative_to(cwd).as_posix()
+        local_ontology_options.append(workbook_value)
         local_ontology_options = sorted(set(local_ontology_options))
-        pg_available = True
+        local_postgres = {
+            "value": PG_SOURCE,
+            "ontology": workbook_value,
+            "label": f"PostgreSQL · {pg_config.schema}（本地 Excel 配对）",
+        }
     except ValueError:
         pass
-    ontology_options = local_ontology_options + [METAERP_ONTOLOGY_VALUE]
     # The production service exposes all selectable repositories through the
     # documented manager endpoint. Keep the local Excel entries as offline
     # fallbacks, and expose each remote repository by its stable id.
     remote_repositories: list[dict[str, Any]] = []
+    platform_client = source.remote_ontology
+    if platform_client is None:
+        platform_client = _platform_catalog_client()
     if source.remote_ontology is not None:
         # Do not make every settings-page open wait for a dead manager
         # endpoint. Retry after a short cooldown so recovery is picked up
@@ -1956,10 +2094,17 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
                 "value": f"{REMOTE_ONTOLOGY_PREFIX}{repository_id}",
                 "databaseValue": f"{REMOTE_DORIS_PREFIX}{repository_id}",
             }]
-    if remote_repositories:
-        # Keep the original local Excel sources and append the real remote
-        # repository catalog. Repository IDs remain internal option values.
-        ontology_options = local_ontology_options + [repo["value"] for repo in remote_repositories]
+    elif platform_client is not None:
+        # Local session with a configured platform: still offer the platform
+        # repositories so the user can switch back to 本体平台.
+        try:
+            remote_repositories = _platform_repositories(platform_client)
+        except OntologyApiError:
+            remote_repositories = []
+    platform_options = [repo["value"] for repo in remote_repositories]
+    if not platform_options and (platform_client is not None or source.ontology_backend in {"production", "remote"}):
+        platform_options.append(METAERP_ONTOLOGY_VALUE)
+    ontology_options = local_ontology_options + platform_options
     ontology_active = (
         METAERP_ONTOLOGY_VALUE
         if source.ontology_backend in {"production", "remote"}
@@ -1976,19 +2121,17 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
     remote_db_options = [
         repo["databaseValue"] for repo in remote_repositories if repo["databaseValue"]
     ]
-    local_db_options = [] if production_source else _scan(DATABASES_DIR, "*.db")
-    db_options = local_db_options + remote_db_options + ([] if production_source else [DORIS_SOURCE_VALUE])
-    if pg_available:
+    local_db_options = _scan(DATABASES_DIR, "*.db")
+    db_options = local_db_options + remote_db_options + [DORIS_SOURCE_VALUE]
+    if local_postgres:
         db_options.append(PG_SOURCE)
     db_active = _cwd_relative_value(source.db_path)
     if source.use_doris:
         paired = next((
             repo for repo in remote_repositories
-            if repo["dorisDatabase"] == source.doris_database
-            and (
-                source.remote_ontology is None
-                or repo["id"] == source.remote_ontology.repository_id
-            )
+            if source.remote_ontology is not None
+            and repo["id"] == source.remote_ontology.repository_id
+            and repo["dorisDatabase"] == source.doris_database
         ), None)
         db_active = paired["databaseValue"] if paired else DORIS_SOURCE_VALUE
     return JSONResponse({
@@ -2017,6 +2160,7 @@ def get_sources_endpoint(session_id: str = "") -> JSONResponse:
             "options": db_options,
             "active": db_active,
             "remote_databases": remote_repositories,
+            "local_postgres": local_postgres,
         },
         "retrieval": {
             "mode": source.retrieval_mode,
@@ -2105,6 +2249,7 @@ def _put_sources_endpoint_impl(
     source = source or STATE
     from ..workbench_pg import SOURCE_VALUE as PG_SOURCE, preset as pg_preset, normalize_store
     pg_config = None
+    leaving_pg = source.db_path == PG_SOURCE and not source.use_doris and bool(req.database and req.database != PG_SOURCE)
     if req.database == PG_SOURCE:
         try:
             pg_config, workbook = pg_preset(STATE.cwd)
@@ -2112,6 +2257,10 @@ def _put_sources_endpoint_impl(
             raise HTTPException(400, str(exc)) from exc
         # One fixed local pair, never a remote ontology + local PG mismatch.
         req = req.model_copy(update={"ontology": workbook.relative_to(Path(STATE.cwd).resolve()).as_posix()})
+    elif leaving_pg and not req.ontology:
+        # The live PG store may have schema aliases applied. A database-only
+        # switch must reload the original workbook for the new executor.
+        req = req.model_copy(update={"ontology": _cwd_relative_value(source.ontology_path)})
     # The settings page prefills the connection inputs with the placeholders
     # from ``GET /api/sources``.  Normalise them to "not provided" *before* any
     # URL/schema validation so an untouched form saves without side effects
@@ -2228,6 +2377,7 @@ def _put_sources_endpoint_impl(
             source.remote_ontology is None
             and source.ontology_backend == "local"
             and Path(source.ontology_path).resolve() == op.resolve()
+            and not leaving_pg
         )
         if not same_local:
             try:
@@ -2238,10 +2388,13 @@ def _put_sources_endpoint_impl(
             source.ontology_path = str(op)
             source.ontology_backend = "local"
             source.remote_ontology = None
+            source.ontology_namespace = ""
+            source.remote_catalog_error = ""
+            source.remote_catalog_last_attempt = 0.0
             _mark("ontology")
 
     if not paired_repo_id and req.database == PG_SOURCE:
-        if source.db_path != PG_SOURCE or source.use_doris:
+        if source.db_path != PG_SOURCE or source.use_doris or "ontology" in changed:
             source.db_path = PG_SOURCE
             source.use_doris = False
             source.ontology_store = normalize_store(source.ontology_store, pg_config.schema)
@@ -2559,6 +2712,10 @@ class ConversationSaveRequest(BaseModel):
     cid: Optional[str] = None           # update in place when the browser has one
     first_user_question: str = ""       # visible first question captured by the browser
     session_id: Optional[str] = None
+    # Structured AgentKit turns (text, tool runs, boards, evidence, hits) so a
+    # reopened conversation can rebuild the AgentKit page, not just text.
+    agentkit: Optional[dict[str, Any]] = None
+    runtime_mode: Optional[Literal["data", "report"]] = None
     # Concurrency stamp: the turn_id / generation of the turn this snapshot
     # belongs to (emitted by the server in `done`).  When present, saves from
     # a superseded (reset/restore/activate) generation are rejected.
@@ -2787,12 +2944,17 @@ def _activate_conversation_record(
     rec: dict[str, Any],
     requested_id: str,
     session_id: Optional[str] = None,
+    *,
+    unified: bool = False,
 ) -> dict[str, Any]:
     """Restore only server-side context; HTML is deliberately not touched here."""
     mode = rec.get("mode") if rec.get("mode") in ("data", "report") else "data"
     # A restore replaces the session context: cancel any running turn first so
     # the old request can never commit into (or after) the restored state.
-    _supersede_session(mode, _session_key(session_id))
+    runtime_mode = (rec.get("agentkit") or {}).get("runtimeMode") if unified else None
+    if runtime_mode not in ("data", "report"):
+        runtime_mode = mode
+    _supersede_session(runtime_mode, _session_key(session_id))
     messages = rec.get("messages") if isinstance(rec.get("messages"), list) else []
     source_restore_error = ""
     source_config = _resolved_history_source(rec)
@@ -2818,27 +2980,35 @@ def _activate_conversation_record(
             source_restore_error = str(exc)
 
     context_restored = False
-    if mode == "report":
+    report_restore_error = ""
+    if runtime_mode == "report":
+        report_context = (rec.get("agentkit") or {}).get("reportContext") or {}
+        report_ids = report_context.get("reportIds") or []
+        try:
+            if report_ids:
+                report_activate(ReportActivate(
+                    session_id=session_id, report_ids=report_ids,
+                    with_db=report_context.get("withDb", True),
+                ))
+            elif report_context.get("generated"):
+                report_generate(session_id or "")
+                if report_context.get("withDb") is False:
+                    report_config(ReportConfigUpdate(session_id=session_id, with_db=False))
+        except Exception as exc:
+            report_restore_error = str(getattr(exc, "detail", None) or exc)
         session = _session_for_mode("report", session_id)
-        if session is not None:
-            session.messages = list(messages)
-            session.first_user_question = str(rec.get("first_user_question") or "")
-            session.pending_tool_use_id = None
-            session.pending_choice_spec = None
-            session._pending_sibling_results = []
-            context_restored = True
-    else:
+        if unified and session is None:
+            if not report_restore_error:
+                report_restore_error = "旧会话没有可恢复的报表附件，可重新添加原文件。"
+            runtime_mode = "data"
+    if runtime_mode == "data":
         if _session_key(session_id) or STATE.session is None:
             session = _ensure_session(session_id)
         else:
             session = STATE.session
-        if session is not None:
-            session.messages = list(messages)
-            session.first_user_question = str(rec.get("first_user_question") or "")
-            session.pending_tool_use_id = None
-            session.pending_choice_spec = None
-            session._pending_sibling_results = []
-            context_restored = True
+    if session is not None:
+        _restore_session_transcript(session, messages, rec.get("first_user_question"))
+        context_restored = True
 
     # Lightweight Recovery is restored only into real WebSessions (legacy
     # SimpleNamespace fakes never carry the state machine).  A missing or
@@ -2850,10 +3020,11 @@ def _activate_conversation_record(
     # snapshot also reinstates the pending AskUser handle so
     # continue_with_choice can resume the same recovery turn.
     restored = None
+    recovery_state = rec.get("recovery_state") if runtime_mode == "report" or not report_restore_error else None
     if hasattr(session, "restore_recovery_state"):
-        restored = session.restore_recovery_state(rec.get("recovery_state"))
+        restored = session.restore_recovery_state(recovery_state)
     elif hasattr(session, "recovery") and getattr(session, "recovery", None) is not None:
-        session.recovery = RecoveryState(rec.get("recovery_state"))
+        session.recovery = RecoveryState(recovery_state)
         restored = session.recovery_state
     if restored and restored.get("status") == WAITING_USER:
         pending = restored.get("pending_user") or {}
@@ -2867,7 +3038,7 @@ def _activate_conversation_record(
 
     # New snapshots already contain rendered ontology HTML. Only old records
     # need the compatibility scan/migration, which can be noticeably costly.
-    active_session = _session_for_mode(mode, session_id)
+    active_session = _session_for_mode(runtime_mode, session_id)
     if active_session is not None and not str(rec.get("ontology_html") or "").strip():
         migrated_entities = _history_ontology_entities(active_session, messages)
         if migrated_entities:
@@ -2879,12 +3050,23 @@ def _activate_conversation_record(
     return {
         "id": rec.get("id") or requested_id,
         "mode": mode,
+        "runtime_mode": runtime_mode,
         "title": ConversationStore._metadata(rec).get("title") or "未命名对话",
         "first_user_question": ConversationStore._metadata(rec).get("first_user_question") or "",
         "source_config": source_config,
         "source_restore_error": source_restore_error,
+        "report_restore_error": report_restore_error,
+        "awaiting_choice": bool(restored and restored.get("status") == WAITING_USER and getattr(session, "pending_tool_use_id", None)),
         "context_restored": context_restored,
     }
+
+
+def _restore_session_transcript(session: WebSession, messages: list, first_question: Any) -> None:
+    session.messages = list(messages)
+    session.first_user_question = str(first_question or "")
+    session.pending_tool_use_id = None
+    session.pending_choice_spec = None
+    session._pending_sibling_results = []
 
 
 @app.get("/api/conversations")
@@ -2902,16 +3084,36 @@ def save_conversation(req: ConversationSaveRequest) -> JSONResponse:
     client-rendered chat/dashboard HTML, so it can be relisted and restored."""
     store = _require_conversation_store()
     mode = req.mode if req.mode in ("data", "report") else "data"
+    runtime_mode = (req.runtime_mode or mode) if req.agentkit else mode
     key = _session_key(req.session_id)
     # A stale turn (one that finished before a reset/restore/activate) must
     # never overwrite the newer session snapshot.
     if req.generation is not None:
-        slot = STATE.session_slots.get(_slot_key(mode, key))
+        slot = STATE.session_slots.get(_slot_key(runtime_mode, key))
         if slot is not None and slot.generation != req.generation:
             return _superseded_response(str(req.session_id or ""))
-    session = _session_for_mode(mode, req.session_id)
+    session = _session_for_mode(runtime_mode, req.session_id)
     safe_source_config = sanitize_source_config(req.source_config)
+    if req.agentkit and not req.cid and key and session is not None:
+        binding = _current_source_config(_source_for_session(key))
+        safe_source_config = {
+            field: binding[field]
+            for field in ("ontology", "database", "retrieval_mode", "graph", "doris_database")
+            if field in binding
+        }
     messages = list(session.messages) if session else []
+    agentkit = req.agentkit
+    if agentkit:
+        agentkit = {name: agentkit[name] for name in ("version", "turns", "handoff", "pendingChoice") if name in agentkit}
+        if req.runtime_mode:
+            agentkit["runtimeMode"] = runtime_mode
+        if runtime_mode == "report" and session is not None:
+            _, report_ids, with_db = _report_context_state(req.session_id)
+            agentkit["reportContext"] = {"reportIds": report_ids, "withDb": with_db, "generated": not report_ids}
+        try:
+            bounded_agentkit(agentkit)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
     summary = store.save(
         mode=mode,
         title=req.title or "未命名对话",
@@ -2939,6 +3141,10 @@ def save_conversation(req: ConversationSaveRequest) -> JSONResponse:
             if session is not None and hasattr(session, "recovery_state")
             else None
         ),
+        agentkit=agentkit,
+        # An AgentKit save owns the structured turns only; keep the legacy
+        # HTML/SOP/messages snapshots the Pro UI stored for this conversation.
+        preserve_legacy=bool(req.agentkit),
     )
     # Local storage is authoritative. A configured sync URL is intentionally
     # not consulted here: an old mirror must never overwrite the canonical
@@ -2997,13 +3203,29 @@ def conversation_assets(cid: str) -> JSONResponse:
 
 
 @app.post("/api/conversations/{cid}/activate")
-def activate_conversation(cid: str, session_id: str = "") -> JSONResponse:
-    """Restore messages/source/session after the preview is visible."""
+def activate_conversation(cid: str, session_id: str = "", unified: bool = False) -> JSONResponse:
+    """Restore messages/source/session after the preview is visible.
+
+    A supplied session_id is materialised first so the restore lands in the
+    caller's session; the effective key is echoed back so the client keeps
+    asking follow-up questions in the analysis context it just restored.
+    """
     store = _require_conversation_store()
     rec = _load_conversation_record(store, cid)
     if not rec:
         raise HTTPException(404, f"conversation not found: {cid}")
-    return JSONResponse(_activate_conversation_record(store, rec, cid, session_id))
+    key = _session_key(session_id)
+    if key:
+        _ensure_session(key)
+    payload = _activate_conversation_record(store, rec, cid, key or None, unified=unified)
+    payload["session_id"] = key
+    # One round trip restores both the text history and the AgentKit snapshot
+    # (boards/evidence/hits), so the client needs no second record fetch.
+    payload["messages"] = rec.get("messages") or []
+    payload["agentkit"] = rec.get("agentkit") or {}
+    if unified and payload["runtime_mode"] == "report":
+        payload["report_context"] = _report_status_payload(key)
+    return JSONResponse(payload)
 
 
 @app.get("/api/conversations/{cid}/record")
@@ -3075,11 +3297,94 @@ def delete_conversation(cid: str) -> JSONResponse:
     return JSONResponse({"ok": bool(local_ok)})
 
 
+def _handoff_scope_text(scope: Optional[dict[str, Any]]) -> str:
+    """Render a V6.1 handoff scope into the prompt prefix.
+
+    The anchor and period are mandatory: a card without them cannot be matched
+    to an ontology code, so the turn is rejected instead of silently answering
+    a different question.  Returns "" when no scope was handed over.
+    """
+    if not scope:
+        return ""
+    if not isinstance(scope, dict):
+        raise HTTPException(400, "交接范围格式无效")
+    anchor = str(scope.get("anchor") or "").strip()
+    period = str(scope.get("period") or "").strip()
+    if not anchor:
+        raise HTTPException(400, "交接范围缺少风险或指标锚点，无法对齐口径")
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", anchor):
+        raise HTTPException(400, "交接范围的锚点编码无效")
+    if not period:
+        raise HTTPException(400, "交接范围缺少统计期间")
+    if not re.fullmatch(r"[0-9]{4}[A-Za-z0-9_.~:+-]{0,31}", period):
+        raise HTTPException(400, "交接范围的统计期间格式无效")
+    raw_filters = scope.get("filters")
+    if raw_filters is not None and not isinstance(raw_filters, dict):
+        raise HTTPException(400, "交接范围的筛选条件格式无效")
+    filters = raw_filters if isinstance(raw_filters, dict) else {}
+    if len(filters) > 20:
+        raise HTTPException(400, "交接范围的筛选条件过多")
+    raw_evidence = scope.get("evidence")
+    if raw_evidence is not None and (
+        not isinstance(raw_evidence, list)
+        or any(not isinstance(item, str) or not item.strip() for item in raw_evidence)
+    ):
+        raise HTTPException(400, "交接范围的证据引用格式无效")
+    evidence = [str(item) for item in (raw_evidence or [])]
+    if len(evidence) > 20:
+        raise HTTPException(400, "交接范围的证据引用过多")
+    filter_text = "；".join(f"{key}={value}" for key, value in filters.items())
+    parts = [
+        "[来源卡带入的分析范围]",
+        f"来源={scope.get('source') or '未标注'}",
+        f"锚点={anchor}",
+        f"期间={period}",
+    ]
+    if filter_text:
+        parts.append(f"筛选={filter_text}")
+    if evidence:
+        parts.append(f"证据引用={', '.join(evidence)}")
+    if scope.get("handoff_id") or scope.get("handoffId"):
+        parts.append(f"交接号={scope.get('handoff_id') or scope.get('handoffId')}")
+    parts.append("请先按该范围核对期间、筛选与指标口径；范围与问题冲突或数据不足时先澄清。")
+    return "；".join(parts)
+
+
+def _scope_ack_event(scope: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """First stream frame: the range the turn actually accepted.
+
+    The page echoes this to the user so a handed-over card range is confirmed
+    by the analysis service, not just by the browser.
+    """
+    if not scope:
+        return None
+    return {
+        "type": "scope_accepted",
+        "scope": {
+            "source": str(scope.get("source") or ""),
+            "anchor": str(scope.get("anchor") or ""),
+            "period": str(scope.get("period") or ""),
+            "filters": dict(scope.get("filters") or {}),
+            "evidence": [str(item) for item in (scope.get("evidence") or [])],
+            "handoff_id": str(scope.get("handoff_id") or scope.get("handoffId") or ""),
+        },
+    }
+
+
+def _with_scope_ack(scope: Optional[dict[str, Any]], events):
+    ack = _scope_ack_event(scope)
+    if ack is not None:
+        yield ack
+    yield from events
+
+
 @app.post("/api/chat")
 def chat(req: ChatRequest):
     message = (req.message or "").strip()
     if not message:
         raise HTTPException(400, "empty message")
+    scope_text = _handoff_scope_text(req.scope)
+    prompt = f"{scope_text}\n\n用户问: {message}" if scope_text else message
     session = _ensure_session(req.session_id)
     try:
         slot, lease, turn_id, ticket, cancel = _begin_turn("data", req.session_id)
@@ -3087,7 +3392,7 @@ def chat(req: ChatRequest):
         return _turn_guard_json_response(exc)
     return _run_turn_stream(
         session,
-        session.generate_turn(message, req.visible_user_text),
+        _with_scope_ack(req.scope, session.generate_turn(prompt, req.visible_user_text)),
         slot, lease, turn_id, ticket, cancel,
     )
 
@@ -3497,6 +3802,8 @@ class ReportActivate(BaseModel):
     # mode is the exception, not the rule.
     with_db: bool = True
     session_id: Optional[str] = None
+    resume_conversation_id: Optional[str] = None
+    preserve_context: bool = False
 
     def resolve_ids(self) -> list[str]:
         if self.report_ids:
@@ -3519,6 +3826,13 @@ class ReportActivate(BaseModel):
 class ReportConfigUpdate(BaseModel):
     with_db: bool
     session_id: Optional[str] = None
+
+
+class ReportAttachments(BaseModel):
+    session_id: str
+    report_ids: list[str]
+    with_db: bool = True
+    from_mode: Literal["data", "report"]
 
 
 def _report_context_state(session_id: Optional[str]) -> tuple[Optional[WebSession], list[str], bool]:
@@ -3632,6 +3946,10 @@ def _record_to_summary(rec: dict) -> dict:
 
 @app.get("/api/report/status")
 def report_status(session_id: str = "") -> JSONResponse:
+    return JSONResponse(_report_status_payload(session_id))
+
+
+def _report_status_payload(session_id: str) -> dict[str, Any]:
     session, active_ids, with_db = _report_context_state(session_id)
     actives: list[dict] = []
     if STATE.report_store:
@@ -3642,12 +3960,12 @@ def report_status(session_id: str = "") -> JSONResponse:
     # Backward-compat: keep `active_report` as the first one so older
     # clients don't break; new clients should read `active_reports`.
     legacy_active = actives[0] if actives else None
-    return JSONResponse({
+    return {
         "active_reports": actives,
         "active_report": legacy_active,
         "with_db": with_db,
         "has_session": session is not None,
-    })
+    }
 
 
 @app.post("/api/report/activate")
@@ -3670,11 +3988,23 @@ def report_activate(req: ReportActivate) -> JSONResponse:
             raise HTTPException(404, f"report not found: {rid}")
         actives.append(_record_to_summary(rec))
 
+    previous, _, _ = _report_context_state(req.session_id)
+    history = None
+    if req.resume_conversation_id:
+        history = _load_conversation_record(_require_conversation_store(), req.resume_conversation_id)
+        if not history or history.get("mode") != "report":
+            raise HTTPException(404, "未找到报表会话")
     # Activating a new report replaces the report session: invalidate any
     # running report turn before the swap.
     _supersede_session("report", _session_key(req.session_id))
     source = _source_for_session(req.session_id)
     session = _build_report_session(ids, req.with_db, source, req.session_id)
+    if history is not None:
+        session.messages = list(history.get("messages") or [])
+        session.first_user_question = str(history.get("first_user_question") or "")
+    elif previous is not None and req.preserve_context:
+        session.messages = list(previous.messages)
+        session.first_user_question = previous.first_user_question
     _set_report_context(req.session_id, session, ids, req.with_db)
 
     return JSONResponse({
@@ -3684,6 +4014,67 @@ def report_activate(req: ReportActivate) -> JSONResponse:
         "active_report": actives[0] if actives else None,
         "with_db": req.with_db,
     })
+
+
+def _switch_workbench_report_context(
+    key: str,
+    from_mode: Literal["data", "report"],
+    report_ids: list[str],
+    with_db: bool,
+    build_report: Optional[Callable[[], WebSession]],
+    active_reports: list[dict],
+) -> JSONResponse:
+    """Switch executors for the same conversation while retaining its messages."""
+    if not key:
+        raise HTTPException(400, "会话标识不能为空")
+    data_lease = _guard_mutation("data", key)
+    if data_lease is None:
+        return _busy_response(key)
+    report_lease = _guard_mutation("report", key)
+    if report_lease is None:
+        _release_guard("data", key, data_lease)
+        return _busy_response(key)
+    try:
+        report_session, _, _ = _report_context_state(key)
+        if (from_mode == "report") != (report_session is not None):
+            raise HTTPException(409, "附件上下文已变化，请重新打开会话。")
+        previous = _session_for_mode(from_mode, key)
+        target = build_report() if build_report else _ensure_session(key)
+        if previous is not None and target is not previous:
+            _restore_session_transcript(target, previous.messages, previous.first_user_question)
+            if hasattr(target, "restore_recovery_state"):
+                target.restore_recovery_state(None)
+        _set_report_context(key, target if build_report else None, report_ids, with_db)
+        _supersede_session("report", key)
+        _supersede_session("data", key)
+        return JSONResponse({
+            "ok": True,
+            "active_reports": active_reports,
+            "with_db": with_db,
+            "has_session": build_report is not None,
+        })
+    finally:
+        _release_guard("report", key, report_lease)
+        _release_guard("data", key, data_lease)
+
+
+@app.put("/api/report/attachments")
+def update_report_attachments(req: ReportAttachments) -> JSONResponse:
+    key = _session_key(req.session_id)
+    ids = list(dict.fromkeys(req.report_ids))
+    if len(ids) > MAX_ACTIVE_REPORTS:
+        raise HTTPException(400, f"一次最多激活 {MAX_ACTIVE_REPORTS} 份报表")
+    active_reports = []
+    build_report = None
+    if ids:
+        store = _require_report_store()
+        for rid in ids:
+            record = store.get(rid)
+            if not record:
+                raise HTTPException(404, f"report not found: {rid}")
+            active_reports.append(_record_to_summary(record))
+        build_report = lambda: _build_report_session(ids, req.with_db, _source_for_session(key), key)
+    return _switch_workbench_report_context(key, req.from_mode, ids, req.with_db, build_report, active_reports)
 
 
 @app.put("/api/report/config")
@@ -3711,6 +4102,9 @@ def report_config(req: ReportConfigUpdate) -> JSONResponse:
                 session.set_context_header(
                     _report_context_header(recs, with_db)
                 )
+        elif not active_ids:
+            availability = "enabled" if with_db else "disabled"
+            session.set_context_header(f"# 任务类型: 标准报表生成\n# 数据库工具可用性: {availability}")
         _set_report_context(req.session_id, session, active_ids, with_db)
         return JSONResponse({"ok": True, "with_db": with_db})
     finally:
@@ -3735,12 +4129,22 @@ def report_session_reset(session_id: str = "", clear_reports: bool = False) -> J
 
 
 @app.post("/api/report/generate")
-def report_generate(session_id: str = "") -> JSONResponse:
+def report_generate(session_id: str = "", from_mode: Optional[Literal["data", "report"]] = None) -> JSONResponse:
     """Start a report-GENERATION session — runs IN report mode on the
     report-generator agent (ontology + DB tools), not bound to any
     uploaded report. The wizard sends the report config as the first
     chat message; the agent searches data and assembles the report.
     """
+    if from_mode is not None:
+        key = _session_key(session_id)
+        return _switch_workbench_report_context(key, from_mode, [], True, lambda: _build_report_generator(key), [])
+    session = _build_report_generator(session_id)
+    _supersede_session("report", _session_key(session_id))
+    _set_report_context(session_id, session, [], True)
+    return JSONResponse({"ok": True})
+
+
+def _build_report_generator(session_id: str) -> WebSession:
     source = _source_for_session(session_id)
     if source.ontology_store is None:
         raise HTTPException(500, "Server not configured; call configure() first.")
@@ -3754,7 +4158,7 @@ def report_generate(session_id: str = "") -> JSONResponse:
         )
     doris = _doris_http_conn(source.doris_api_url, source.doris_database, source.remote_ontology) if source.use_doris else None
     executors = build_source_executors(source.ontology_store, source.db_path, doris=doris, remote_ontology=source.remote_ontology)
-    session = WebSession(
+    return WebSession(
         cwd=STATE.cwd,
         agent_def=gen_agent,
         ontology_store=source.ontology_store,
@@ -3765,9 +4169,6 @@ def report_generate(session_id: str = "") -> JSONResponse:
         ontology_repository_id=(source.remote_ontology.repository_id if source.remote_ontology else ""),
         tool_executors=executors,
     )
-    _supersede_session("report", _session_key(session_id))
-    _set_report_context(session_id, session, [], True)
-    return JSONResponse({"ok": True})
 
 
 def _llm_complete(

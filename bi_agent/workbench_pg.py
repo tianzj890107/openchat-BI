@@ -10,6 +10,7 @@ import re
 import json
 
 from .process360.db import DatabaseConfig, PostgresDatabase, DatabaseQueryError, DatabaseUnavailable
+from .paths import SPREADSHEETS_DIR, WORKBENCH_LOCAL_DIR, project_source_file
 
 SOURCE_VALUE = 'PostgreSQL · ywln_crm'
 
@@ -34,9 +35,11 @@ def preset(cwd):
     if not cfg.ready()[0]:raise ValueError('未配置完整WORKBENCH_PG_HOST/DATABASE/USER')
     raw=os.environ.get('WORKBENCH_LOCAL_ONTOLOGY_PATH','').strip()
     if not raw:raise ValueError('缺少WORKBENCH_LOCAL_ONTOLOGY_PATH')
-    root=Path(cwd).resolve();path=Path(raw)
-    path=(path if path.is_absolute() else root/path).resolve()
-    if not path.is_relative_to(root) or not path.is_file() or path.suffix.lower()!='.xlsx':
+    try:
+        path = project_source_file(cwd, raw, shared_directories=(SPREADSHEETS_DIR, WORKBENCH_LOCAL_DIR))
+    except ValueError as exc:
+        raise ValueError('本地Excel本体必须是项目内或共享本体目录下已存在的.xlsx文件') from exc
+    if not path.is_file() or path.suffix.lower()!='.xlsx':
         raise ValueError('本地Excel本体必须是项目内已存在的.xlsx文件')
     return cfg,path
 
