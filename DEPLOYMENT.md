@@ -570,6 +570,23 @@ git diff --name-only
   真实 `/api/chat` 返回 200 且 83 帧 SSE 以 `done` 结束。
 - 回滚/清理：`kill $(cat APP-8766.pid)` 即可下线预览，release 目录可整体删除；8765 与其他 release 不受影响。
 
+### 2026-11-26 AgentKit 预览更新到 `426602f`（8766）
+
+- 授权：用户当次要求「推送、merge、再部署」。仅更新 34 上的 8766 预览实例；8765 的 `serve-frozen.py`（PID 1300026）未停止、未重启、未改动。
+- 代码：`426602f`（`feature/agentkit-ontology-workbench-spec`，含本体平台选项、看板悬浮跳转、去掉问题条与会话删除叉号等），release 目录
+  `agentkit-426602f-20261126-0908`，`RELEASE_COMMIT` 同提交。
+- 运行：`.venv` 复用 `mcp-11dc92c-20261020/.venv`；`.env` 复制上一预览的 `preview.env`（600）；`dataset` 与 `dataset-local` 软链到上一预览
+  `agentkit-31a9b08-20261125-1748`，保留已有会话（2 条）。启动命令
+  `APP_ROOT_PATH='' .venv/bin/python -m bi_agent.web --host 0.0.0.0 --port 8766`，PID 2946874，日志 `app-8766.log`。
+- 验证：本机与外网 `/healthz` 200；`/workbench`、`/workbench-legacy` 200；`/api/conversations` 返回既有会话；
+  `/api/sources` 列出「聚光（平台）」「ECore 本体库-勿动（平台）」。
+- MR：`!54` 已更新标题与描述覆盖 42 个提交（sha `426602f`），按规则未自动合并，待 `tianzijing` review。
+- 插曲与清理：本次部署时 `git archive | tar -x` 的 `-C` 目标写错，仓库内容被误解到宿主机家目录
+  `/home/data/zhangzhen_home/zhangzhen`；已按文件清单比对后整体移入
+  `accidental-extract-20261126-0907/`（105 MB）隔离，家目录恢复为原有条目；`.claude` 仅被追加 `agents/` 与
+  `settings.local.json`，两者也已移入该隔离目录，原有配置文件（`config.json`、密钥、`projects/` 等）未改动。
+- 回滚：停止 PID 2946874 即下线本预览；上一 release `agentkit-31a9b08-…` 与数据仍保留。
+
 ### 历史记录：Cockpit 三页看板（8876 已停止维护；当前统一使用 8765）
 
 > 本节保留 2026-10-26 的历史发布过程，其中的 `8876`、`18765`、`8877` 地址和目录均不再维护。
