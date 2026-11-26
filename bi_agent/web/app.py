@@ -12,6 +12,7 @@ import time
 import uuid
 from html import escape
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request as UpstreamRequest
 from urllib.request import urlopen
 from pathlib import Path
@@ -555,19 +556,21 @@ def configure(
         STATE.remote_ontology = None
         STATE.use_doris = False
     elif remote_mode:
-        # Environment isolation: every deployment must inject its own ontology
-        # and Doris gateway. A baked-in fallback would silently point this
-        # deployment at another environment's ontology service (and therefore
-        # at that environment's repository catalog).
-        missing = [
-            name for name in ("ONTOLOGY_BASE_URL", "DORIS_API_URL")
-            if not str(os.environ.get(name, "")).strip()
-        ]
-        if missing:
+        # Environment isolation is kept: the gateway host comes from this
+        # deployment's own public URL (MCP_PUBLIC_BASE_URL / APP_PUBLIC_URL),
+        # never from a repository default. Explicit env values still win.
+        discovered_base = _discover_ontology_base_url()
+        if not discovered_base:
             raise RuntimeError(
-                "远程本体模式缺少必需的环境变量: " + ", ".join(missing)
-                + "（每个环境必须显式注入自己的本体/Doris 网关地址）"
+                "远程本体模式无法确定网关地址：请设置 ONTOLOGY_BASE_URL，"
+                "或提供本部署的 MCP_PUBLIC_BASE_URL / APP_PUBLIC_URL，"
+                "以便按 <host>/api/gateway2/ontology 自动发现。"
             )
+        discovered_doris = _discover_doris_api_url(discovered_base)
+        if not discovered_doris:
+            raise RuntimeError("远程本体模式缺少 DORIS_API_URL，且无法从本体网关推导。")
+        os.environ.setdefault("ONTOLOGY_BASE_URL", discovered_base)
+        os.environ.setdefault("DORIS_API_URL", discovered_doris)
         # Production is remote-only: do not open, validate, or retain an Excel
         # workbook. The empty store only satisfies legacy render/session types;
         # every ontology executor and browse endpoint is remote-bound below.
@@ -598,11 +601,22 @@ def configure(
                 catalog, STATE.remote_ontology.repository_id,
             )
             if repository is None:
-                available_ids = ", ".join(str(item["id"]) for item in catalog) or "（目录为空）"
-                raise RuntimeError(
-                    f"远程本体库 {STATE.remote_ontology.repository_id} 不在可用目录中"
-                    f"（该环境目录里的可用编号：{available_ids}）。"
-                    "请检查 ONTOLOGY_REPOSITORY_ID 是否为该环境目录里真实存在的编号。"
+                # ONTOLOGY_REPOSITORY_ID is optional: pick a usable repository
+                # from the platform catalog instead of failing on a stale id.
+                repository = STATE.remote_ontology.discover_repository(catalog)
+                if repository is None:
+                    available_ids = ", ".join(str(item["id"]) for item in catalog) or "（目录为空）"
+                    raise RuntimeError(
+                        "远程本体目录中没有可用的本体库（需要 namespace 与 dorisDatabase）"
+                        f"（该环境目录里的编号：{available_ids}）。"
+                    )
+                print(
+                    "[bi-agent-web] warning: ONTOLOGY_REPOSITORY_ID "
+                    f"{STATE.remote_ontology.repository_id or '未设置'} is unavailable; "
+                    f"auto-selected repository {repository['id']} "
+                    f"({repository['name']} / {repository.get('namespace')} / "
+                    f"{repository.get('dorisDatabase')}).",
+                    flush=True,
                 )
             if not repository["dorisDatabase"]:
                 raise RuntimeError(f"远程本体库 {repository['name']} 未配置 dorisDatabase")
@@ -900,6 +914,43 @@ REMOTE_REPOSITORY_COMPAT_FALLBACKS: dict[str, dict[str, str]] = {
         "doris_database": "ontology_ywln",
     },
 }
+
+
+def _public_base_url() -> str:
+    """The deployment's public base URL, used only to discover its gateway.
+
+    Environment isolation is preserved: the host comes from this deployment's
+    own public URL, never from a repository default.
+    """
+    for name in ("MCP_PUBLIC_BASE_URL", "CONVERSATION_SYNC_URL", "APP_PUBLIC_URL"):
+        raw = os.environ.get(name, "").strip()
+        if not raw:
+            continue
+        try:
+            parsed = urlsplit(raw if "://" in raw else "http://" + raw)
+        except ValueError:
+            continue
+        if parsed.netloc:
+            return f"{parsed.scheme or 'http'}://{parsed.netloc}"
+    return ""
+
+
+def _discover_ontology_base_url() -> str:
+    explicit = os.environ.get("ONTOLOGY_BASE_URL", "").strip()
+    if explicit:
+        return explicit.rstrip("/")
+    host = _public_base_url()
+    if not host:
+        return ""
+    return f"{host}/api/gateway2/ontology"
+
+
+def _discover_doris_api_url(base_url: str) -> str:
+    explicit = os.environ.get("DORIS_API_URL", "").strip()
+    if explicit:
+        return explicit
+    base = base_url.rstrip("/")
+    return f"{base}/agent/doris/query" if base else ""
 
 
 def _resolve_remote_repository(

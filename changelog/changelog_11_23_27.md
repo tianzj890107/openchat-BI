@@ -200,3 +200,12 @@
 - 本地 Excel + PostgreSQL 配对（`WORKBENCH_LOCAL_ONTOLOGY_PATH` 指向的工作簿与其配对库）作为一个源显示为「亿纬锂能dev」，本体库与数据源两侧一致，不再显示文件全名与 `PostgreSQL · ded_public（本地 Excel 配对）`。
 - 仅改展示文案，接口、数据与保存行为不变；jsdom 断言下拉文案，Node 188 项、设置相关后端 9 项通过。
 - 主要文件：`frontend/agentkit/components/Settings.jsx`、`bi_agent/web/static/vendor/agentkit/workbench-agentkit.js`、`tests/workbench_agentkit_{dom,shell}.test.mjs`。
+
+### 2026-11-26 本体平台自动发现：不依赖 ONTOLOGY_REPOSITORY_ID，并按网关实际路由调用工具
+
+- 网关地址自动发现：`ONTOLOGY_BASE_URL` 未配置时，从本部署的 `MCP_PUBLIC_BASE_URL`/`CONVERSATION_SYNC_URL`/`APP_PUBLIC_URL` 取主机，拼 `<host>/api/gateway2/ontology`；`DORIS_API_URL` 未配置时按 `<网关>/agent/doris/query` 推导。显式 env 仍然优先，环境隔离不变（主机来自本部署自己的公网地址）。
+- 本体库自动选择：`ONTOLOGY_REPOSITORY_ID` 变为可选；启动时读平台目录，配置的编号存在且带 namespace + Doris 库就直接用，否则自动选择目录里第一个可用的本体库并打印告警；目录为空或全都缺配置时才报错。`/api/sources` 继续列出全部可切换本体库。
+- 工具调用按网关实际路由选择方言：`script_query`/`metadata_query` 依次尝试 `/api/v1/analysis/meta/query` → `/agent/ontology/scriptQuery` → `/agent/scriptQuery`；`data_query` 尝试 `/api/v1/analysis/data/query` → `/agent/doris/query`；404 视为“该路由不存在”自动跳到下一方言，成功的路由在进程内缓存。全部 404 时错误信息列出已尝试路径，便于定位网关缺路由。
+- Doris 取数同样按网关择方言：`DorisHttpConn` 在配置 URL 返回 404 时自动切到另一种形式（`/agent/doris/query` ↔ `/api/v1/analysis/data/query`）并记住可用地址；两种都不存在时报 404 且不泄露内部主机。
+- 验证：新增 13 项后端测试（仓库自动选择、三种方言回退、全部 404 报错、env 发现与优先级、Doris 双向回退）；相关后端 55 项、Node 188 项、版本契约 31 项通过。
+- 主要文件：`bi_agent/ontology/remote.py`、`bi_agent/web/app.py`、`bi_agent/tools/sql_tools.py`、`tests/test_remote_platform_discovery.py`、`tests/test_doris_dialect_fallback.py`。
