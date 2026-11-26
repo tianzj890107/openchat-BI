@@ -80,15 +80,16 @@ function ToolItem({tool, active, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
   const state = failed ? "失败" : tool.status === "running" ? (active ? "执行中…" : "未完成") : "已完成";
+  const hitsLabel = hits.length ? `命中 ${hits.length} 个本体` : "";
+  const summary = !failed && tool.status === "done" && hitsLabel
+    ? hitsLabel
+    : [state, Number.isFinite(tool.durationMs) ? `${tool.durationMs} ms` : "", hitsLabel].filter(Boolean).join(" · ");
   return (
     <li className="ak-tool" data-status={failed ? "error" : tool.status} data-slot="tool-group-item">
       <details>
         <summary className="ak-tool-summary">
           <strong className="ak-tool-name">{tool.name}</strong>
-          <span className="ak-tool-state">
-            {state}{Number.isFinite(tool.durationMs) ? ` · ${tool.durationMs} ms` : ""}
-            {hits.length ? ` · 命中 ${hits.length} 个本体` : ""}
-          </span>
+          <span className="ak-tool-state">{summary}</span>
         </summary>
         <div className="ak-tool-detail">
           {tool.errorCode ? <p className="ak-tool-error">错误代码 {tool.errorCode}</p> : null}

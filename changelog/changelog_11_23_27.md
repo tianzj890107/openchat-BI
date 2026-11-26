@@ -187,3 +187,7 @@
 - 展示：平台项标注「聚光（平台）」「ECore 本体库-勿动（平台）」「ontology_juguang（平台）」等，本地 Excel 显示文件名而非完整相对路径。
 - 验证：后端新增 3 项测试（本地会话列出平台库、无平台配置不请求、目录缓存），AgentKit 后端 21 项、Node 187 项通过；产物重建。
 - 主要文件：`bi_agent/web/app.py`、`frontend/agentkit/components/Settings.jsx`、`tests/test_workbench_agentkit_sources.py`。
+
+### 2026-11-26 工作台工具调用状态文案
+
+- 成功且有本体命中的调用摘要只显示「命中 N 个本体」。其他调用延用原来的状态和耗时显示，展开仍可查看具体命中。主要文件为 `frontend/agentkit/adapters/ToolGroup.jsx`。

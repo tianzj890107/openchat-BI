@@ -357,7 +357,8 @@ test('tool details own their evidence and single-anchor subgraph actions', async
       {type: 'tool_result', id: 'fallback', name: 'Ontology-RelationQuery', output: '关系检索失败',
         execution_status: 'FAILED', error_code: 'UPSTREAM_TIMEOUT',
         ontology_entities: [{code: 'BO_CUSTOMER', kind: 'business_object', name: '客户', repository_id: 'repo-a'}]},
-      {type: 'tool_result', id: 'chart', name: 'TableGenerate',
+      {type: 'tool_result', id: 'empty', name: 'Ontology-SemanticQuery', duration_ms: 12, ontology_entities: []},
+      {type: 'tool_result', id: 'chart', name: 'TableGenerate', duration_ms: 17,
         table: {title: '客户结果表', columns: [{key: 'customer'}], rows: [['样例客户']]}},
       {type: 'done'},
     ],
@@ -370,13 +371,16 @@ test('tool details own their evidence and single-anchor subgraph actions', async
   assert.doesNotMatch(document.querySelector('.ak-board').textContent, /证据 · 工具过程|本体命中|M_COVERAGE/);
   const trigger = document.querySelector('[data-slot="tool-group-trigger"]');
   if (trigger.getAttribute('aria-expanded') === 'false') trigger.click();
-  await waitFor(() => document.querySelectorAll('[data-slot="tool-group-item"]').length === 3);
-  const lookup = [...document.querySelectorAll('[data-slot="tool-group-item"]')].find((item) => item.textContent.includes('Ontology-SemanticQuery'));
-  const fallback = [...document.querySelectorAll('[data-slot="tool-group-item"]')].find((item) => item.textContent.includes('Ontology-RelationQuery'));
+  await waitFor(() => document.querySelectorAll('[data-slot="tool-group-item"]').length === 4);
+  const [lookup, fallback, empty, table] = document.querySelectorAll('[data-slot="tool-group-item"]');
+  const status = (item) => item.querySelector('summary .ak-tool-state').textContent.trim();
   lookup.querySelector('summary').click();
   fallback.querySelector('summary').click();
   assert.match(lookup.textContent, /客户覆盖.*命中客户覆盖指标/s);
-  assert.match(lookup.textContent, /42 ms/);
+  assert.equal(status(lookup), '命中 1 个本体');
+  assert.equal(status(empty), '已完成 · 12 ms');
+  assert.equal(status(table), '已完成 · 17 ms');
+  assert.match(status(fallback), /^失败/);
   assert.match(fallback.textContent, /UPSTREAM_TIMEOUT/);
   assert.doesNotMatch(lookup.textContent, /BO_CUSTOMER/);
   lookup.querySelector('[data-ontology-code="M_COVERAGE"]').click();
