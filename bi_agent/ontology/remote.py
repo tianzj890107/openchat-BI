@@ -139,6 +139,7 @@ class RemoteOntologyClient:
         self._object_cache: dict[str, tuple[float, list[dict[str, Any]], bool]] = {}
         self._repository_page_cache: dict[tuple[int, int], tuple[float, dict[str, Any]]] = {}
         self._graph_neighborhood_cache: dict[tuple[str, str, int, int, int], tuple[float, dict[str, Any]]] = {}
+        self._meta_elements_cache: Optional[tuple[float, list[dict[str, Any]]]] = None
         if not self.base_url:
             raise ValueError("ONTOLOGY_BASE_URL is required for the remote ontology backend")
         if not self.repository_id:
@@ -158,6 +159,23 @@ class RemoteOntologyClient:
             namespace=os.environ.get("ONTOLOGY_NAMESPACE", ""),
             timeout=max(1.0, min(timeout, 120.0)),
         )
+
+    def list_meta_elements(self, *, enabled: bool = True) -> list[dict[str, Any]]:
+        """Element types exposed by the platform meta-model.
+
+        ``GET /manual/modeling/meta-elements`` returns
+        ``{code,label,name,pgTableName,graphObjectType}``; the app uses it to
+        discover new ontology types instead of only the hard-coded candidates.
+        """
+        now = time.monotonic()
+        if self._meta_elements_cache and now - self._meta_elements_cache[0] <= self.cache_ttl:
+            return self._meta_elements_cache[1]
+        payload = self._request("GET", "/manual/modeling/meta-elements",
+                                query={"enabled": "true"} if enabled else None)
+        data = payload.get("data")
+        items = [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+        self._meta_elements_cache = (now, items)
+        return items
 
     def _request(
         self,

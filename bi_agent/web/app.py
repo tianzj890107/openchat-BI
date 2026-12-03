@@ -1439,6 +1439,28 @@ class RevalidatingStaticFiles(StaticFiles):
 app.mount("/static", RevalidatingStaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/api/ontology/element-types")
+def ontology_element_types() -> JSONResponse:
+    """Read the platform meta-model's element types (verification aid)."""
+    client = STATE.remote_ontology
+    if client is None:
+        raise HTTPException(400, "当前为本地本体模式，没有平台类型目录")
+    try:
+        items = client.list_meta_elements()
+    except OntologyApiError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return JSONResponse({
+        "source": "platform",
+        "repository_id": client.repository_id,
+        "types": [
+            {"code": item.get("code") or "", "name": item.get("name") or "",
+             "label": item.get("label") or "", "graph_object_type": item.get("graphObjectType") or "",
+             "pg_table": item.get("pgTableName") or ""}
+            for item in items
+        ],
+    })
+
+
 @app.get("/api/meta")
 def get_meta(session_id: str = "") -> JSONResponse:
     source = _source_for_session(session_id)
