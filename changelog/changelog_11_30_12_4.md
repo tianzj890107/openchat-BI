@@ -55,3 +55,11 @@
 - 前端拆成两个独立构建：`workbench-agentkit.js/css` 供 `/workbench-agentkit` 分析页，
   `workbench-assistant.js/css` 供 `/workbench?a360=assistant` 储小策页，互不覆盖。
 - 验证：Node 223 项、合并后相关 Python 79 项通过；MR !56 冲突已清零。
+
+### 2026-12-03 报表上传支持 Markdown（.md / .markdown）
+
+- `bi_agent/report/parser.py`：新增 Markdown 解析，按 UTF-8 读取为一个文本块，保留标题、表格和列表；
+  `SUPPORTED_EXT`/`parser_availability` 增加 markdown。
+- `bi_agent/report/store.py`、`/api/report/upload`、`ReportControls` 的文件选择器同步放行 `.md`/`.markdown`，
+  错误提示更新为 PDF / Word / Markdown。
+- 测试：新增 Markdown 解析与 `ReportStore` 保存/列表 2 项；上传、解析和报表路径不变。
