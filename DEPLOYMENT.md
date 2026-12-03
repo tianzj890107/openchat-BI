@@ -472,6 +472,132 @@ git diff --name-only
   Fuxi 验收完成 `AnalysisRoute → MetricFactQuery → CanvasGenerate → OutputGateCheck`，
   Artifact URL 返回 HTTP 200。
 
+### 2026-11-25 8766 预览更新到 31a9b08（发送按钮靠右）
+
+- 代码：`31a9b08`，`git archive` 到 `agentkit-31a9b08-20261125-1748`，`RELEASE_COMMIT=31a9b08`。
+- 复用：`preview.env`、`dataset-local` 本体、`.venv` 软链、`dataset` → 原预览 `dataset-preview`。
+- 运行：PID `3396219`，端口 `8766`。
+- 验证：`/healthz`、`/workbench`、`/workbench-agentkit`、`/workbench-legacy` 均 200；
+  `workbench-agentkit.css` 含发送/停止按钮的 `margin-inline-start:auto` 规则。
+- 回滚：停 `3396219`，在 `agentkit-c1a29b8-20261125-1738` 重新启动 8766。
+
+### 2026-11-25 8766 预览更新到 c1a29b8（去掉输入区 Enter 提示）
+
+- 代码：`c1a29b8`，`git archive` 到 `agentkit-c1a29b8-20261125-1738`，`RELEASE_COMMIT=c1a29b8`。
+- 复用：`preview.env`、`dataset-local` 本体、`.venv` 软链、`dataset` → 原预览 `dataset-preview`。
+- 运行：PID `3372828`，端口 `8766`。
+- 验证：`/healthz`、`/workbench`（AgentKit）、`/workbench-agentkit`、`/workbench-legacy`、`/api/sources` 均 200；
+  `/workbench` 页面与其 bundle 中已无 `Enter 发送` 文案。
+- 回滚：停 `3372828`，在 `agentkit-d2c67af-20261125-1622` 重新启动 8766。
+
+### 2026-11-25 8766 预览更新到 d2c67af（/workbench-legacy 与输入区精简）
+
+- 代码：`d2c67af`（含 `5289869` 恢复 demo2 时代的 `/workbench-legacy` 页面），`git archive` 到
+  `agentkit-d2c67af-20261125-1622`，`RELEASE_COMMIT=d2c67af`。
+- 复用：`preview.env`、`dataset-local` 本体、`.venv` 软链、`dataset` → 原预览 `dataset-preview`。
+- 运行：PID `3072818`，端口 `8766`。
+- 验证：`/healthz`、`/workbench-agentkit`、`/workbench-legacy`、`/api/sources` 均 200（内外网）；
+  `workbench-agentkit.js` 785680 字节与本地一致；Node 套件 185 项通过。
+- 回滚：停 `3072818`，在 `agentkit-3c9a100-20261125-1546` 重新启动 8766。
+
+### 2026-11-25 8766 预览更新到 3c9a100（报告附件与 AgentKit 统一入口）
+
+- 代码：`3c9a100`（含 `b8ce31e` 把分析入口切到 AgentKit、报告与历史对齐），`git archive` 到
+  `agentkit-3c9a100-20261125-1546`，`RELEASE_COMMIT=3c9a100`。
+- 复用：`preview.env`、`dataset-local` 本体、`.venv` 软链、`dataset` → 原预览 `dataset-preview`。
+- 运行：PID `2921727`，端口 `8766`。
+- 验证：`/healthz` 200、`/workbench-agentkit` 200（内外网）；服务端 `workbench-agentkit.js`
+  787701 字节与本地一致；`/api/sources` 仍列出本地 workbook 与 `PostgreSQL · ywln_crm`。
+- 回滚：停 `2921727`，在 `agentkit-4c90a1d-20261125-1410` 重新启动 8766。
+
+### 2026-11-25 8766 预览更新到 4c90a1d（模型名/关闭按钮/阶段提示）
+
+- 代码：`4c90a1d`（`feature/agentkit-ontology-workbench-spec`），`git archive` 到
+  `agentkit-4c90a1d-20261125-1410`，`RELEASE_COMMIT=4c90a1d`。
+- 复用：`preview.env`、`dataset-local` 本体、`.venv` 软链、`dataset` → 原预览 `dataset-preview`。
+- 运行：PID `2485285`，端口 `8766`。
+- 验证：`/healthz` 200、`/workbench-agentkit` 200；页面 bundle 含 `ak-stage` 与“切换本体库/数据源”；
+  `/api/config` 的 models 标签为真实模型名（`direct-deepseek-v4-flash`、`mimo-v2.5`…）；
+  `/api/sources` 仍列出 `dataset-local/亿纬锂能_流程360本体元模型_V3.1_本地PG版.xlsx` 与 `PostgreSQL · ywln_crm`。
+- 回滚：停 `2485285`，在 `agentkit-dcc3dff-20261125-1345` 重新启动 8766。
+
+### 2026-11-25 8766 预览更新到 dcc3dff（含 AgentKit 布局与进度优化）
+
+- 代码：`dcc3dff`（分支 `feature/agentkit-ontology-workbench-spec`，含 `8f24dfe` 的 AgentKit 布局与分析进度优化），
+  `git archive` 导出到 `agentkit-dcc3dff-20261125-1345`，`RELEASE_COMMIT=dcc3dff`。
+- 复用：`preview.env`（含 Workbench 本地 Excel + PG 源）、`dataset-local` workbook、`.venv` 软链、
+  `dataset` → 原预览 `dataset-preview`；旧实例 `agentkit-5dc0e5d-20261125-1101` 保留可回滚。
+- 运行：PID `2396451`，端口 `8766`，日志 `app-8766.log`。
+- 验证：`/healthz` 200；`/workbench-agentkit` 200（内外网）；`workbench-agentkit.js` 742161 字节与本地一致；
+  `/api/sources` 仍列出 `dataset-local/亿纬锂能_流程360本体元模型_V3.1_本地PG版.xlsx` 与 `PostgreSQL · ywln_crm`。
+- 回滚：停 `2396451`，在 `agentkit-5dc0e5d-20261125-1101` 重新启动 8766。
+
+### 2026-11-25 8766 预览补齐 Workbench「本地 Excel + PG」源
+
+- 背景：AgentKit 设置页只列出 `/api/sources` 的项；cockpit 的 AP 数据源是独立适配器，不会出现在该清单里。
+  为在预览实例中直接选用 PG 口径，本次为预览单独补 Workbench 源配置（不改 8765 与其他 release 共用的 `.env`）。
+- 配置：在 `<release>/preview.env` 中设置 `WORKBENCH_PG_HOST=172.16.5.181`、
+  `WORKBENCH_PG_PORT=32444`、`WORKBENCH_PG_DATABASE=ywln_gov`、`WORKBENCH_PG_USER=postgres`、
+  `WORKBENCH_PG_SCHEMA=ded_public`、`WORKBENCH_LOCAL_ONTOLOGY_PATH=dataset-local/<workbook>.xlsx`；
+  release 内放一份真实的 workbook 文件（不走 `dataset/` 软链，避免解析到 release 之外被拒绝）。
+- 生效：`/api/sources` 的 `ontology.options` 增加该 workbook，设置页可选择「PostgreSQL · ywln_crm」源。
+- 回滚：删除 `<release>/preview.env`、改回 `.env` 软链并重启 8766。
+
+### 2026-11-25 AgentKit 工作台预览更新到 5dc0e5d（8766）
+
+- 授权：用户当次要求「提交推送mr当前变化并且重新部署34」，确认范围仅更新 8766 预览实例。
+- 代码：`5dc0e5d`（`feature/agentkit-ontology-workbench-spec`），`git archive` 导出到
+  `agentkit-5dc0e5d-20261125-1101`，`RELEASE_COMMIT=5dc0e5d`。
+- 运行：`.env`、`.venv` 软链复用既有 release；`dataset` 指向原预览 `dataset-preview`（保留会话/产物）；
+  PID `1767209`，监听 `8766`，日志 `app-8766.log`。
+- 验证：`/healthz` 200；`/workbench-agentkit` 200（内外网）；
+  `/static/vendor/agentkit/workbench-agentkit.js?v=1795573139` 200；`/api/conversations` 200。
+- 回滚：停 `1767209`，在 `agentkit-d074326-20261125-0941` 重新启动
+  `APP_ROOT_PATH='' .venv/bin/python -m bi_agent.web --host 0.0.0.0 --port 8766`。
+
+### 2026-11-25 AgentKit 工作台预览实例（8766）
+
+- 授权：用户当次明确要求「部署到 34，让我看一下现在的样子」。仅新增预览实例；未停止、重启或修改 8765 上正在运行的 `serve-frozen.py` 冻结驾驶舱。
+- 代码：提交 `d074326`（`feature/agentkit-ontology-workbench-spec`），用 `git archive` 导出到 release 目录
+  `agentkit-d074326-20261125-0941`，并写入 `RELEASE_COMMIT=d074326…`。
+- 运行：`.venv`、`.env` 指向既有 release 的共享资源；`dataset` 改为本 release 内的 `dataset-preview`
+  （仅仓库自带样本文件，`conversations` 为空），不读写生产会话、上传、图表。
+  启动命令：`APP_ROOT_PATH='' .venv/bin/python -m bi_agent.web --host 0.0.0.0 --port 8766`；
+  PID 写入 `APP-8766.pid`，日志 `app-8766.log`。当前 PID `1451716`。
+- 访问：`http://172.16.10.34:8766/workbench-agentkit`；
+  带交接示例：`http://172.16.10.34:8766/workbench-agentkit?source=v61-cockpit&anchor=PACK_OPP_COVERAGE&period=2026Q3&handoff=h-7`。
+- 验证：`/healthz` 200；页面与 `workbench-agentkit.js/css` 200（mtime 版本号）；`/api/conversations` 返回空库；
+  真实 `/api/chat` 返回 200 且 83 帧 SSE 以 `done` 结束。
+- 回滚/清理：`kill $(cat APP-8766.pid)` 即可下线预览，release 目录可整体删除；8765 与其他 release 不受影响。
+
+### 2026-11-26 AgentKit 预览更新到 `426602f`（8766）
+
+- 授权：用户当次要求「推送、merge、再部署」。仅更新 34 上的 8766 预览实例；8765 的 `serve-frozen.py`（PID 1300026）未停止、未重启、未改动。
+- 代码：`426602f`（`feature/agentkit-ontology-workbench-spec`，含本体平台选项、看板悬浮跳转、去掉问题条与会话删除叉号等），release 目录
+  `agentkit-426602f-20261126-0908`，`RELEASE_COMMIT` 同提交。
+- 运行：`.venv` 复用 `mcp-11dc92c-20261020/.venv`；`.env` 复制上一预览的 `preview.env`（600）；`dataset` 与 `dataset-local` 软链到上一预览
+  `agentkit-31a9b08-20261125-1748`，保留已有会话（2 条）。启动命令
+  `APP_ROOT_PATH='' .venv/bin/python -m bi_agent.web --host 0.0.0.0 --port 8766`，PID 2946874，日志 `app-8766.log`。
+- 验证：本机与外网 `/healthz` 200；`/workbench`、`/workbench-legacy` 200；`/api/conversations` 返回既有会话；
+  `/api/sources` 列出「聚光（平台）」「ECore 本体库-勿动（平台）」。
+- MR：`!54` 已更新标题与描述覆盖 42 个提交（sha `426602f`），按规则未自动合并，待 `tianzijing` review。
+- 插曲与清理：本次部署时 `git archive | tar -x` 的 `-C` 目标写错，仓库内容被误解到宿主机家目录
+  `/home/data/zhangzhen_home/zhangzhen`；已按文件清单比对后整体移入
+  `accidental-extract-20261126-0907/`（105 MB）隔离，家目录恢复为原有条目；`.claude` 仅被追加 `agents/` 与
+  `settings.local.json`，两者也已移入该隔离目录，原有配置文件（`config.json`、密钥、`projects/` 等）未改动。
+- 回滚：停止 PID 2946874 即下线本预览；上一 release `agentkit-31a9b08-…` 与数据仍保留。
+
+### 2026-11-26 预览更新到 `82eed4d`（8766，本地与平台源同时可选）
+
+- 授权：用户当次要求「最新的提交推送部署到 34」。仅更新 8766 预览；8765 的 `serve-frozen.py`（PID 1300026）未停止、未重启、未改动。
+- 代码：`82eed4d`（含 `7962225` 本地/平台源并列修复与图表嵌套边框修复），release
+  `agentkit-82eed4d-20261126-1404`，`RELEASE_COMMIT` 同提交；PID 4143387。
+- 运行：`.venv` 复用 `mcp-11dc92c-20261020/.venv`；`.env` 沿用上一预览；`dataset` 与 `dataset-local` 指向既有预览数据目录，历史会话保留。
+- 验证：`/healthz`、`/workbench`、`/workbench-legacy` 均 200；`/api/sources` 本体库 9 项
+  （6 个本地工作簿 + 聚光/ECore 平台），数据源 6 项（本地 `.db` + 平台 Doris + `__doris_api__` + PostgreSQL），
+  本地与远程已同时可选。
+- 回滚：停止 PID 4143387 即下线；上一 release `agentkit-426602f-…` 仍保留。
+
 ### 历史记录：Cockpit 三页看板（8876 已停止维护；当前统一使用 8765）
 
 > 本节保留 2026-10-26 的历史发布过程，其中的 `8876`、`18765`、`8877` 地址和目录均不再维护。

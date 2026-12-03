@@ -53,6 +53,39 @@ except ImportError:  # pragma: no cover - Python 3.10+ includes zoneinfo
 TITLE_ALGORITHM_VERSION = 3
 HISTORY_INDEX_VERSION = 3
 MAX_CONVERSATIONS = 100          # keep newest N per store; prune the rest
+# The AgentKit workbench stores its structured turns (message text, tool runs,
+# boards, evidence, ontology hits) so a reopened conversation can rebuild the
+# page without replaying the analysis. Reject an oversized update as a whole
+# so a saved conversation always contains every visible round.
+MAX_AGENTKIT_BYTES = 16_000_000
+
+
+def _legacy(existing: dict[str, Any], key: str) -> Any:
+    """Preserve a legacy display field an AgentKit save does not own."""
+    return existing.get(key) if isinstance(existing, dict) else None
+
+
+def bounded_agentkit(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return {}
+    turns = value.get("turns")
+    snapshot: dict[str, Any] = {
+        "version": int(value.get("version") or 1),
+        "turns": [turn for turn in turns if isinstance(turn, dict)] if isinstance(turns, list) else [],
+    }
+    if isinstance(value.get("handoff"), dict):
+        snapshot["handoff"] = value["handoff"]
+    if isinstance(value.get("reportContext"), dict):
+        snapshot["reportContext"] = value["reportContext"]
+    if value.get("runtimeMode") in ("data", "report"):
+        snapshot["runtimeMode"] = value["runtimeMode"]
+    if isinstance(value.get("pendingChoice"), dict):
+        snapshot["pendingChoice"] = value["pendingChoice"]
+    if len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8")) > MAX_AGENTKIT_BYTES:
+        raise ValueError("会话结果超过单条历史的容量上限")
+    return snapshot if snapshot["turns"] else {}
+
+
 MAX_HTML_BYTES = 4_000_000       # per-blob safety cap (~4 MB)
 # Recycle bin: deleting a conversation moves it into ``<root>/trash/`` instead
 # of unlinking it, so it stays recoverable for a bounded window
@@ -798,12 +831,16 @@ class ConversationStore:
         cid: Optional[str] = None,
         first_user_question_override: str = "",
         recovery_state: Optional[dict[str, Any]] = None,
+        agentkit: Optional[dict[str, Any]] = None,
+        preserve_legacy: bool = False,
     ) -> dict[str, Any]:
         """Create or update (when `cid` exists) a conversation record."""
         if mode not in VALID_MODES:
             mode = "data"
         created = None
         existing_source_config: Optional[dict[str, Any]] = None
+        existing_agentkit: Optional[dict[str, Any]] = None
+        existing_legacy: dict[str, Any] = {}
         existing_first_user_question = ""
         if cid:
             existing = self._load(cid)
@@ -811,6 +848,10 @@ class ConversationStore:
                 created = existing.get("created_at")
                 if isinstance(existing.get("source_config"), dict):
                     existing_source_config = existing.get("source_config")
+                if isinstance(existing.get("agentkit"), dict):
+                    existing_agentkit = existing.get("agentkit")
+                if preserve_legacy:
+                    existing_legacy = existing
                 existing_first_user_question = record_first_user_question(existing)
             elif existing:
                 # Never mutate a record from the other mode or a migrated
@@ -853,15 +894,21 @@ class ConversationStore:
             ),
             "created_at": created or now,
             "updated_at": now,
-            "messages": messages or [],
+            "messages": (
+                messages
+                or (existing_legacy.get("messages") if preserve_legacy else None)
+                or []
+            ),
             "message_count": len(messages or []),
             "turn_count": self._turn_count(messages or []),
             "preview": self._preview(messages or []),
-            "chat_html": (chat_html or "")[:MAX_HTML_BYTES],
-            "dashboard_html": (dashboard_html or "")[:MAX_HTML_BYTES],
-            "ontology_html": (ontology_html or "")[:MAX_HTML_BYTES],
-            "tools_html": (tools_html or "")[:MAX_HTML_BYTES],
-            "llm_html": (llm_html or "")[:MAX_HTML_BYTES],
+            # The AgentKit page owns the structured turns, not the legacy HTML
+            # snapshots.  Its saves must never blank what the Pro UI page wrote.
+            "chat_html": (chat_html or _legacy(existing_legacy, "chat_html") or "")[:MAX_HTML_BYTES],
+            "dashboard_html": (dashboard_html or _legacy(existing_legacy, "dashboard_html") or "")[:MAX_HTML_BYTES],
+            "ontology_html": (ontology_html or _legacy(existing_legacy, "ontology_html") or "")[:MAX_HTML_BYTES],
+            "tools_html": (tools_html or _legacy(existing_legacy, "tools_html") or "")[:MAX_HTML_BYTES],
+            "llm_html": (llm_html or _legacy(existing_legacy, "llm_html") or "")[:MAX_HTML_BYTES],
             # The SOP is part of the conversation snapshot rather than a
             # process-global UI state. Keep only the small, normalized list
             # supplied by the browser; old records simply omit this field.
@@ -872,11 +919,12 @@ class ConversationStore:
                 }
                 for item in (sop_steps or [])
                 if isinstance(item, dict)
-            ][:32],
+            ][:32] or _legacy(existing_legacy, "sop_steps") or [],
             # Source selection is part of the conversation context. Keep only
             # non-secret values: credentials must remain process/environment
             # state and must never be copied into history JSON or sync payloads.
             "source_config": sanitize_source_config(raw_source_config),
+            "agentkit": bounded_agentkit(agentkit or existing_agentkit),
         }
         # Lightweight Recovery state is persisted ONLY as the small, bounded,
         # normalized server-side snapshot (see bi_agent.recovery).  Old

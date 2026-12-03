@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 
 const require = createRequire(new URL('../frontend/', import.meta.url));
 const {JSDOM} = require('jsdom');
-const bundle = await readFile(new URL('../bi_agent/web/static/vendor/agentkit/workbench-agentkit.js', import.meta.url), 'utf8');
+const bundle = await readFile(new URL('../bi_agent/web/static/vendor/agentkit/workbench-assistant.js', import.meta.url), 'utf8');
 
 function sseResponse(frames) {
   const encoder = new TextEncoder();
