@@ -33,3 +33,15 @@
 - 主要文件：`bi_agent/ontology/remote.py`、`bi_agent/tools/remote_ontology_tools.py`、
   `bi_agent/web/app.py`、`tests/test_remote_dynamic_types.py`。
 - 验证：动态发现（缓存、合并、新类型进入检索、401 回退、开关）与相关后端 63 项通过；Node 153 项通过。
+
+### 2026-12-03 通用智能分析接入 360 风险 SOP
+
+- 通用分析 Agent（`.claude/agents/bi-analyst.md`）与技能 SOP（`ontology-analytics-skill/references/01-sop.md`）
+  新增「风险问句的专用路径」：Risk/Issue/Goal 定位 → 关联指标/规则/阈值/窗口 → MetricQuery 取证据
+  （FactQuery 仅作回退）→ 原因因子/问题根因与证据编号 → 风险条目与建议；平台缺风险元素时明确本体缺口，
+  无证据不排序、不结论。
+- `analysis_policy` 新增 `wants_risk` 与 `RISK_ANALYSIS_REQUEST` 路由：风险问句要求 ontology 语义查询
+  优先、数据和证据必填；无可用工具时走能力受限而不是编造答案。
+- pdt 元素类型实测 16 个：新增 `risk`、`issue`、`action`、`goal`，以及 `physical_table`、`field`、`status`、
+  `demension_derived_rule`（平台拼写）；`business_rule` 的 `graphObjectType` 为 `BusinessRule`。
+- 验证：新增风险策略 5 项；策略/路由回归 250 项通过。
