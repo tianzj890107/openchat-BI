@@ -63,3 +63,11 @@
 - `bi_agent/report/store.py`、`/api/report/upload`、`ReportControls` 的文件选择器同步放行 `.md`/`.markdown`，
   错误提示更新为 PDF / Word / Markdown。
 - 测试：新增 Markdown 解析与 `ReportStore` 保存/列表 2 项；上传、解析和报表路径不变。
+
+### 2026-12-03 pdt Kaniko 构建修复：pip 走国内镜像并加重试
+
+- 现象：pdt-dev 构建 `20261203162736-master-03ab82a` 在 `RUN pip install '.[web]'` 失败，三次 Kaniko
+  重试分别卡在 `prompt_toolkit`、`rich`、`pymupdf`（69 MB）下载超时；属于构建期公网 PyPI 网络问题。
+- 修复：`Dockerfile` 增加 `ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/`（可被各环境覆盖）、
+  `PIP_DEFAULT_TIMEOUT=120`，并把安装改为 `--retries 20 --timeout 120 --prefer-binary`。
+- 镜像/运行逻辑不变；仅构建网络策略调整。
