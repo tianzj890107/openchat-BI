@@ -177,19 +177,31 @@ def period_state(ui_scope, fallback='') -> dict:
 
 
 def period_range(period):
-    """Inclusive ISO date range for a period key, or ``None``."""
+    """Inclusive ISO date range for a period key, or ``None``.
+
+    The range never extends past :func:`snapshot_date`, so an AP date filter is
+    pinned to the same observation day as the SQL cards: a year period is
+    year-to-date (``2025-01-01`` .. ``2025-10-31``) instead of the full
+    calendar year, and a period starting after the observation day has no
+    observed rows and returns ``None``.
+    """
     value = normalise(period)
     try:
         if len(value) == 7:
             year, month = int(value[:4]), int(value[5:])
             start = dt.date(year, month, 1)
             end = dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)
-            return start.isoformat(), end.isoformat()
-        if len(value) == 4:
-            return f'{value}-01-01', f'{value}-12-31'
+        elif len(value) == 4:
+            start = dt.date(int(value), 1, 1)
+            end = dt.date(int(value), 12, 31)
+        else:
+            return None
     except ValueError:
         return None
-    return None
+    cutoff = snapshot_date()
+    if start > cutoff:
+        return None
+    return start.isoformat(), min(end, cutoff).isoformat()
 
 
 def period_of_scope(ui_scope, fallback='') -> str:
@@ -197,23 +209,76 @@ def period_of_scope(ui_scope, fallback='') -> str:
     return period_state(ui_scope, fallback)['period']
 
 
-def default_period(now=None, period_type: str = '') -> str:
-    """Period shown when the delivered date filter is empty.
+DEFAULT_BUSINESS_YEAR = '2025'
+DEFAULT_BUSINESS_MONTH = '2025-10'
+DEFAULT_SNAPSHOT_DATE = '2025-10-31'
+_DAY_RE = re.compile(r'(20\d{2})-(\d{1,2})-(\d{1,2})')
 
-    The upstream dashboard ships an empty filter.  Its default grain is the
-    year, so an empty filter resolves to the current business year.  A
-    month-grain selection without an explicit date resolves to the active
-    business month.  An explicit backfill period still wins so operators can
-    replay a named range without changing the delivered metadata.
+
+def snapshot_date() -> dt.date:
+    """Observation cutoff every query of this delivery is frozen to.
+
+    The page is delivered on 2025 年 10 月, so the data is observed as it
+    stood at 2025-10-31 23:59:59 — including year-grain and node requests,
+    which must not read November or December facts.  ``COCKPIT_SNAPSHOT_DATE``
+    replays another day for tests or an operator-run historical export.
+    """
+    match = _DAY_RE.search(os.getenv('COCKPIT_SNAPSHOT_DATE', '') or '')
+    if match:
+        try:
+            return dt.date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        except ValueError:
+            pass
+    year, month, day = (int(part) for part in DEFAULT_SNAPSHOT_DATE.split('-'))
+    return dt.date(year, month, day)
+
+
+def business_year() -> str:
+    """Business year the delivery is scoped to.
+
+    The cockpit is delivered against one closed business year.  Wall-clock
+    rollover must not silently move the default range into a later year, so
+    the year is fixed here and can only be changed explicitly through
+    ``COCKPIT_BUSINESS_YEAR``.
+    """
+    match = _YEAR_RE.search(os.getenv('COCKPIT_BUSINESS_YEAR', '') or '')
+    return match.group(1) if match else DEFAULT_BUSINESS_YEAR
+
+
+def business_month() -> str:
+    """Business month the delivery is scoped to (2025-10).
+
+    ``COCKPIT_ACTIVE_PERIOD`` still wins when it names a month; otherwise the
+    fixed business year pairs with 10 月 so the delivered page opens on
+    2025 年 10 月 even when the wall clock has moved on.
+    """
+    override = normalise(os.getenv('COCKPIT_ACTIVE_PERIOD', ''))
+    if len(override) == 7:
+        return override
+    year = business_year()
+    if year == DEFAULT_BUSINESS_YEAR:
+        return DEFAULT_BUSINESS_MONTH
+    return f'{year}-10'
+
+
+def default_period(now=None, period_type: str = '') -> str:
+    """Period used when the delivered date filter is empty.
+
+    The delivered dashboard ships an empty filter.  An empty filter resolves
+    to the fixed business month (2025 年 10 月) rather than the wall-clock
+    month; year-grain requests resolve to that delivery's year (2025).  An
+    explicit backfill period still wins so operators can replay a named range
+    without changing the delivered metadata.
     """
     override = normalise(os.getenv('COCKPIT_ACTIVE_PERIOD', ''))
     grain = str(period_type or '').strip().lower()
     if grain == 'month':
-        return override if len(override) == 7 else active_period(now)
+        return business_month()
+    if grain == 'year':
+        return override[:4] if override else business_year()
     if override:
         return override[:4] if len(override) == 7 else override
-    moment = _moment(now)
-    return f'{moment.year:04d}'
+    return business_month()
 
 
 def period_mode() -> str:
@@ -225,15 +290,14 @@ def period_mode() -> str:
 def active_period(now=None) -> str:
     """The period the deployment is currently responsible for.
 
-    ``live`` (default) follows the wall clock in the customer's business
-    timezone so a new month is picked up automatically.  ``backfill`` uses the
-    explicit ``COCKPIT_ACTIVE_PERIOD`` when present.
+    The delivery is pinned to :func:`business_year` instead of the wall clock,
+    so a 2026 wall-clock date cannot pull the cockpit onto a later year.
+    ``COCKPIT_ACTIVE_PERIOD`` still wins when an operator replays a range.
     """
     override = normalise(os.getenv('COCKPIT_ACTIVE_PERIOD', ''))
     if override:
         return override
-    moment = _moment(now)
-    return f'{moment.year:04d}-{moment.month:02d}'
+    return business_month()
 
 
 def business_timezone():

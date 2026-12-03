@@ -1,52 +1,25 @@
 /**
- * 销售额 / 出货量共同问题分析。插在穿透式问题分析的经营指标分组下方。
- * 内容由跨环节共同分析的真实分析结果、证据事实和记录驱动。
+ * 销售额与出货量共同分析。插在穿透式问题分析的经营指标分组下方。
+ *
+ * 指标 → 问题驱动（不是指标 → 风险）：问题按销售额口径环节分为商机问题、订单问题、
+ * 订未发问题三个父节点，每个父节点下列出该环节成立的问题并附分类总结（与销售额口径
+ * 明细卡片同一结构）；数据校验不作为问题展示。卡片由本卡片本体规则先判定、规则无法
+ * 判定的条目逐条交给模型，只展示总结、问题和证据；根因与建议不属于本交付。
  */
-const { loadInsightStyle, registerInsightComponent, insightProps, useInsight, highlightNumbers } = window.InsightRuntime
+const { loadInsightStyle, registerInsightComponent, createStageRiskComponent } = window.InsightRuntime
 
 loadInsightStyle(import.meta.url)
 
-const NumberText = Vue.defineComponent({
-  name: 'NumberText',
-  props: {text: {type: String, default: ''}},
-  computed: {parts() { return highlightNumbers(this.text) }},
-  template: `<template v-for="(part, index) in parts" :key="index"><span v-if="part.num" class="sales-shipment-issues__num">{{ part.text }}</span><template v-else>{{ part.text }}</template></template>`,
-})
-
-registerInsightComponent(
-  'sales-shipment-issues',
-  Vue.defineComponent({
-    name: 'SalesShipmentIssues',
-    props: insightProps,
-    components: {InsightLoading: window.InsightRuntime.InsightLoading, NumberText},
-    emits: ['retry'],
-    setup(props, { emit }) {
-      return useInsight(props, emit)
-    },
-    template: `
-      <section class="sales-shipment-issues" aria-live="polite">
-        <insight-loading v-if="!hasResult && status !== 'error' && !slotProps.frozenControls" kind="summary" :progress="progress" />
-        <div v-if="hasResult || status === 'error' || slotProps.frozenControls" class="insight-runtime-state">
-          <div class="insight-runtime-state__row">
-            <span class="cockpit-analysis-meta">
-              <span v-if="hasResult || !slotProps.frozenControls">{{ stateText }}</span>
-              <span v-else>{{ slotProps.frozenControls.state.period }} 年度分析</span>
-              <template v-if="slotProps.frozenControls">
-                <button class="cockpit-frozen-release__action" type="button" :disabled="slotProps.frozenControls.state.running" @click="slotProps.frozenControls.refresh">{{ slotProps.frozenControls.state.visible ? '重新分析' : '分析' }}</button>
-                <span v-if="slotProps.frozenControls.state.running">后台更新中</span>
-              </template>
-            </span>
-            <button v-if="status === 'error'" type="button" class="insight-runtime-retry" @click="retry">重试</button>
-          </div>
-        </div>
-        <template v-if="hasResult">
-          <div class="sales-shipment-issues__title">销售额／出货量共同问题分析：</div>
-          <div v-if="summary" class="sales-shipment-issues__line sales-shipment-issues__summary" :title="summary"><number-text :text="summary" /></div>
-          <div v-for="(dimension,index) in analysisDimensions" :key="dimension.id" class="sales-shipment-issues__line">
-            <span class="sales-shipment-issues__num">{{ index+1 }}</span>）<span class="sales-shipment-issues__num">【{{ dimension.stageLabel }}】</span><number-text v-if="dimension.title !== dimension.stageLabel" :text="dimension.title" /><template v-if="dimension.description">——<number-text :text="dimension.description" /></template>
-          </div>
-        </template>
-      </section>
-    `,
-  })
-)
+registerInsightComponent('sales-shipment-issues', createStageRiskComponent({
+  name: 'SalesShipmentIssues',
+  fallbackStage: '销售额与出货量共同分析',
+  headTitle: '销售额与出货量共同分析',
+  primaryLabel: '问题',
+  // Each parent group carries its own summary, so no per-section summary line.
+  sectionSummaries: false,
+  // 本体 1117 BR-V01：只显示商机、订单、发货三行，各一句话总结。
+  stageLines: true,
+  showOverallSummary: false,
+  showCauses: false,
+  showRecommendations: false,
+}))

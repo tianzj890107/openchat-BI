@@ -33,7 +33,6 @@ _VERIFIED_TEAM_THINKING_MODELS = frozenset({
     "doubao-seed-2-1-pro-260628",
     "direct-deepseek-v4-pro",
     "direct-deepseek-v4-flash",
-    "deepseek-v4-flash-0731",
 })
 
 
@@ -45,7 +44,19 @@ def _team_thinking_models() -> set[str]:
 
 
 def team_model_supports_thinking(model_id: str) -> bool:
-    return str(model_id or "").strip() in _team_thinking_models()
+    return str(model_id or "").strip().lower() in {
+        item.lower() for item in _team_thinking_models()
+    }
+
+
+# Routes that reject the provider ``thinking`` parameter with a 400 instead of
+# honouring it (verified 2026-11-12 against the shared Team gateway).
+_TEAM_THINKING_PARAM_REJECTED = frozenset({"deepseek-v4-flash-0731"})
+
+
+def team_model_accepts_thinking_param(model_id: str) -> bool:
+    return (str(model_id or "").strip().lower()
+            not in _TEAM_THINKING_PARAM_REJECTED)
 
 
 MODELS: list[dict[str, Any]] = [
@@ -264,6 +275,33 @@ def _load_team_catalog_from_env() -> None:
             "supports_thinking": team_model_supports_thinking(model_id),
         })
         existing_ids.add(model_id)
+
+
+def ensure_team_model(model_id: str) -> str:
+    """Return the registry key for a Team route, registering it on demand.
+
+    ``TEAM_MODELS`` is the deployment allowlist, but a caller that has a
+    verified route name (for example a non-thinking variant) must not be
+    silently downgraded when the allowlist omits it.
+    """
+    model_id = str(model_id or "").strip()
+    if not model_id:
+        return ""
+    for model in MODELS:
+        if model.get("provider") == "team" and str(model.get("model_id") or "") == model_id:
+            return model["key"]
+    key = _team_model_key(model_id)
+    MODELS.append({
+        "key": key,
+        "label": f"团队 API · {model_id}",
+        "provider": "team",
+        "model_id": model_id,
+        "default_max_tokens": 8192,
+        "default_temperature": 0.7,
+        "max_output_tokens": 16384,
+        "supports_thinking": team_model_supports_thinking(model_id),
+    })
+    return key
 
 
 _load_qwen_catalog_from_env()

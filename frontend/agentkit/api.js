@@ -150,7 +150,7 @@ export async function saveConversation({sessionId, cid, title, turns, handoff, m
 }
 
 /** Read one SSE response and dispatch every JSON frame to `onEvent`. */
-async function readEventStream(response, onEvent) {
+export async function readEventStream(response, onEvent) {
   if (!response.ok || !response.body) {
     const text = await response.text().catch(() => "");
     let message = text || `HTTP ${response.status}`;

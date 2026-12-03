@@ -1582,3 +1582,50 @@
 .ak-composer-attachments svg { flex-shrink: 0; }
 .ak-composer-attachments .ak-attachment-remove { display: grid; place-items: center; padding: 2px; }
 .ak-attachment-notice, .ak-user .ak-turn-attachments { margin: 0 0 4px; font-size: 12px; color: var(--ak-text-muted); }
+
+/* 储小策智能助手：驾驶舱内嵌布局（左会话 420px，右对话/看板） */
+.ak-embed { display: grid; grid-template-columns: 420px minmax(0, 1fr); height: 100%; min-height: 0; background: var(--ak-bg, #fff); }
+.ak-embed-sessions { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ak-line, #e5e7eb); padding: 12px; gap: 10px; }
+.ak-embed-sessions-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ak-embed-session-list { list-style: none; margin: 0; padding: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.ak-embed-session { width: 100%; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; color: inherit; }
+.ak-embed-session:hover { background: var(--ak-hover, #f3f4f6); }
+.ak-embed-session[data-active="1"] { background: var(--ak-active, #eef2ff); border-color: var(--ak-accent, #6366f1); }
+.ak-embed-empty, .ak-embed-note { color: var(--ak-muted, #6b7280); font-size: 12px; margin: 0; }
+.ak-embed-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ak-embed-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ak-line, #e5e7eb); }
+.ak-embed-title { font-weight: 600; margin-right: auto; }
+.ak-embed-body { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: auto; }
+.ak-embed-body .ak-transcript { flex: 1; min-height: 0; }
+.ak-embed-body .ak-board-inner { padding: 12px; }
+.ak-embed-error { color: #b91c1c; padding: 4px 12px; margin: 0; }
+@media (max-width: 900px) {
+  .ak-embed { grid-template-columns: minmax(0, 1fr); }
+  .ak-embed-sessions { display: none; }
+}
+
+/* 嵌入助手：board 视图 = 会话栏 + 对话列 + 对话看板；chat 视图只保留对话列 */
+.ak-embed-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.ak-embed-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.ak-embed-board { display: none; }
+.ak-embed[data-view="board"] .ak-embed-body {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(0, 1.15fr);
+}
+.ak-embed[data-view="board"] .ak-embed-board {
+  display: block; min-width: 0; min-height: 0; overflow: auto;
+  border-left: 1px solid var(--ak-line, #e5e7eb);
+}
+@media (max-width: 900px) {
+  .ak-embed[data-view="board"] .ak-embed-body { grid-template-columns: minmax(0, 1fr); }
+  .ak-embed[data-view="board"] .ak-embed-board { border-left: 0; border-top: 1px solid var(--ak-line, #e5e7eb); }
+}
+
+/* 储小策助手：常驻的返回/看板/收起操作条 */
+.ak-assistant-head { display: flex; justify-content: flex-end; gap: 8px; padding: 4px 12px 0; }
+/* 储小策助手：客户入口的只读本体/数据源信息 */
+.ak-assistant-info { position: fixed; inset: 10% 20% auto; z-index: 40; background: var(--ak-bg, #fff);
+  border: 1px solid var(--ak-line, #e5e7eb); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,.18); padding: 16px; }
+.ak-assistant-info header { display: flex; align-items: center; justify-content: space-between; }
+.ak-assistant-info h2 { font-size: 15px; margin: 0; }
+.ak-assistant-info p { color: var(--ak-muted, #6b7280); font-size: 13px; margin: 10px 0 0; }

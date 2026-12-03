@@ -30,6 +30,10 @@ from .risk import summarize_risk_counts
 from .targets import REGISTRY_VERSION, slot_registry
 
 STAGES = ('opportunity', 'order', 'shipment', 'quotation', 'bid', 'combined')
+# Publication keys whose sections get model summaries of displayed items.
+# The 商机获取 risk card shows its rows only: its risk rows get one semantic
+# control pass instead (see opportunity_judgement.control_risk_rows).
+SECTION_SUMMARY_STAGES = ('order', 'shipment', 'combined')
 INDEPENDENT_ITEMS = ('opportunity-risk',)
 PUBLICATION_KEYS = STAGES + INDEPENDENT_ITEMS
 
@@ -50,12 +54,20 @@ def _release_item(release, spec):
     return item, (key if items.get(key) else spec['stage'])
 
 
-def validate_release(body):
+def validate_release(body, partial=False):
+    """A delivered seed must cover every stage; ``partial`` admits unanalysed stages.
+
+    Partial releases exist only when the image ships without a seed: stages
+    are filled one by one by explicit manual analysis.  A stage that is
+    present must still be a complete, same-year card.
+    """
     if not isinstance(body, dict) or not str(body.get('period', '')).isdigit() or len(str(body['period'])) != 4:
         raise ValueError('年度发布版必须有明确的四位年度')
     items = body.get('items') or {}
     for stage in STAGES:
         item = items.get(stage)
+        if partial and item is None:
+            continue
         context = (item or {}).get('context') or {}
         if (not valid_card(item) or item.get('status') not in {'completed', 'limited'}
                 or context.get('stage') != stage or context.get('period') != body['period']):
@@ -72,13 +84,18 @@ def validate_release(body):
             raise ValueError('独立卡片发布内容不合法：' + key)
     for spec in slot_registry():
         item, _ = _release_item(body, spec)
+        if partial and item is None:
+            continue
         if not card_delivery_state(publication_payload(project_card(item, spec['slotId'])), spec['slotId'])['renderable']:
             raise ValueError('年度发布版未覆盖全部AI插槽')
     return body
 
 
+UNSEEDED_BASIS = '镜像未内置年度发布版；各环节需点击“分析”生成，成功一个环节发布一个环节。'
+
+
 class FrozenAnnualStore:
-    def __init__(self, path, seed):
+    def __init__(self, path, seed=None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -95,7 +112,49 @@ class FrozenAnnualStore:
         with self.db() as db:
             initialized = db.execute('SELECT 1 FROM annual_head WHERE id=1').fetchone()
         if not initialized:
-            self.publish(json.loads(Path(seed).read_text(encoding='utf-8')))
+            if seed and Path(seed).is_file():
+                self.publish(json.loads(Path(seed).read_text(encoding='utf-8')))
+            else:
+                # No delivered seed: open with an empty annual release whose
+                # cards are produced only by explicit manual analysis.
+                from .periods import default_period
+                self.publish(dict(period=default_period()[:4], createdAt=time.time(),
+                                  basis=UNSEEDED_BASIS, items={}), partial=True)
+        self._align_business_year(seed)
+
+    def _align_business_year(self, seed):
+        """Follow the configured business year (``COCKPIT_BUSINESS_YEAR``).
+
+        The annual release keeps the year it was first created with; a data
+        directory initialised under another year would otherwise analyse and
+        show that year forever, whatever the image or configuration says.
+        On a mismatch a release for the configured year becomes current: the
+        delivered seed when it is for that year, otherwise an empty release
+        whose cards are produced by manual analysis.  Earlier releases stay in
+        ``annual_releases``; nothing is deleted.
+        """
+        from .periods import default_period
+        wanted = default_period()[:4]
+        try:
+            current = str(self.read().get('period') or '')
+        except RuntimeError:
+            return
+        if current == wanted:
+            return
+        body = None
+        if seed and Path(seed).is_file():
+            candidate = json.loads(Path(seed).read_text(encoding='utf-8'))
+            if str(candidate.get('period')) == wanted:
+                body = candidate
+        if body is not None:
+            self.publish(body)
+        else:
+            self.publish(dict(period=wanted, createdAt=time.time(), items={},
+                              basis=f'业务年度由 {current} 切换为 {wanted}；各环节需点击“分析”重新生成。'),
+                         partial=True)
+        import logging
+        logging.getLogger(__name__).warning(
+            'cockpit_annual_year_switched from=%s to=%s seeded=%s', current, wanted, body is not None)
 
     @contextmanager
     def db(self):
@@ -107,9 +166,10 @@ class FrozenAnnualStore:
         finally:
             db.close()
 
-    def publish(self, body):
-        body = deepcopy(validate_release(body))
-        raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+    def publish(self, body, partial=False):
+        body = deepcopy(validate_release(body, partial=partial))
+        raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':'),
+                         default=str)
         version = hashlib.sha256(raw.encode()).hexdigest()
         with self.lock, self.db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -145,6 +205,19 @@ class FrozenAnnualStore:
                        (json.dumps(body, ensure_ascii=False),))
             db.execute('UPDATE annual_job SET updated=? WHERE id=1', (time.time(),))
 
+    def clear_stage(self, stage):
+        """Remove one stage's card so a failed round shows nothing for it."""
+        if stage not in PUBLICATION_KEYS:
+            raise ValueError('Unknown analysis stage')
+        with self.lock:
+            release = self.read()
+            if stage not in (release.get('items') or {}):
+                return release['version']
+            release.pop('version', None)
+            release['items'].pop(stage)
+            release['createdAt'] = time.time()
+            return self.publish(release, partial=True)
+
     def publish_stage(self, stage, item):
         # Keep every other stage at its last successful generation.
         if stage not in PUBLICATION_KEYS:
@@ -155,7 +228,9 @@ class FrozenAnnualStore:
             release['items'][stage] = deepcopy(item)
             release['createdAt'] = time.time()
             release['basis'] = 'Customer manual annual analysis; stages publish independently. Evidence times and limitations belong to each card.'
-            return self.publish(release)
+            # Other stages keep their last generation; an unseeded release
+            # may still lack stages that were never analysed.
+            return self.publish(release, partial=True)
 
     def claim(self):
         with self.db() as db:
@@ -169,6 +244,56 @@ class FrozenAnnualStore:
     def finish(self, status, error=''):
         with self.db() as db:
             db.execute('UPDATE annual_job SET status=?,error=?,updated=? WHERE id=1', (status, error, time.time()))
+
+
+def stage_failure_message(exc):
+    """Explain a failed stage without exposing raw driver or upstream text."""
+    reason = getattr(exc, 'public_message', '')
+    if not reason:
+        # No tailored explanation: show the redacted error itself so the
+        # failure can be located without opening the diagnostic store.
+        from .diagnostics import redact
+        code = str(getattr(exc, 'code', '') or '')
+        detail = ' '.join(redact(str(exc)).split())[:300]
+        reason = '原因：后台分析未完成\n错误类型：' + type(exc).__name__ + (f'（{code}）' if code else '')
+        if detail:
+            reason += '\n错误信息：' + detail
+    return reason.rstrip('。.；; ') + '\n结果：本轮未发布，卡片已清空，请稍后重试。'
+
+
+def stage_failure_details(exc, phase=''):
+    """Grouped facts for the dialog's expandable section.
+
+    A tailored explanation supplies its own sections; every failure also
+    reports where the exception was raised, so it can be located from the
+    page alone.  Text is redacted and bounded.
+    """
+    import traceback
+    from .diagnostics import redact
+    sections = [dict(title=str(item.get('title') or '')[:40],
+                     lines=[str(line)[:1200] for line in (item.get('lines') or [])[:20]])
+                for item in (getattr(exc, 'public_details', None) or [])[:8]
+                if isinstance(item, dict) and item.get('lines')]
+    lines = ['异常类型：' + type(exc).__name__]
+    code = str(getattr(exc, 'code', '') or '')
+    if code:
+        lines.append('错误代码：' + code)
+    step = str(getattr(exc, 'phase', '') or phase or '')
+    if step:
+        lines.append('失败阶段：' + step)
+    detail = ' '.join(redact(str(exc)).split())[:600] if str(exc) else ''
+    if detail:
+        lines.append('异常信息：' + detail)
+    frames = traceback.extract_tb(exc.__traceback__)[-3:]
+    if frames:
+        lines.append('出错位置：' + ' → '.join(
+            f'{Path(frame.filename).name}:{frame.lineno} {frame.name}' for frame in frames))
+    cause = exc.__cause__ or exc.__context__
+    if cause is not None:
+        lines.append('上游异常：' + type(cause).__name__ + '：'
+                     + ' '.join(redact(str(cause)).split())[:300])
+    sections.append(dict(title='程序异常', lines=lines))
+    return sections
 
 
 class FrozenAnnualService:
@@ -195,18 +320,20 @@ class FrozenAnnualService:
         if not isinstance(visible_slots, list) or len(visible_slots)>15 or any(not isinstance(v, str) or v not in registry for v in visible_slots):
             raise HTTPException(422, 'Invalid visible slots')
         if slot_id:
-            target = _item_key(registry[slot_id])
-            if target in INDEPENDENT_ITEMS:
-                # A dedicated card retry owns the round. Appending the rest of
-                # the page here previously let a shared opportunity task finish
-                # later and compete with the independently published card.
-                return [target]
-        candidates = ([_item_key(registry[slot_id])] if slot_id else [])
-        candidates += [_item_key(registry[v]) for v in visible_slots]
+            # A card's "重新分析" analyses that card only.  It never drags in
+            # visible cards, the rest of the page or the other stages.
+            return [_item_key(registry[slot_id])]
+        candidates = [_item_key(registry[v]) for v in visible_slots]
         # A page-wide refresh keeps the shared stage targets.  Independent
         # cards join only when the user targets them or they are visible.
         candidates += [_item_key(s) for s in registry.values() if s['page']==page]
-        return list(dict.fromkeys(candidates + list(STAGES)))
+        order = list(dict.fromkeys(candidates + list(STAGES)))
+        # The 共同分析 card reads the 商机获取 card's published categories, so
+        # when both run in one round the 商机获取 card publishes first.
+        if 'opportunity-risk' in order and order.index('opportunity-risk') > order.index('combined'):
+            order.remove('opportunity-risk')
+            order.insert(order.index('combined'), 'opportunity-risk')
+        return order
 
     def _progress(self):
         self.store.progress(runId=self.round_id,activeStage=self.active, pendingStages=list(self.pending),
@@ -228,22 +355,25 @@ class FrozenAnnualService:
         job = self.store.job()
         return dict(queued=queued, status=job.get('status', 'idle'), manualUpdate=job)
 
-    def _requeue(self, stage):
-        if not stage or self.active == stage:
+    def _enqueue(self, stage):
+        """Join the running round at the back; other cards keep their place."""
+        if not stage or self.active == stage or stage in self.pending:
             return
-        self.pending[:] = [item for item in self.pending if item != stage]
         self.completed[:] = [item for item in self.completed if item != stage]
         self.failures[:] = [item for item in self.failures if item.get('stage') != stage]
-        self.pending.insert(0, stage)
+        self.pending.append(stage)
         self.stage_progress[stage] = dict(status='queued', phase='queued', queuedAt=time.time())
 
     def prioritize(self, slot_id=None, page=None, visible_slots=None, requeue=False):
+        """Validate the request; only an explicit card refresh changes the queue.
+
+        Scrolling used to reorder and even drop queued stages.  The queue now
+        belongs to the cards the user asked for, in the order they asked.
+        """
         order = self.priority_order(slot_id, page, visible_slots)
         with self.queue_lock:
-            if self.store.job()['status']=='running':
-                if requeue and slot_id:
-                    self._requeue(order[0])
-                self.pending[:] = [s for s in order if s in self.pending]
+            if requeue and slot_id and self.store.job()['status']=='running':
+                self._enqueue(order[0])
                 self._progress()
         return self._job_response(False)
 
@@ -292,15 +422,14 @@ class FrozenAnnualService:
                         phase='stage_execution'
                         try:
                             with diagnostic_scope(runId=self.round_id,stage=stage):
-                                if hasattr(self.recompute, 'previous_items'):
-                                    self.recompute.previous_items[stage] = (
-                                        self.store.read().get('items') or {}).get(stage)
                                 if hasattr(self.recompute, 'run_slot'):
                                     item = self.recompute.run_slot(self.store.read()['period'], stage)
                                 else:
                                     item = self.recompute.run_stage(self.store.read()['period'], stage)
                             if (item.get('execution') or {}).get('stopReason')=='stage_no_evidence':
-                                raise RuntimeError('No matching evidence; retain previous published card')
+                                missing_evidence = RuntimeError('No matching evidence for this stage')
+                                missing_evidence.public_message = '本环节没有取到匹配的看板证据'
+                                raise missing_evidence
                             phase='publication'
                             self.report_progress('publishing')
                             self.store.publish_stage(stage, item)
@@ -311,12 +440,23 @@ class FrozenAnnualService:
                             from .store import Store
                             diagnostic=record_failure(Store(self.store.path.parent/'history.sqlite3'),exc,
                                 phase=phase,stage=stage,run_id=self.round_id,duration=time.monotonic()-started)
-                            had_previous = bool((self.store.read().get('items') or {}).get(stage))
+                            # A failed round never keeps showing the last card.
+                            try:
+                                self.store.clear_stage(stage)
+                            except Exception as clear_exc:  # noqa: BLE001 - still report the stage failure
+                                record_failure(Store(self.store.path.parent/'history.sqlite3'),clear_exc,
+                                    phase='clear_stage',stage=stage,run_id=self.round_id)
+                            message = stage_failure_message(exc)
+                            try:
+                                details = stage_failure_details(exc, phase)
+                            except Exception:  # noqa: BLE001 - details never mask the failure
+                                details = []
                             with self.queue_lock:
-                                self.failures.append(dict(stage=stage,code=type(exc).__name__,diagnosticId=diagnostic['diagnosticId']))
+                                self.failures.append(dict(stage=stage,code=type(exc).__name__,diagnosticId=diagnostic['diagnosticId'],message=message))
                                 self.stage_progress[stage].update(
                                     status='failed', phase='failed', finishedAt=time.time(),
-                                    diagnosticId=diagnostic['diagnosticId'], hadPrevious=had_previous)
+                                    diagnosticId=diagnostic['diagnosticId'], error=message,
+                                    errorDetails=details)
                         with self.queue_lock:
                             self.active = ''
                             self._progress()
@@ -349,9 +489,12 @@ class FrozenAnnualService:
                 envelope=self.envelope(identity)
                 grouped={}
                 for sid,slot in envelope['slots'].items():
+                    payload=slot['payload']
+                    if payload is None:
+                        # Not analysed yet; the manifest still lists it as missing.
+                        continue
                     stage=slot.get('publicationKey') or slot['stage']
                     bundle=grouped.setdefault(stage,{'slots':{},'evidence':None})
-                    payload=slot['payload']
                     if bundle['evidence'] is None:
                         bundle['evidence']=browser_evidence(payload.get('evidence') or {})
                     value={k:v for k,v in slot.items() if k not in {'lastSuccessfulPublication','payload'}}
@@ -406,6 +549,15 @@ class FrozenAnnualService:
         slots = {}
         for spec in slot_registry():
             item, publication_key = _release_item(release, spec)
+            if item is None:
+                # Unseeded image: this stage has not been analysed yet.
+                slots[spec['slotId']] = dict(**spec, publicationKey=publication_key,
+                    status='missing', contentStatus='missing', contentComplete=False,
+                    contentGaps=[], evidenceCount=0, riskFindingCount=0,
+                    scopeMatch=True, periodMatch=True, displayScope='fixed-annual',
+                    refreshStatus='missing', lastRefreshError='',
+                    update=dict(status='missing', active=False, nextCheckAt=0), payload=None)
+                continue
             item = compact_analysis(item)
             item['context']['id'] = identity
             item['context']['publicationBasis'] = release.get('basis', '')
@@ -421,6 +573,7 @@ class FrozenAnnualService:
                 refreshStatus='published', lastRefreshError='',
                 update=dict(status='published', active=False, nextCheckAt=0), payload=payload)
         complete = sum(s['contentComplete'] for s in slots.values())
+        ready = sum(s['status'] == 'ready' for s in slots.values())
         risk_counts = summarize_risk_counts(slots)
         # A presentation shortlist; preserve the full analysis and original total.
         for domain in ('sales', 'shipment'):
@@ -434,9 +587,9 @@ class FrozenAnnualService:
             scopeMatch=True, displayScope='fixed-annual', publicationMode='fixed-annual',
             appliesToPageFilters=False, basis=release.get('basis', ''), manualUpdate=self.store.job(),
             registryVersion=REGISTRY_VERSION, contractVersion=CONTRACT, version=release['version'],
-            expectedCount=len(slots), targetCount=len(slots), readyCount=len(slots),
-            renderableCount=len(slots), publishedCount=len(slots), missingCount=0,
-            completeCount=complete, limitedCount=len(slots)-complete, incompleteCount=len(slots)-complete,
+            expectedCount=len(slots), targetCount=len(slots), readyCount=ready,
+            renderableCount=ready, publishedCount=ready, missingCount=len(slots)-ready,
+            completeCount=complete, limitedCount=ready-complete, incompleteCount=len(slots)-complete,
             updatingCount=0, generatedAt=release['createdAt'], dataAsOf=release['createdAt'],
             riskCounts=risk_counts, update=dict(status='published', nextCheckAt=0, error=''), slots=slots)
 
@@ -658,6 +811,8 @@ class FrozenCockpitSurface:
                     response=await asyncio.to_thread(lambda:JSONResponse(dict(analysisId=item['id'],stage=stage,period=release['period'],dataAsOf=item.get('updatedAt'),evidence=item.get('evidence') or {}),headers={'Cache-Control':'private, no-store'}))
                     return await response(scope,receive,send)
                 manifest,groups=await asyncio.to_thread(self.service.compact_publications,identity)
+                if stage not in manifest['stageVersions']:
+                    raise HTTPException(404,'该环节尚未分析')
                 version=manifest['stageVersions'][stage]
                 headers=dict(scope.get('headers') or [])
                 if headers.get(b'if-none-match',b'').decode()==('"'+version+'"'):
@@ -737,8 +892,39 @@ class FrozenCockpitSurface:
         await send({'type':'http.response.body','body':raw})
 
 
-def recompute_from_router(app, cwd):
-    """Reuse the registered main-service executor; never add another LLM route."""
+def _diagnostic_fields(entry):
+    """Map a card's query-failure dict (camelCase) onto record_query_failure's keywords."""
+    entry = dict(entry or {})
+    return dict(phase=entry.get('phase') or 'database_query', query=entry.get('query') or '',
+                code=entry.get('code') or 'QUERY_FAILED', message=entry.get('message') or '',
+                upstream_code=entry.get('upstreamCode') or entry.get('upstream_code') or '',
+                duration_seconds=entry.get('durationSeconds') or entry.get('duration_seconds') or 0)
+
+
+def _sales_shipment_ontology_enabled():
+    """The 共同问题 card runs on its ontology unless explicitly switched back."""
+    return os.getenv('COCKPIT_SALES_SHIPMENT_ONTOLOGY_ENABLED', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
+
+
+def _published_for_period(published, key, period):
+    """Another card's last published item, only when it is for the same period."""
+    if published is None:
+        return None
+    try:
+        item = published(key)
+    except Exception:  # noqa: BLE001 - a missing upstream card never fails this one
+        return None
+    if not isinstance(item, dict) or str((item.get('context') or {}).get('period') or '') != str(period):
+        return None
+    return item
+
+
+def recompute_from_router(app, cwd, published=None):
+    """Reuse the registered main-service executor; never add another LLM route.
+
+    ``published(key)`` returns the last published item of another card (the
+    customer store); the 共同分析 card reads the 商机获取 card through it.
+    """
     from .ap_gateway import get_gateway
     from .refresh import RefreshManager
     from .store import Store
@@ -763,7 +949,6 @@ def recompute_from_router(app, cwd):
     class Runner:
         def __init__(self):
             self._progress_callback = None
-            self.previous_items = {}
 
         def begin_round(self, period):
             manager.round_queries={}
@@ -773,22 +958,61 @@ def recompute_from_router(app, cwd):
             manager.progress_callback=callback
 
         def run_slot(self, period, stage):
+            item = self._analyse_slot(period, stage)
+            # The ontology 共同分析 card summarises each problem group instead
+            # (商机 / 订单 / 订未发问题), like the 商机获取 card.
+            grouped = stage == 'combined' and _sales_shipment_ontology_enabled()
+            if stage in SECTION_SUMMARY_STAGES and not grouped:
+                # The 销售额口径明细 cards open each section with a model
+                # summary of the items that section displays.
+                from .section_summary import with_section_summaries
+                item = with_section_summaries(item, stage_name=STAGE_LABELS.get(stage, stage),
+                                              progress=self._progress_callback)
+            return item
+
+        def _analyse_slot(self, period, stage):
+            if stage == 'combined' and _sales_shipment_ontology_enabled():
+                # 销售额／出货量共同问题分析: indicator → problem driven by its own
+                # ontology; reads the customer database directly.
+                from .sales_shipment import build_card as build_sales_shipment, item_judge
+                from .store import Store
+                enabled = os.getenv('COCKPIT_SALES_SHIPMENT_MODEL_ENABLED', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
+                diagnostic_store = Store(store.path.parent / 'history.sqlite3')
+
+                def report_combined(entry):
+                    return record_query_failure(diagnostic_store, identity=1, stage='combined',
+                                                **_diagnostic_fields(entry))
+
+                from .section_summary import enabled as summaries_enabled, summarize_risk_groups
+
+                def summarize_combined(groups):
+                    return summarize_risk_groups(groups, card='销售额与出货量共同分析', label='问题')
+
+                return build_sales_shipment(period, judge=item_judge if enabled else None,
+                                            progress=self._progress_callback,
+                                            diagnostic_reporter=report_combined,
+                                            summarize_groups=summarize_combined if enabled and summaries_enabled() else None,
+                                            upstream=_published_for_period(published, 'opportunity-risk', period))
             if stage == 'opportunity-risk':
-                from .opportunity_v2 import build_card, default_ap_supplement, default_text_interpreter
+                from .opportunity_v2 import build_card, default_ap_supplement
+                from .opportunity_judgement import default_item_judge, semantic_rewriter
+                from .section_summary import enabled as summaries_enabled, summarize_risk_groups
                 from .store import Store
                 enabled = os.getenv('COCKPIT_OPPORTUNITY_V2_MODEL_ENABLED', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
-                supplement_enabled = os.getenv('COCKPIT_OPPORTUNITY_V2_AP_SUPPLEMENT', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
-                previous = self.previous_items.get('opportunity-risk')
+                supplement_enabled = os.getenv('COCKPIT_OPPORTUNITY_V2_AP_SUPPLEMENT', '0').strip().lower() in {'1', 'true', 'yes', 'on'}
                 diagnostic_store = Store(store.path.parent / 'history.sqlite3')
 
                 def report_diagnostic(entry):
                     return record_query_failure(
-                        diagnostic_store, identity=1, stage='opportunity-risk', **entry)
+                        diagnostic_store, identity=1, stage='opportunity-risk', **_diagnostic_fields(entry))
 
-                return build_card(period, text_interpreter=default_text_interpreter if enabled else None,
+                semantic = os.getenv('COCKPIT_OPPORTUNITY_SEMANTIC_CONTROL', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
+                return build_card(period, judge=default_item_judge if enabled else None,
                                   supplement=default_ap_supplement if supplement_enabled else None,
-                                  progress=self._progress_callback, previous=previous,
-                                  diagnostic_reporter=report_diagnostic)
+                                  progress=self._progress_callback,
+                                  diagnostic_reporter=report_diagnostic,
+                                  semantic=semantic_rewriter if (enabled and semantic) else None,
+                                  summarize_groups=summarize_risk_groups if enabled and summaries_enabled() else None)
             return self.run_stage(period, stage)
 
         def run_stage(self, period, stage):
@@ -797,7 +1021,17 @@ def recompute_from_router(app, cwd):
             result = manager.preheat_period(1, page, stage, period, force=True)
             hit = store.published_period(1, period, stage, {}, data_identity=get_gateway().config.identity())
             if result.get('status') not in {'published', 'frozen'} or not hit:
-                raise RuntimeError('Annual stage not ready: '+stage)
+                from .diagnostics import redact
+                status = str(result.get('status') or 'unknown')
+                detail = ' '.join(redact(str(result.get('error') or '')).split())[:300]
+                not_ready = RuntimeError(f'Annual stage not ready: {stage}; status={status}; error={detail}')
+                lines = [f'原因：{STAGE_LABELS.get(stage, stage)}环节分析没有产出可发布的卡片',
+                         f'说明：取数与分析任务结束状态为 {status}'
+                         + ('，没有找到本年度已发布的结果。' if not hit else '。')]
+                if detail:
+                    lines.append('错误信息：' + detail)
+                not_ready.public_message = '\n'.join(lines)
+                raise not_ready
             item=store.get_analysis(hit['analysis_id'])
             return item
     return Runner()

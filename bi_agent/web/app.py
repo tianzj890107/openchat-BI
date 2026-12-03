@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 import uuid
+from datetime import datetime
 from html import escape
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -86,6 +87,8 @@ logger = logging.getLogger(__name__)
 
 REPORT_AGENT_NAME = "report-analyst"
 REPORTGEN_AGENT_NAME = "report-generator"
+ANALYSIS360_AGENT_NAME = "analysis360"
+_ANALYSIS360_SESSIONS: dict[str, dict] = {}
 
 # Hard cap so the multi-report system prompt doesn't blow past the model's
 # context window. 5 × ~12k chars/report ≈ 60k chars total — same budget as
@@ -678,6 +681,12 @@ def configure(
         available = ", ".join(reg.list_names()) or "(none)"
         raise RuntimeError(f"Agent '{agent_name}' not found. Available: {available}")
     STATE.agent_def = agent_def
+    # 360 智能分析 tool schemas; each 360 session binds its own executors.
+    from open_claude.tools import register_tool as _register_tool
+    from ..analysis360 import tools as _analysis360_tools
+    for _schema in _analysis360_tools.schemas():
+        _register_tool(_schema, _analysis360_tools.unbound_executor)
+    _ANALYSIS360_SESSIONS.clear()
 
     # Report store (PDF/Word uploads for the report-analysis mode)
     STATE.report_store = ReportStore(cwd)
@@ -858,6 +867,21 @@ class ChatRequest(BaseModel):
     # into the model-visible prompt while `visible_user_text` stays the plain
     # question the user typed (spec §3.2, §4.1).
     scope: Optional[dict[str, Any]] = None
+    # Set by the analysis page on the first turn after a card's 深度分析 click.
+    analysis360_handoff: Optional[str] = None
+    # Set by the cockpit 智能助手 panel: a 360 session that starts from the
+    # user's own question instead of a card clause.
+    analysis360_direct: bool = False
+
+
+class Analysis360HandoffRequest(BaseModel):
+    kind: str
+    clause: dict
+    period: Optional[str] = None
+    measurementDate: Optional[str] = None
+    card: Optional[dict] = None
+    siblings: Optional[List[dict]] = None
+    facts: Optional[List[dict]] = None
 
 
 class ChoiceRequest(BaseModel):
@@ -1413,8 +1437,53 @@ def analysis_nav_prototype_page() -> FileResponse:
     return _no_cache_file(_html_page("new_analysis_nav_chat_board.html"))
 
 
+_ASSISTANT_ASSET_DIR = STATIC_DIR / "vendor" / "agentkit"
+
+
+def _assistant_asset_version(name: str) -> str:
+    try:
+        stat = (_ASSISTANT_ASSET_DIR / name).stat()
+        return f"{int(stat.st_mtime)}-{stat.st_size}"
+    except OSError:
+        return "0"
+
+
+def _assistant_ui_mode() -> str:
+    """Server-side switch: the full AgentKit assistant (default) or legacy page."""
+    value = os.environ.get("WORKBENCH_ASSISTANT_UI", "agentkit").strip().lower()
+    return "legacy" if value == "legacy" else "agentkit"
+
+
+def _render_agentkit_assistant_index() -> str:
+    root = APP_ROOT_PATH
+    js = f"{root}/static/vendor/agentkit/workbench-assistant.js?v={_assistant_asset_version('workbench-assistant.js')}"
+    css = f"{root}/static/vendor/agentkit/workbench-assistant.css?v={_assistant_asset_version('workbench-assistant.css')}"
+    import json as _json
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="app-root" content="{root}">
+  <title>储小策智能助手</title>
+  <link rel="stylesheet" href="{css}">
+  <script>window.APP_ROOT_PATH = {_json.dumps(root)};</script>
+</head>
+<body>
+  <div id="agentkit-root" data-app-version="{APP_VERSION}" data-a360="assistant" aria-busy="true"></div>
+  <script src="{js}"></script>
+</body>
+</html>
+"""
+
+
 @app.get("/workbench")
-def workbench() -> HTMLResponse:
+def workbench(request: Request) -> HTMLResponse:
+    # The cockpit assistant reuses /workbench: only a360=assistant swaps the page.
+    if request.query_params.get("a360") == "assistant":
+        if _assistant_ui_mode() == "legacy":
+            return _legacy_workbench_response()
+        return HTMLResponse(content=_render_agentkit_assistant_index(), headers=_NO_STORE_HEADERS)
     return _agentkit_workbench_response()
 
 
@@ -1478,6 +1547,28 @@ def workbench_agentkit() -> HTMLResponse:
 
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.get("/api/ontology/element-types")
+def ontology_element_types() -> JSONResponse:
+    """Read the platform meta-model's element types (verification aid)."""
+    client = STATE.remote_ontology
+    if client is None:
+        raise HTTPException(400, "当前为本地本体模式，没有平台类型目录")
+    try:
+        items = client.list_meta_elements()
+    except OntologyApiError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return JSONResponse({
+        "source": "platform",
+        "repository_id": client.repository_id,
+        "types": [
+            {"code": item.get("code") or "", "name": item.get("name") or "",
+             "label": item.get("label") or "", "graph_object_type": item.get("graphObjectType") or "",
+             "pg_table": item.get("pgTableName") or ""}
+            for item in items
+        ],
+    })
 
 
 @app.get("/api/meta")
@@ -3429,14 +3520,58 @@ def _with_scope_ack(scope: Optional[dict[str, Any]], events):
     yield from events
 
 
-@app.post("/api/chat")
-def chat(req: ChatRequest):
+@app.post("/api/analysis360/handoff")
+def analysis360_handoff(req: Analysis360HandoffRequest) -> JSONResponse:
+    """Store a card clause for 深度分析; the analysis page opens with the id."""
+    from ..analysis360 import handoff as a360_handoff
+    try:
+        handoff_id, context = a360_handoff.STORE.put(req.model_dump())
+    except a360_handoff.HandoffRejected as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return JSONResponse({"id": handoff_id, "prompt": a360_handoff.visible_text(context)})
+
+
+@app.get("/api/analysis360/handoff/{handoff_id}")
+def analysis360_handoff_get(handoff_id: str) -> JSONResponse:
+    from ..analysis360 import handoff as a360_handoff
+    context = a360_handoff.STORE.get(handoff_id)
+    if context is None:
+        raise HTTPException(404, "深度分析交接已失效，请回到卡片重新点击“深度分析”")
+    return JSONResponse({"id": handoff_id, "kind": context["kind"],
+                         "prompt": a360_handoff.visible_text(context),
+                         "clause": context["clause"], "card": context["card"], "period": context["period"]})
+
+
+def _chat_response(req: ChatRequest, *, analysis360_only: bool = False):
     message = (req.message or "").strip()
     if not message:
         raise HTTPException(400, "empty message")
     scope_text = _handoff_scope_text(req.scope)
     prompt = f"{scope_text}\n\n用户问: {message}" if scope_text else message
+    if req.analysis360_handoff:
+        from ..analysis360 import handoff as a360_handoff
+        context = a360_handoff.STORE.get(req.analysis360_handoff)
+        if context is None:
+            raise HTTPException(400, "深度分析交接已失效，请回到卡片重新点击“深度分析”")
+        session = _ensure_analysis360_session(req.session_id, context)
+        try:
+            slot, lease, turn_id, ticket, cancel = _begin_turn("data", req.session_id)
+        except HTTPException as exc:
+            return _turn_guard_json_response(exc)
+        return _run_turn_stream(
+            session,
+            session.generate_turn(a360_handoff.opening_message(context), a360_handoff.visible_text(context)),
+            slot, lease, turn_id, ticket, cancel,
+        )
+    if analysis360_only:
+        key = _session_key(req.session_id)
+        if key not in _ANALYSIS360_SESSIONS:
+            if not req.analysis360_direct:
+                raise HTTPException(403, "此入口仅支持360智能分析")
+            _ensure_analysis360_session(req.session_id, {})
     session = _ensure_session(req.session_id)
+    if analysis360_only and getattr(session, "analysis360_run", None) is None:
+        raise HTTPException(403, "此入口仅支持360智能分析")
     try:
         slot, lease, turn_id, ticket, cancel = _begin_turn("data", req.session_id)
     except HTTPException as exc:
@@ -3446,6 +3581,70 @@ def chat(req: ChatRequest):
         _with_scope_ack(req.scope, session.generate_turn(prompt, req.visible_user_text)),
         slot, lease, turn_id, ticket, cancel,
     )
+
+
+@app.post("/api/chat")
+def chat(req: ChatRequest):
+    return _chat_response(req)
+
+
+ANALYSIS360_HISTORY_DIR = Path("dataset/analysis360-history")
+
+
+def _analysis360_history_path(session_id: str) -> Path:
+    safe = re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(session_id or ""))
+    if not safe:
+        raise HTTPException(400, "无效的 360 会话 ID")
+    root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
+    root.mkdir(parents=True, exist_ok=True)
+    return root / f"{safe.group(0)}.json"
+
+
+class Analysis360HistoryRequest(BaseModel):
+    session_id: str
+    title: str = ""
+    turns: List[dict] = []
+
+
+@app.get("/api/analysis360/history")
+def list_analysis360_history() -> JSONResponse:
+    root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
+    items = []
+    if root.is_dir():
+        for path in sorted(root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)[:40]:
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            items.append({"id": path.stem, "title": value.get("title") or "360 分析",
+                          "updated": value.get("updated") or ""})
+    return JSONResponse({"conversations": items})
+
+
+@app.get("/api/analysis360/history/{session_id}")
+def get_analysis360_history(session_id: str) -> JSONResponse:
+    path = _analysis360_history_path(session_id)
+    if not path.is_file():
+        raise HTTPException(404, "未找到该 360 会话")
+    return JSONResponse(json.loads(path.read_text(encoding="utf-8")))
+
+
+@app.post("/api/analysis360/history")
+def save_analysis360_history(req: Analysis360HistoryRequest) -> JSONResponse:
+    path = _analysis360_history_path(req.session_id)
+    value = {"id": req.session_id, "title": req.title[:120] or "360 分析",
+             "updated": datetime.now().astimezone().isoformat(timespec="seconds"),
+             "turns": req.turns[:40]}
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return JSONResponse({"ok": True, "id": req.session_id})
+
+
+@app.post("/api/analysis360/chat")
+def analysis360_chat(req: ChatRequest):
+    """The customer 360 workbench can chat without exposing the general agent."""
+    return _chat_response(req, analysis360_only=True)
 
 
 @app.post("/api/choice")
@@ -3467,6 +3666,16 @@ def choice(req: ChoiceRequest):
         session.continue_with_choice(ids, labels),
         slot, lease, turn_id, ticket, cancel,
     )
+
+
+@app.post("/api/analysis360/choice")
+def analysis360_choice(req: ChoiceRequest):
+    """Resume an AskUser choice only inside a 360 analysis session."""
+    key = _session_key(req.session_id)
+    session = STATE.sessions.get(key) if key else STATE.session
+    if session is None or getattr(session, "analysis360_run", None) is None:
+        raise HTTPException(403, "此入口仅支持360智能分析")
+    return choice(req)
 
 
 @app.post("/api/experimental/langgraph/chat")
@@ -4358,6 +4567,45 @@ def report_choice(req: ChoiceRequest):
 # Helpers
 # ---------------------------------------------------------------------------
 
+def _build_analysis360_session(key: str, context: Optional[dict]) -> WebSession:
+    """A session of the 360 智能分析 agent, bound to its own analysis run."""
+    from ..analysis360 import tools as a360_tools
+    source = _source_for_session(key)
+    agent_def = get_agent_def_registry().get(ANALYSIS360_AGENT_NAME)
+    if agent_def is None or source.ontology_store is None:
+        raise HTTPException(500, "360 智能分析未配置：缺少 analysis360 Agent 定义")
+    run = a360_tools.Run(handoff=context or None)
+    header = ("# 当前能力：360 智能分析\n"
+              f"- 全局本体：{run.config['ontology']}（{run.config['version']}）\n"
+              "- 数据只来自全局本体登记的只读查询；不使用通用智能分析的本体、指标或数据源。")
+    session = WebSession(
+        cwd=STATE.cwd,
+        agent_def=agent_def,
+        ontology_store=source.ontology_store,
+        context_header=header,
+        role_block=_role_block(key),
+        tool_executors=a360_tools.build_executors(run),
+    )
+    session.analysis360_run = run
+    return session
+
+
+def _ensure_analysis360_session(session_id: Optional[str], context: dict) -> WebSession:
+    """Make ``session_id`` a 360 session for the handed-over clause."""
+    key = _session_key(session_id)
+    _reap_idle_sessions()
+    session = _build_analysis360_session(key, context)
+    with STATE.registry_lock:
+        if key:
+            STATE.sessions[key] = session
+            _ANALYSIS360_SESSIONS[key] = context
+        else:
+            STATE.session = session
+            _ANALYSIS360_SESSIONS[""] = context
+        STATE.session_slots.ensure(_slot_key("data", key))
+    return session
+
+
 def _ensure_session(session_id: Optional[str] = None) -> WebSession:
     key = _session_key(session_id)
     _reap_idle_sessions()
@@ -4366,6 +4614,19 @@ def _ensure_session(session_id: Optional[str] = None) -> WebSession:
         if existing is not None:
             STATE.session_slots.ensure(_slot_key("data", key)).touch()
             return existing
+        analysis360_context = _ANALYSIS360_SESSIONS.get(key)
+    if key in _ANALYSIS360_SESSIONS:
+        # The 360 session object was reaped; the id stays a 360 session.
+        session = _build_analysis360_session(key, analysis360_context)
+        with STATE.registry_lock:
+            if key:
+                STATE.sessions.setdefault(key, session)
+                session = STATE.sessions[key]
+            else:
+                STATE.session = STATE.session or session
+                session = STATE.session
+            STATE.session_slots.ensure(_slot_key("data", key))
+        return session
     # Not present.  Build outside the registry lock (never hold it across
     # executor registration / any slow work), then re-check: two concurrent
     # first requests may both build, but only one instance wins the registry

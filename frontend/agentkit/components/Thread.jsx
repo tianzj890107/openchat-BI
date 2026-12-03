@@ -111,7 +111,7 @@ function Turn({turn, error, onRetry, onOpenOntology}) {
 }
 
 export default function Thread({turns, status, error, pendingChoice, onChoose, onStop, onRetry, onOpenOntology,
-  jump, onPrefill, mode, name}) {
+  jump, onPrefill, mode, name, welcome}) {
   const transcriptRef = useRef(null);
   const followLatest = useRef(true);
   useLayoutEffect(() => {
@@ -136,7 +136,8 @@ export default function Thread({turns, status, error, pendingChoice, onChoose, o
     return (
       <div className="ak-transcript" ref={transcriptRef} onScroll={trackScroll}>
         <div className="ak-empty" role="status">
-          <h2 className="ak-empty-title">{name ? `${name}，你好。 ` : ""}从一个经营问题开始</h2>
+          {welcome || <>
+            <h2 className="ak-empty-title">{name ? `${name}，你好。 ` : ""}从一个经营问题开始</h2>
           <p className="ak-empty-text">
             展开工具调用可查看查询证据和本体命中。生成的明细和图表会出现在结果看板。
           </p>
@@ -147,6 +148,7 @@ export default function Thread({turns, status, error, pendingChoice, onChoose, o
             ]).map((prompt) => <li key={prompt}><button type="button" className="ak-ghost"
               onClick={() => onPrefill(prompt)}>{prompt}</button></li>)}
           </ul>
+          </>}
         </div>
       </div>
     );

@@ -87,6 +87,10 @@ def _thinking_extra_body(model_id: str, runtime_thinking: bool) -> Optional[dict
     override = scoped_thinking()
     family = _model_family(model_id)
     if family == "deepseek":
+        from .registry import team_model_accepts_thinking_param
+        if not team_model_accepts_thinking_param(model_id):
+            # This route rejects the ``thinking`` parameter outright.
+            return None
         enabled = override if override is not None else _env_flag("TEAM_DEEPSEEK_ENABLE_THINKING")
         if enabled is None:
             enabled = _env_flag("TEAM_ENABLE_THINKING")
@@ -177,6 +181,7 @@ def stream(
 
     tc_state: dict[int, dict[str, Any]] = {}
     stop_reason = "end_turn"
+    finish_raw = ""
     usage = {"input_tokens": 0, "output_tokens": 0}
     reasoning_buf = ""
 
@@ -198,6 +203,7 @@ def stream(
                 finish = getattr(choice, "finish_reason", None)
                 if finish:
                     stop_reason = FINISH_MAP.get(finish, "end_turn")
+                    finish_raw = str(finish)
                 continue
 
             reasoning = getattr(delta, "reasoning_content", None)
@@ -241,6 +247,7 @@ def stream(
             finish = getattr(choice, "finish_reason", None)
             if finish:
                 stop_reason = FINISH_MAP.get(finish, "end_turn")
+                finish_raw = str(finish)
 
         if reasoning_buf:
             yield {"type": "thinking_block", "text": reasoning_buf}
@@ -259,6 +266,7 @@ def stream(
                 "name": state["name"],
                 "input": tool_input,
             }
-        yield {"type": "message_end", "stop_reason": stop_reason, "usage": usage}
+        yield {"type": "message_end", "stop_reason": stop_reason, "usage": usage,
+               "finish_reason": finish_raw}
     except Exception as e:
         yield {"type": "error", "error": f"Team API stream error: {type(e).__name__}: {e}"}

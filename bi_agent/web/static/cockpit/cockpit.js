@@ -10,7 +10,7 @@
   const root = document.querySelector('meta[name="app-root"]').content.replace(/\/$/, '');
   const routeRoot = location.pathname.replace(/\/cockpit(?:\/(?:home|overview|operations|analysis))?\/?$/, '');
   const assetVersion = document.querySelector('meta[name="cockpit-version"]')?.content || '1';
-  const {taskProgressText}=await import(`./task-progress.js?v=${assetVersion}`);
+  const {taskProgressText,newStageFailures,failureText}=await import(`./task-progress.js?v=${assetVersion}`);
   const assetBase = document.querySelector('meta[name="cockpit-assets"]')?.content || `${root}/static/cockpit`;
   const {selectSlotAnalysis}=await import(`./publication-selection.js?v=${assetVersion}`);
   const runtimeUrl = `${assetBase}/metadata/runtime.json?v=${encodeURIComponent(assetVersion)}`;
@@ -23,7 +23,11 @@
   const baselineId = params.get('baseline') || '';
   let baselineItem = null;
   const identityId = ['1', '2'].includes(params.get('id')) ? params.get('id') : '1';
-  let defaultPeriod = String(new Date().getFullYear());
+  // The business period comes from the server, not the browser clock: a 2026
+  // wall clock must not move this 2025-10 delivery before /bootstrap loads.
+  const configuredPeriod = document.querySelector('meta[name="cockpit-business-period"]')?.content || '';
+  let defaultPeriod = /^\d{4}(-\d{2})?$/.test(configuredPeriod)
+    ? configuredPeriod : `${new Date().getFullYear()}-10`;
   let activePeriod = defaultPeriod;
   let preheatPeriods = [defaultPeriod];
 
@@ -37,6 +41,59 @@
     }
     const year = text.match(/(?<!\d)(20\d{2})(?!\d)/);
     return year ? year[1] : '';
+  }
+
+  const PERIOD_FILTER_ID = 'YWLN_D044';
+  const PERIOD_FILTER_YEAR = '2025';
+  // The board is frozen to the 2025-10-31 snapshot, so monthly grain only
+  // offers January through October; November and December have no data yet.
+  const PERIOD_FILTER_LAST_MONTH = 10;
+  const PERIOD_FILTER_MONTHS = Array.from({length: PERIOD_FILTER_LAST_MONTH},
+    (_, index) => `${PERIOD_FILTER_YEAR}-${String(index + 1).padStart(2, '0')}`);
+  // Header "today" label shows the frozen snapshot day, never the browser clock.
+  const SNAPSHOT_DATE = (() => {
+    const raw = document.querySelector('meta[name="cockpit-snapshot-date"]')?.content || '';
+    const match = raw.match(/^(20\d{2})-(\d{2})-(\d{2})$/);
+    return match ? match : ['2025-10-31', '2025', '10', '31'];
+  })();
+  const snapshotDateLabel = `${SNAPSHOT_DATE[1].slice(2)}年${Number(SNAPSHOT_DATE[2])}月${Number(SNAPSHOT_DATE[3])}日`;
+  const snapshotDateIso = SNAPSHOT_DATE[0];
+
+  function periodGrain(value) {
+    let raw = value;
+    if (raw && typeof raw === 'object') raw = raw.value || raw.code || raw.grain || '';
+    if (typeof raw === 'string') {
+      try {
+        const decoded = JSON.parse(raw);
+        if (typeof decoded === 'string') raw = decoded;
+        else if (decoded && typeof decoded === 'object') raw = decoded.value || decoded.code || decoded.grain || raw;
+      } catch (_) { /* plain YEAR/MONTH */ }
+    }
+    const text = String(raw || '').trim().toUpperCase();
+    if (text.includes('MONTH') || text === 'M' || text === '月') return 'MONTH';
+    if (text.includes('YEAR') || text === 'Y' || text === '年') return 'YEAR';
+    return '';
+  }
+
+  function periodFilterOptions(grain) {
+    const values = grain === 'MONTH' ? PERIOD_FILTER_MONTHS : [PERIOD_FILTER_YEAR];
+    return values.map(value => ({label: value, value}));
+  }
+
+  // The delivered board pins its date filter to the 2025 business year.  The
+  // grain button only changes which values are selectable: annual shows 2025,
+  // monthly shows the twelve 2025 months.  Mutating the reactive delivered
+  // metadata keeps the option list in sync without re-querying AP.
+  function applyPeriodFilterOptions(payload, grain) {
+    const components = payload?.dashboard?.components;
+    if (!Array.isArray(components)) return;
+    const filter = components.find(component => component?.type === 'composite-filter'
+      && (component.dataConfig?.dimensions || []).some(dim => dim.identifierCode === PERIOD_FILTER_ID));
+    const config = filter?.dataConfig;
+    if (!config?.mockData) return;
+    // Replace the mockData object instead of mutating it in place: the
+    // delivered select reloads its options when the object identity changes.
+    config.mockData = {...config.mockData, options: periodFilterOptions(grain)};
   }
 
   function formatAnalysisDuration(value) {
@@ -123,7 +180,7 @@
     return;
   }
 
-  const {createApp, ref, computed, reactive, onMounted, onBeforeUnmount, onErrorCaptured, nextTick, shallowRef, markRaw, getCurrentInstance} = window.Vue;
+  const {createApp, ref, computed, reactive, onMounted, onBeforeUnmount, onErrorCaptured, nextTick, watch, shallowRef, markRaw, getCurrentInstance} = window.Vue;
 
   const dashboardDataMode = ref('ap');
   let liveDataClient = null;
@@ -153,6 +210,27 @@
     if(value.requestedPeriod)frozenAnnual.period=value.requestedPeriod;
     if(typeof value.basis==='string')frozenAnnual.basis=value.basis;
     frozenAnnual.error=manual.error||'';
+    const failures=newStageFailures(manual,failureWatch);
+    if(failures.length){
+      failureDialog.items=[...failureDialog.items,...failures];
+      failureDialog.open=true;
+      nextTick(()=>document.getElementById('cockpit-failure-close')?.focus());
+    }
+  }
+  // A stage that stops mid-analysis (for example the model call) is reported
+  // once in a dialog with its cause and expandable details; the card is cleared.
+  const failureWatch={runId:'',announced:new Set()};
+  const failureDialog=reactive({open:false,items:[],copied:''});
+  function closeFailureDialog(){failureDialog.open=false;failureDialog.items=[];failureDialog.copied='';}
+  async function copyFailureDialog(){
+    const text=failureDialog.items.map(failureText).join('\n\n----------------\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      failureDialog.copied='已复制';
+    } catch(_) {
+      // Clipboard access can be blocked (http pages, embedded frames).
+      failureDialog.copied='复制失败，请展开详细信息后手动选择复制';
+    }
   }
   const visibleAiSlots = new Map();
   let priorityTimer=null;
@@ -335,6 +413,10 @@
         const slotNotice=stale?(notice||mismatchNotice):'';
         next[slotId]={...slot,stale,scopeNotice:slotNotice};
         applyServerCard(slotId,slot,{stale,notice:slotNotice});
+      } else if(frozenAnnualMode && slot.status==='missing') {
+        // Fixed-annual cards never fall back to an older result: a stage
+        // that failed or was never analysed shows no card.
+        next[slotId]=slot;
       } else if(preserve && prior?.status==='ready') {
         // Missing means "no usable card for this scope", not "clear the card".
         // Keep the last successful payload explicitly labelled as old scope.
@@ -347,6 +429,7 @@
       }
     }
     aiPublicationStore.slots=next;
+    if(frozenAnnualMode)clearMissingFrozenStages(next);
     Object.assign(aiPublicationStore,{
       expectedCount:Number(value.expectedCount||Object.keys(incoming).length||15),
       readyCount:Number(value.readyCount||0),missingCount:Number(value.missingCount||0),
@@ -360,6 +443,19 @@
     syncBoundRiskCountLabels();
     settleMissingSlotStages();
     resolveAiPublicationReady?.();resolveAiPublicationReady=null;
+  }
+  function clearMissingFrozenStages(slots) {
+    const readyStages=new Set(), missingStages=new Set();
+    for(const [slotId,slot] of Object.entries(slots)) {
+      const stage=slot?.stage||SLOT_STAGE[slotId];
+      if(slot?.status==='ready')readyStages.add(stage);
+      else if(slot?.status==='missing')missingStages.add(stage);
+    }
+    for(const stage of missingStages) {
+      if(readyStages.has(stage))continue;
+      const state=stateFor(stage);
+      if(state.item)Object.assign(state,{item:null,status:'idle',cached:false,stale:false,refreshing:false,scopeNotice:'',error:''});
+    }
   }
   function markAiPublicationsStale(notice) {
     for(const [slotId,slot] of Object.entries(aiPublicationStore.slots)) {
@@ -884,7 +980,8 @@
           ? requests.get(gatewayKey) || requests.get(key)
           : requests.get(key) || requests.get(gatewayKey);
         if (!hit) return [new Error('未找到该接口的发布快照'), null];
-        return [null, {data: hit.response.data, success: true}];
+        const {relabelHelmet} = await import(`${assetBase}/data-client.js?v=${encodeURIComponent(assetVersion)}`);
+        return [null, {data: relabelHelmet(params, hit.response.data), success: true}];
       },
     };
     const biAdapters = {
@@ -978,6 +1075,19 @@
       const liveFailures = new Set();
       const pageTitle = computed(() => PAGES[page.value]?.title || PAGES.overview.title);
       const release = computed(() => runtime.value?.dashboard || null);
+      // The delivered DashboardHeader has no slot, so the snapshot-day label is
+      // teleported into its right-hand extra zone after the date filter.  Board
+      // remounts replace that node, so re-locate it whenever the board changes.
+      const todayTarget = shallowRef(null);
+      let todayTimer = null;
+      function locateTodayTarget(attempt = 0) {
+        clearTimeout(todayTimer);
+        const node = document.querySelector('.cockpit-board > .pro-bi-dashboard .pro-bi-dashboard-header__extra');
+        if (node) { if (todayTarget.value !== node) todayTarget.value = node; return; }
+        todayTarget.value = null;
+        if (attempt < 50) todayTimer = setTimeout(() => locateTodayTarget(attempt + 1), 100);
+      }
+      watch(() => [loading.value, error.value, boardRevision.value, release.value?.id], () => locateTodayTarget(), {flush: 'post'});
       // The legacy shipment task card is a hidden 15-slot compatibility entry.
       // Its user-facing action now lives in shipment-risk-summary, so rendering
       // the compatibility slot would create a second, empty insight card.
@@ -1229,9 +1339,17 @@
       }
 
       function createRuntime(payload) {
-        const runtime=ProUIBi.createBiRuntime({runtimeKey:'iba-demo'});
-        if(payload?.templates)runtime.setTemplateRegistry?.(payload.templates);
-        return runtime;
+        const instance=ProUIBi.createBiRuntime({runtimeKey:'iba-demo'});
+        if(payload?.templates)instance.setTemplateRegistry?.(payload.templates);
+        const selectGrain=instance.setButtonGrainSelection;
+        if(typeof selectGrain==='function'){
+          instance.setButtonGrainSelection=function(...args){
+            const result=selectGrain.apply(this,args);
+            applyPeriodFilterOptions(runtime.value||payload,periodGrain(args[1]));
+            return result;
+          };
+        }
+        return instance;
       }
 
       async function loadRuntime() {
@@ -1278,7 +1396,7 @@
         }
         let installed;
         if (dataConfig.mode === 'ap') {
-          const [{createAPDataClient,observeRuntimeFilters,observeActivationActions,tableFilterIds},{createPageCache},{createPublicationPoller}] = await Promise.all([
+          const [{createAPDataClient,observeRuntimeFilters,observeActivationActions,tableFilterIds,wholeNumberCodes},{createPageCache},{createPublicationPoller}] = await Promise.all([
             import(`${assetBase}/data-client.js?v=${encodeURIComponent(assetVersion)}`),
             import(`${assetBase}/page-client.js?v=${encodeURIComponent(assetVersion)}`),
             import(`${assetBase}/publication-poll.js?v=${encodeURIComponent(assetVersion)}`),
@@ -1292,6 +1410,8 @@
           const allowSnapshotReplay=/[?&]cache=1(?:&|$)/.test(location.search);
           const makeClient=(snapshot=null)=>createAPDataClient({apiBase,id:identityId,snapshot:allowSnapshotReplay?snapshot:null,
             stageFor:(kind,payload)=>queryStage(payload),priorityFor:queryPriority,
+            // 单-unit measures (红区报价单数) display as whole numbers.
+            integerCodes:wholeNumberCodes(payload),
             // The data client falls back to a live read for a query omitted by
             // the page snapshot.  Do not rebuild the dashboard or inject a
             // host-specific cache message into the delivered component.
@@ -1327,7 +1447,10 @@
               for(const component of payload.templates[payload.pages[page.value].templateId]?.components||[]){
                 if(component.type!=='button-group')continue;
                 const grain=rawRuntime.getButtonGrainSelection(component.id,path);
-                if(grain)for(const item of component.buttonGroupConfig?.items||[])item.default=String(item.grain||'').toUpperCase()===grain;
+                if(grain){
+                  for(const item of component.buttonGroupConfig?.items||[])item.default=String(item.grain||'').toUpperCase()===grain;
+                  applyPeriodFilterOptions(runtime.value||payload,grain);
+                }
               }
             }
             fullSnapshot=snapshot;
@@ -1641,10 +1764,10 @@
         document.getElementById('cockpit-boot')?.remove();
         bootRuntime();
       });
-      onBeforeUnmount(() => {unbindRiskCountRuntime(biRuntime.value);statusPoller?.stop();aiPublicationClient?.stop();document.removeEventListener('click', onTabClick, true);document.removeEventListener('click', noteScopeAction, true);document.removeEventListener('pointerdown', noteScopeAction, true);document.removeEventListener('keydown', noteScopeAction, true);document.removeEventListener('visibilitychange', onVisibilityChange);window.removeEventListener('popstate', onPopState);switchPageImpl=null;clearTimeout(publishTimer);clearTimeout(refreshTimer);clearTimeout(activationTimer);clearTimeout(priorityTimer);clearTimeout(liveErrorClear);clearInterval(liveErrorSweep);pageCache?.invalidate();onPageActivity=()=>{};});
+      onBeforeUnmount(() => {unbindRiskCountRuntime(biRuntime.value);clearTimeout(todayTimer);statusPoller?.stop();aiPublicationClient?.stop();document.removeEventListener('click', onTabClick, true);document.removeEventListener('click', noteScopeAction, true);document.removeEventListener('pointerdown', noteScopeAction, true);document.removeEventListener('keydown', noteScopeAction, true);document.removeEventListener('visibilitychange', onVisibilityChange);window.removeEventListener('popstate', onPopState);switchPageImpl=null;clearTimeout(publishTimer);clearTimeout(refreshTimer);clearTimeout(activationTimer);clearTimeout(priorityTimer);clearTimeout(liveErrorClear);clearInterval(liveErrorSweep);pageCache?.invalidate();onPageActivity=()=>{};});
 
       return {
-        frozenAnnualMode, frozenAnnual, refreshFrozenAnnual, page, runtime, loading, error, retryRuntime, pageTitle, pageState, dashboardDescription, liveError, boardRevision, dashboard: release, release,
+        frozenAnnualMode, frozenAnnual, refreshFrozenAnnual, failureDialog, closeFailureDialog, copyFailureDialog, page, runtime, loading, error, retryRuntime, pageTitle, pageState, dashboardDescription, snapshotDateLabel, snapshotDateIso, todayTarget, liveError, boardRevision, dashboard: release, release,
         pageInsights, dashboardComponent: dashboard, biAdapters, biRuntime, hostUtils,
         slot_name: insight => `insight-${insight.id}`,
       };

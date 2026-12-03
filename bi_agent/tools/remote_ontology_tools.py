@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Optional
 
 from ..ontology.remote import OntologyApiError, RemoteOntologyClient
 from ..reliability import normalize_query_result, Provenance
@@ -323,6 +324,27 @@ def _metric_search(
         return _search_type(client, "Indicator", query, limit=limit), True
 
 
+def candidate_types(client: Optional[RemoteOntologyClient] = None) -> list[str]:
+    """Curated types plus whatever the platform's meta-model exposes.
+
+    A platform that lists new element types (for example Risk/Anomaly) is
+    searched without a code change; a 401/unavailable endpoint keeps the
+    curated list so old gateways behave exactly as before.
+    """
+    types = list(_CANDIDATE_TYPES)
+    if client is None or os.environ.get("ONTOLOGY_DYNAMIC_TYPES", "1").strip().lower() in {"0", "false", "off"}:
+        return types
+    try:
+        items = client.list_meta_elements()
+    except Exception:
+        return types
+    for item in items:
+        name = str(item.get("graphObjectType") or item.get("code") or item.get("name") or "").strip()
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name) and name not in types:
+            types.append(name)
+    return types
+
+
 def _candidate_results(
     client: RemoteOntologyClient, query: str,
 ) -> tuple[list[tuple[str, dict[str, Any]]], bool]:
@@ -335,7 +357,7 @@ def _candidate_results(
     degraded = False
     errors: list[OntologyApiError] = []
     probed_ok = 0
-    for type_name in _CANDIDATE_TYPES:
+    for type_name in candidate_types(client):
         try:
             if type_name in _TREE_SEARCH_TYPES:
                 try:

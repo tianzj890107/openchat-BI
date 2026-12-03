@@ -20,8 +20,10 @@ cannot replace the coverage-note card.
 from __future__ import annotations
 
 from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
+import contextvars
 from copy import deepcopy
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 import hashlib
@@ -34,22 +36,26 @@ import re
 import time
 import uuid
 
+from . import periods
+
 CONFIG_PATH = Path(__file__).parent / "assets/opportunity-v3/config.json"
 SLOT_ID = "opportunity-risk"
-RULES_VERSION = "opportunity-v3-rules-1"
+RULES_VERSION = "opportunity-v3-rules-15"
 
 _LEVEL_RANK = {"极高": 0, "高": 1, "中": 2, "低": 3}
 _CAUSE_STAGE = {
     "RC01": "opportunity", "RC02": "bid", "RC03": "opportunity",
     "RC04": "opportunity", "RC05": "opportunity", "RC06": "opportunity",
     "RC07": "opportunity", "RC08": "opportunity", "RC09": "opportunity",
+    "RC10": "opportunity", "RC11": "opportunity",
 }
-_PRODUCT_NAMES = {"1": "电芯", "2": "PACK"}
+# R12–R17 阶段周期超时分档: three stages × (超均值未满 50% / 达到 50% 及以上).
+STAGE_BAND_CODES = ("R12", "R13", "R14", "R15", "R16", "R17")
+# 严重超期（≥ 1.5 倍基线）档；R12 / R14 / R16 为超期档。
+SEVERE_BAND_CODES = ("R13", "R15", "R17")
 # Governance actions repair the measurement source itself; they must not take
 # the place of business remediation in the重点建议 slot.
 _GOVERNANCE_ADVICE = {"AC05"}
-_STAGE_NAMES = {"11": "P0 商机获取", "12": "P1 技术交流", "13": "P2 方案推动",
-                "14": "P3 合同签订", "15": "P4 批量交付"}
 _AP_SUPPLEMENT_CODES = {
     "B01.amount": "YWLN_M0002",
     "B01.energy": "YWLN_M0007",
@@ -57,20 +63,23 @@ _AP_SUPPLEMENT_CODES = {
     "B02.energy": "YWLN_M0022",
 }
 _RISK_FACT_CODES = {
-    "RK01": ("B01-AMOUNT", "B01-ENERGY", "B02-AMOUNT", "B02-ENERGY",
+    # Gap risks (RK01 / RK05 / RK06) state target, progress and forecast:
+    # 缺口 ＝ 目标 −（进度 ＋ 预测）, the R03 全年覆盖预测 branch.
+    "RK01": ("B01-AMOUNT", "B01-ENERGY", "R01-PROGRESS-AMOUNT", "R01-PROGRESS-ENERGY",
+             "R01-FORECAST-AMOUNT", "R01-FORECAST-ENERGY",
              "R01-AMOUNT", "R01-ENERGY", "R01-RATE-AMOUNT", "R01-RATE-ENERGY"),
-    "RK02": ("R03-LAG", "R03-LAG-ENERGY", "R02-AMOUNT", "R02-ENERGY",
-             "R02-CONFIRMED-AMOUNT", "R02-CONFIRMED-ENERGY", "R01-AMOUNT", "R01-ENERGY"),
+    "RK02": ("R03-LAG", "R03-LAG-ENERGY", "R03-COVERAGE-RATE", "B01-AMOUNT", "B01-ENERGY",
+             "R02-CONFIRMED-AMOUNT", "R02-CONFIRMED-ENERGY", "R02-AMOUNT", "R02-ENERGY"),
     "RK03": ("R04-COUNT", "R04-AMOUNT", "R04-ENERGY", "R01-AMOUNT", "R01-ENERGY"),
-    "RK04": ("R05-AMOUNT", "R05-ENERGY", "B01-AMOUNT", "B01-ENERGY",
-             "B02-AMOUNT", "B02-ENERGY", "R03-LAG", "R03-LAG-ENERGY"),
-    "RK05": ("R06-AMOUNT", "R06-ENERGY", "B01-AMOUNT", "B01-ENERGY",
-             "B02-AMOUNT", "B02-ENERGY", "R03-LAG", "R03-LAG-ENERGY"),
+    "RK05": ("R06-AMOUNT", "R06-ENERGY", "R06-TARGET-AMOUNT", "R06-PROGRESS-AMOUNT",
+             "R06-FORECAST-AMOUNT", "R06-GAP-RATE-AMOUNT", "R06-GAP-RATE-ENERGY"),
     "RK06": ("R08",),
     "RK07": ("R09",),
     "RK08": ("R10", "BID-AMBIGUOUS"),
     "RK09": ("R11", "S03", "S03-P1", "S03-P2"),
     "RK10": ("P0-01", "P0-02", "P2-01"),
+    # BR-A11 is decided on the three "达到 50% 及以上" counts.
+    "RK11": ("R13", "R15", "R17"),
 }
 _CONFIG_CACHE: dict[str, tuple[int, dict]] = {}
 
@@ -82,9 +91,8 @@ class OpportunityV2Unavailable(RuntimeError):
 class OpportunityV2ModelUnavailable(OpportunityV2Unavailable):
     """The model step did not produce a validated business analysis.
 
-    Callers must keep the previous published card rather than replacing it
-    with rule templates.  When no previous card exists the task remains a
-    retryable, visible analysis failure.
+    The card is not published: no previous card and no ontology template
+    replaces the model's analysis.  The failure is shown to the user.
     """
 
     def __init__(self, message, *, status="failed", error="", missing=None):
@@ -98,6 +106,25 @@ class OpportunityV2ModelUnavailable(OpportunityV2Unavailable):
             f"modelStatus={status}; error={error or 'none'}; "
             f"missingRiskCodes={','.join(self.missing_risk_codes) or 'none'}"
         )
+
+
+class ModelJSONOutputError(RuntimeError):
+    """The model returned text, but it could not be accepted as JSON."""
+
+    def __init__(self, message, *, raw_text="", repair_text="", stop_reason="", attempts=1):
+        super().__init__(message)
+        self.raw_text = str(raw_text or "")
+        self.repair_text = str(repair_text or "")
+        self.stop_reason = str(stop_reason or "")
+        self.attempts = int(attempts or 1)
+
+
+class ModelJSONResult(dict):
+    """Parsed model output carrying non-payload call metadata."""
+
+    def __init__(self, value, *, model_calls=1):
+        super().__init__(value)
+        self.model_calls = int(model_calls or 1)
 
 
 def _text(value):
@@ -151,29 +178,80 @@ def _slug(value):
     return re.sub(r"[^a-z0-9_]+", "_", _text(value).lower()).strip("_") or "value"
 
 
+def _customer_tier_config(config=None):
+    return ((config or {}).get("overrides") or {}).get("customerTier") or {}
+
+
+def _strategic_scope(config=None):
+    """Whether the ontology supplies an executable strategic-customer rule.
+
+    DR04 in the ontology is an executable customer-level rule.  The absence of
+    a separate customer-name sheet is recorded as a limitation, not a reason to
+    disable the rule; inventing a list here would be a mapping of our own.
+    """
+    tier = _customer_tier_config(config)
+    meta = (tier.get("tierMeta") or {}).get("strategic") or {}
+    levels = [_text(value) for value in tier.get("strategic") or [] if _text(value)]
+    rule = _text(meta.get("rule")) or _text(tier.get("rule"))
+    if levels and rule:
+        return True, ""
+    reason = _text(tier.get("statusReason")) or "本体未提供可执行的战略客户派生规则"
+    return False, reason
+
+
 def _customer_tier(level, config=None):
     level = _text(level)
-    mapping = ((config or {}).get("overrides") or {}).get("customerTier") or {}
+    mapping = _customer_tier_config(config)
+    strategic_ok = _strategic_scope(config)[0]
     for tier in ("strategic", "priority", "general"):
         if level in {_text(value) for value in mapping.get(tier) or []}:
-            return tier
+            return "unknown" if tier == "strategic" and not strategic_ok else tier
+    # V3 DR06 is a catch-all ("其余等级").  An empty level stays unknown per
+    # BR-Q04 ("等级未知不当一般客户").
+    if level and mapping.get("generalCatchAll"):
+        return "general"
     return "unknown"
+
+
+def _product_name(value, config=None):
+    names = ((config or {}).get("overrides") or {}).get("products") or {}
+    return names.get(_text(value)) or (_text(value) or "未分类")
+
+
+def _stage_name(value, config=None):
+    names = ((config or {}).get("overrides") or {}).get("stage") or {}
+    return names.get(_text(value)) or (_text(value) or "未分类")
+
+
+_THRESHOLD_KEYS = ("gapRateHigh", "gapRateMedium", "signLagExtremePoints",
+                   "signLagHighPoints", "focusTrackingRatio", "productPendingRatio",
+                   "otherPendingRatio", "productRiskAmountHigh",
+                   "productRiskAmountMedium", "impactAmountHigh",
+                   "annualCoverageRatio", "productGapRate")
+
+
+# Which ontology element a threshold belongs to.  A threshold is required
+# only while that risk or cause is in the config (the 1117 ontology removed
+# RK02 / RK05 / RK10 and RC05 / RC06 with their rules).
+_THRESHOLD_OWNERS = {
+    "signLagExtremePoints": "RK02", "signLagHighPoints": "RK02", "annualCoverageRatio": "RK02",
+    "productGapRate": "RK05", "productRiskAmountHigh": "RK05", "productRiskAmountMedium": "RK05",
+    "impactAmountHigh": "RK10", "focusTrackingRatio": "RC06", "productPendingRatio": "RC05",
+    "otherPendingRatio": "RC07", "stageBandStagesHigh": "RK11", "stageBandAmountHigh": "RK11",
+}
 
 
 def _thresholds(config):
     value = ((config or {}).get("overrides") or {}).get("thresholds") or {}
-    return dict(
-        gapRateHigh=_number(value.get("gapRateHigh")) if _number(value.get("gapRateHigh")) is not None else 0.10,
-        gapRateMedium=_number(value.get("gapRateMedium")) if _number(value.get("gapRateMedium")) is not None else 0.05,
-        signLagExtremePoints=_number(value.get("signLagExtremePoints")) if _number(value.get("signLagExtremePoints")) is not None else 15,
-        signLagHighPoints=_number(value.get("signLagHighPoints")) if _number(value.get("signLagHighPoints")) is not None else 10,
-        quarterWindows=value.get("quarterWindows") or {"3": 0.50, "4": 0.25},
-        focusTrackingRatio=_number(value.get("focusTrackingRatio")) if _number(value.get("focusTrackingRatio")) is not None else 0.70,
-        productPendingRatio=_number(value.get("productPendingRatio")) if _number(value.get("productPendingRatio")) is not None else 0.20,
-        otherPendingRatio=_number(value.get("otherPendingRatio")) if _number(value.get("otherPendingRatio")) is not None else 0.30,
-        productRiskAmountHigh=_number(value.get("productRiskAmountHigh")) if _number(value.get("productRiskAmountHigh")) is not None else 30,
-        productRiskAmountMedium=_number(value.get("productRiskAmountMedium")) if _number(value.get("productRiskAmountMedium")) is not None else 10,
-    )
+    present = set((config or {}).get("risks") or {}) | set((config or {}).get("causes") or {})
+    missing = [key for key in ("gapRateHigh", "gapRateMedium") if _number(value.get(key)) is None]
+    missing += [key for key, owner in _THRESHOLD_OWNERS.items()
+                if owner in present and owner not in {"RK11", "RC07"} and _number(value.get(key)) is None]
+    if missing:
+        raise OpportunityV2Unavailable("本体业务规则未定义阈值：" + "、".join(missing))
+    out = dict(gapRateHigh=_number(value["gapRateHigh"]), gapRateMedium=_number(value["gapRateMedium"]))
+    out.update({key: _number(value.get(key)) for key in _THRESHOLD_OWNERS})
+    return out
 
 
 def load_config():
@@ -274,25 +352,56 @@ def _columns(config, entity):
     return result
 
 
+def _period_bounds(period):
+    """``(year, month)`` of a period; month is ``None`` for a whole year."""
+    value = _text(period)
+    match = re.fullmatch(r"(\d{4})(?:-(\d{2}))?", value)
+    if not match:
+        raise OpportunityV2Unavailable("商机 V3 只接受四位年度或年月期间")
+    month = int(match.group(2)) if match.group(2) else None
+    if month is not None and not 1 <= month <= 12:
+        raise OpportunityV2Unavailable("商机 V3 的月份期间必须在 01～12")
+    return int(match.group(1)), month
+
+
 def _measurement_date(period, requested=None):
+    """Observation date every query of the delivery is pinned to.
+
+    The page observes the data as it stood at :func:`periods.snapshot_date`
+    (2025-10-31): a month period reports its own month end, and a later
+    observation — including the year-end default of a year period such as
+    ``2025`` — is clamped to that snapshot so no query reads November or
+    December facts.  ``requested`` still wins so tests and operators can replay
+    an explicit date.
+    """
     if requested:
         value = _day(requested)
         if value:
             return value
-    year = int(period)
-    today = date.today()
-    if year < today.year:
-        return date(year, 12, 31)
-    if year > today.year:
-        return date(year, 1, 1)
-    return today
+    year, month = _period_bounds(period)
+    if month is not None:
+        last = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+        today = date.today()
+        if (year, month) > (today.year, today.month):
+            last = date(year, 1, 1)
+        elif (year, month) == (today.year, today.month):
+            last = min(last, today)
+    else:
+        today = date.today()
+        if year < today.year:
+            last = date(year, 12, 31)
+        elif year > today.year:
+            last = date(year, 1, 1)
+        else:
+            last = today
+    return min(last, periods.snapshot_date())
 
 
 def _safe_year(period):
     value = _text(period)
-    if not re.fullmatch(r"\d{4}", value):
-        raise OpportunityV2Unavailable("商机 V3 只接受四位年度期间")
-    return int(value)
+    if not re.fullmatch(r"\d{4}(-\d{2})?", value):
+        raise OpportunityV2Unavailable("商机 V3 只接受四位年度或年月期间")
+    return int(value[:4])
 
 
 def _report_progress(progress, phase, **detail):
@@ -349,6 +458,463 @@ def _query_failure(exc, label, duration):
     )
 
 
+# Which ontology metrics each query's rows are computed into; each risk or
+# cause lists only the queries behind the metrics of its own evidence.
+_QUERY_METRICS = {
+    "销售目标": ["B01", "R01", "R05", "R06", "R08"],
+    "产品类型": ["R05", "R06"],
+    "商机预测": ["B02", "R01", "R02", "R03", "R04", "R05", "R06", "R08", "C01", "C06", "C07", "C08",
+                 "C09", "P0-01", "P0-02", "P2-01", "P2-02"],
+    "商机聚合": ["B02", "R01", "R02", "R03", "R04", "R05", "R06", "R08"],
+    # Read for display or as a legacy fallback only; no rule is computed from them.
+    "全部商机": [],
+    "客户": ["R09"],
+    "投标": [],
+    "项目进展": [],
+    "订单关联": [],
+    "产品团队": [],
+    "产品部销售缺口": ["C03", "C04", "C05"],
+    "阶段周期分档": list(STAGE_BAND_CODES),
+    "全年覆盖预测": ["R01", "R03", "R06", "R08"],
+    "商机预测缺口": ["R01", "B01", "B02"],
+    "客户预测缺口": ["R08"],
+    "P0在途超期": ["P0-09"],
+    "战略重点商机储备": ["C10"],
+    "无商机战略客户": ["R09"],
+}
+
+_QUERY_AGGREGATION_NOTES = {
+    "销售目标": "B01：同一商机（商机为空时按目标 ID）同一年度只取最新一条目标后汇总；amount_yuan / 1e8 = 目标金额（亿元），电量按配置单位换算为 GWh。",
+    "产品类型": "产品类型枚举映射：1=电芯，2=PACK，空或其他=其他；只用于维度归类，不参与金额汇总。",
+    "商机预测": "BR-Q01：所选年度内同商机同月取最新一版月度预测后按商机汇总；金额只用 new_forecast_amt_rmb，不混入已历月份实绩；电量 = new_forecast_amt_rmb ÷ new_whprice（元/Wh）÷ 1e9；不限定审核或业务状态。",
+    "全部商机": "每个商机 ID 取最新一行，创建时间不晚于观察日结束（创建时间为空也保留）；不限定审核或业务状态；用于阶段周期，不直接求和。",
+    "客户": "每个客户 ID 取最新一行；客户等级 1 为战略客户（本体 DR04）；本体启用 BR-Q04 时只保留储能客户名单内的客户（商机负责人→团队→团队人员→客户负责人）；opportunity_count 为该客户全部关联商机数（R09 不按年份或状态筛选）。",
+    "投标": "投标项目按输入时间不晚于观察时点过滤；同名多版本不擅自取最新，按样本记录标记。",
+    "项目进展": "按商机取进展记录，用于原因文本证据；不做数值汇总。",
+    "订单关联": "BR-Q02：按订单明细关联商机，去重订单数 ≥ 1 为已签单；不限定审批、取消状态或订单日期。",
+    "产品团队": "团队成员关系按商机归属去重；同一人属于多团队时不强行合并。",
+    "商机聚合": "明细行被截断时用于恢复全量聚合；仅参与规则计算，不在明细表展示。",
+    "全年覆盖预测": "本体 R03 全年覆盖预测分支：先筛截至观察日可用的预测记录，再按商机＋月份取最新；进度＝观察月以前已签单商机预测，"
+                  "预测＝观察月至 12 月全部商机预测；按全部、产品类型及有目标的客户×产品类型汇总，供缺口与覆盖率使用。",
+    "商机预测缺口": "本体 R01 调用SQL（参数：期初、次年初、观察日）：缺口＝年度目标−（进度＋预测），只取总体（全部）。",
+    "客户预测缺口": "本体 R08 调用SQL：先按客户ID合计全部目标、进度和剩余预测，再分金额、电量筛正缺口客户（风险专用正缺口汇总）。",
+    "P0在途超期": "本体 P0-09 调用SQL：截至观察日仍处 P0 的在途商机按 32.6 天固定基线分超期 / 严重超期，只作根因输入。",
+    "战略重点商机储备": "本体 C10 调用SQL：与 R08 同一正缺口客户集合内战略、重点客户的已签与未签商机预测及占比。",
+    "无商机战略客户": "本体 R09 调用SQL：储能客户名单内无任何关联商机的战略客户及其年度目标。",
+}
+
+
+def _query_sample_limit() -> int:
+    try:
+        value = int(os.environ.get("COCKPIT_QUERY_SAMPLE_ROWS", "100"))
+    except ValueError:
+        value = 100
+    return max(0, min(value, 500))
+
+
+def _json_safe(value):
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, datetime_time):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return format(value.normalize(), "f")
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, bytes):
+        return value.hex()
+    return value
+
+
+def _query_result_meta(rows: list[dict]) -> dict:
+    normalized = [_json_safe(dict(row)) for row in rows]
+    limit = _query_sample_limit()
+    columns: list[str] = []
+    for row in normalized[:50]:
+        for key in row:
+            if key not in columns:
+                columns.append(key)
+    sample = normalized[:limit]
+    body = json.dumps(normalized, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), default=str)
+    return dict(
+        resultHash=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        columns=columns,
+        sampleRows=sample,
+        sampleRowCount=len(sample),
+        sampleTruncated=len(normalized) > len(sample),
+        sampleLimit=limit,
+    )
+
+def _ontology_metric_sql(config, code, year, measured, schema="ded_public"):
+    """The ontology's registered SQL for ``code``, bound to one period.
+
+    The workbook SQL has no bind parameters: the period lives in its
+    ``parameters`` CTE and the observation time is either ``CURRENT_TIMESTAMP``
+    or, from the 2025-10-31 snapshot version on, a pinned ``TIMESTAMP`` literal.
+    Both are replaced so a run is reproducible for its measurement date; the
+    year bounds stay whole-year, and the SQL's own
+    ``LEAST(observed_at, end_exclusive)`` cutoff truncates the range at the
+    measurement date (YTD for a month period).
+    """
+    metric = next((item for item in (config.get("metrics") or {}).values()
+                   if isinstance(item, dict) and item.get("code") == code), None) \
+        if isinstance(config.get("metrics"), dict) else next(
+            (item for item in config.get("metrics") or [] if item.get("code") == code), None)
+    sql = _text((metric or {}).get("sql"))
+    if not sql:
+        return ""
+    if _PARAM_STYLE.search(sql):
+        # 1117 版：期间与观察日是三个位置参数 [start_date, end_exclusive,
+        # observed_at]（见 _ontology_params），SQL 原样执行；字面 % 已写成 %%。
+        sql = _strip_sql_comments(sql).strip().rstrip(";").rstrip()
+        if schema and schema != "ded_public" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema):
+            sql = sql.replace("ded_public.", f"{schema}.")
+        return sql
+    # The period may be written DATE '…' or CAST('…' AS DATE) depending on the
+    # workbook version; each bound must appear exactly once.
+    bounds = {"start_date": f"{int(year)}-01-01", "end_exclusive": f"{int(year) + 1}-01-01"}
+    for name, value in bounds.items():
+        pattern = (r"(?:DATE\s+'\d{4}-\d{2}-\d{2}'|CAST\(\s*'\d{4}-\d{2}-\d{2}'\s+AS\s+DATE\s*\))"
+                   r"\s+AS\s+" + name + r"\b")
+        sql, count = re.subn(pattern, f"DATE '{value}' AS {name}", sql, flags=re.I)
+        if count != 1:
+            return ""
+    observed = f"TIMESTAMP '{measured.isoformat()} 23:59:59'"
+    pattern = (r"CAST\(\s*CURRENT_TIMESTAMP\s+AS\s+TIMESTAMP\s*\)"
+               r"|CURRENT_TIMESTAMP(?:::timestamp)?"
+               r"|TIMESTAMP\s+'[^']+'\s+AS\s+observed_at\b")
+
+    def _bind_observed(match):
+        text = match.group(0)
+        if re.search(r"\bAS\s+observed_at\b", text, flags=re.I):
+            return observed + " AS observed_at"
+        return observed
+
+    sql, count = re.subn(pattern, _bind_observed, sql, flags=re.I)
+    if count != 1:
+        return ""
+    if re.search(r"\bCURRENT_TIMESTAMP\b", sql, flags=re.I):
+        return ""
+    if schema and schema != "ded_public" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema):
+        sql = sql.replace("ded_public.", f"{schema}.")
+    # The read-only guard requires the statement to start with SELECT/WITH,
+    # and the workbook SQL opens with "--" comment lines.  Comments carry no
+    # logic, so they are removed (outside string literals) before execution.
+    sql = _strip_sql_comments(sql).strip().rstrip(";").rstrip()
+    # The SQL runs with an (empty) parameter tuple, so psycopg reads every "%"
+    # as a placeholder; text such as "超过平均周期 50%" or LIKE 'PHASE_%' is
+    # doubled so the database receives it unchanged.
+    return sql.replace("%", "%%")
+
+
+_PARAM_STYLE = re.compile(r"CAST\(\s*%s\s+AS\s+DATE\s*\)\s+AS\s+start_date", re.I)
+
+
+def _ontology_params(sql, year, measured):
+    """Bound parameters of a parameterised ontology SQL: [期初, 次年初, 观察日]."""
+    if not sql or not _PARAM_STYLE.search(sql):
+        return []
+    return [date(int(year), 1, 1), date(int(year) + 1, 1, 1), measured]
+
+
+def _stage_band_sql(config, year, measured, schema="ded_public"):
+    """One query for R12–R17.
+
+    The ontology registers one SQL per band metric; the six statements are
+    identical except for their final ``WHERE code='R1x'`` filter.  R12's SQL
+    with that filter widened returns all six rows from one execution.
+    """
+    metrics = config.get("metrics") or {}
+    if not all(code in metrics for code in STAGE_BAND_CODES):
+        return ""
+    sql = _ontology_metric_sql(config, "R12", year, measured, schema)
+    if not sql:
+        return ""
+    wanted = "WHERE code IN (" + ", ".join(f"'{code}'" for code in STAGE_BAND_CODES) + ")"
+    sql, count = re.subn(r"WHERE\s+code\s*=\s*'R12'", wanted, sql)
+    if count != 1:
+        return ""
+    # The workbook groups by stage start and uses the full elapsed time. On
+    # this branch an end after the snapshot is not yet an observed completion.
+    if _PARAM_STYLE.search(sql):
+        # The parameterised version already ends stages at the observation day.
+        return sql
+    sql, count = re.subn(r"v\.started_at\s*<\s*p\.end_exclusive",
+                        "v.started_at < p.end_exclusive\n"
+                        "   AND v.started_at <= p.observed_at\n"
+                        "   AND (v.finished_at IS NULL OR v.finished_at <= p.observed_at)", sql)
+    return sql if count == 1 else ""
+
+
+def _stage_band_rows(rows):
+    """R12–R17 result rows → {code: count, amount, energy, status, stage means, opportunities}."""
+    bands = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        code = _text(row.get("指标序号"))
+        if code not in STAGE_BAND_CODES:
+            continue
+        detail = row.get("分组明细及缺口")
+        if isinstance(detail, str):
+            try:
+                detail = json.loads(detail)
+            except ValueError:
+                detail = {}
+        detail = detail if isinstance(detail, dict) else {}
+        means = [dict(product=_text(item.get("产品类型")),
+                      days=_number(item.get("平均周期天", item.get("静态基线天"))),
+                      samples=int(_number(item.get("参与平均样本数", item.get("有效正周期样本数"))) or 0))
+                 for item in (detail.get("各产品动态平均周期及样本数")
+                              or detail.get("各产品静态基线及有效正周期样本数") or [])
+                 if isinstance(item, dict)]
+        summary = detail.get("严重超期汇总_跨阶段去重")
+        if isinstance(summary, dict) and "_severe" not in bands:
+            # BR-V09: severe overruns across stages, de-duplicated by opportunity.
+            bands["_severe"] = dict(
+                count=int(_number(summary.get("opportunity_count")) or 0),
+                records=int(_number(summary.get("stage_record_count")) or 0),
+                amount=_number(summary.get("amount_yi")), energy=_number(summary.get("energy_gwh")),
+                stages=int(_number(summary.get("hit_stage_count")) or 0),
+                missingAmount=int(_number(summary.get("missing_amount_opportunities")) or 0),
+                missingEnergy=int(_number(summary.get("missing_energy_opportunities")) or 0))
+        opportunities = [dict(
+            id=_text(item.get("商机ID")), product=_text(item.get("产品")), days=_number(item.get("实际天数")),
+            baseline=_number(item.get("基线天数")), excess=_number(item.get("超基线比例_原始小数")),
+            excessDays=_number(item.get("超出基线天数")),
+            amount=_number(item.get("预测金额_亿元")), energy=_number(item.get("预测电量_GWh")),
+        ) for item in detail.get("商机明细") or [] if isinstance(item, dict)]
+        count = _number(row.get("数量"))
+        bands[code] = dict(
+            code=code, stage=_text(detail.get("阶段")), band=_text(detail.get("档位")),
+            count=int(count) if count is not None else None,
+            amount=_number(row.get("金额_亿元")), energy=_number(row.get("电量_GWh")),
+            status=_text(row.get("计算说明状态")), means=means,
+            stageRecords=_number(detail.get("期间阶段记录数")),
+            missingAmount=_number(detail.get("命中商机金额不可计算数")),
+            missingEnergy=_number(detail.get("命中商机电量不可计算数")),
+            meanKnown=any((item["days"] or 0) > 0 for item in means),
+            opportunities=opportunities[:40])
+    return bands
+
+
+# 进度 / 预测 split of the R03 全年覆盖预测 branch.  进度 is the signed forecast
+# of the months before the observation month, 预测 every forecast from the
+# observation month to December; their sum is the ontology's
+# annual_coverage.  Rows: the whole scope, each product type, and each
+# customer × product type that has a target (RK06 pairs them).
+_ANNUAL_SPLIT_SQL = """
+), annual_split AS MATERIALIZED (
+  SELECT
+    o.account_id,
+    f.product_type,
+    f.signed,
+    f.forecast_month >= DATE_TRUNC('MONTH', p.cutoff - INTERVAL '1 MICROSECOND') AS forward,
+    f.amount_yi,
+    f.energy_gwh
+  FROM annual_risk_forecast_facts AS f
+  JOIN opportunity_flags AS o USING (opportunity_id)
+  CROSS JOIN context AS p
+)
+SELECT
+  CASE WHEN GROUPING(s.account_id) = 1 THEN 'product' ELSE 'account' END AS scope,
+  CASE WHEN GROUPING(s.product_type) = 1 THEN '全部' ELSE s.product_type END AS product_type,
+  s.account_id,
+  COUNT(*) AS forecast_rows,
+  COALESCE(SUM(s.amount_yi) FILTER (WHERE s.signed AND NOT s.forward), 0) AS progress_amount,
+  COALESCE(SUM(s.energy_gwh) FILTER (WHERE s.signed AND NOT s.forward), 0) AS progress_energy,
+  COALESCE(SUM(s.amount_yi) FILTER (WHERE s.forward), 0) AS forecast_amount,
+  COALESCE(SUM(s.energy_gwh) FILTER (WHERE s.forward), 0) AS forecast_energy,
+  COUNT(*) FILTER (WHERE (s.signed OR s.forward) AND s.amount_yi IS NULL) AS missing_amount_rows,
+  COUNT(*) FILTER (WHERE (s.signed OR s.forward) AND s.energy_gwh IS NULL) AS missing_energy_rows
+FROM annual_split AS s
+GROUP BY GROUPING SETS ((), (s.product_type), (s.account_id, s.product_type))
+HAVING GROUPING(s.account_id) = 1
+  OR s.account_id IN (SELECT t.account_id FROM target_facts AS t WHERE t.account_id IS NOT NULL)
+ORDER BY 1 DESC, 2, 3"""
+
+
+def _annual_coverage_sql(config, year, measured, schema="ded_public"):
+    """R03's own CTE chain with the 进度 / 预测 split as the result.
+
+    Only an R03 statement that carries the 全年覆盖预测 branch qualifies; an
+    older ontology without it returns "" and the gap risks stay undecided.
+    """
+    sql = _ontology_metric_sql(config, "R03", year, measured, schema)
+    marker = "), metric_results AS MATERIALIZED ("
+    if not sql or sql.count(marker) != 1 or "annual_risk_forecast_facts AS MATERIALIZED" not in sql:
+        return ""
+    return sql.split(marker)[0].rstrip() + _ANNUAL_SPLIT_SQL
+
+
+def _annual_coverage_rows(rows):
+    """Coverage rows → {products: {all/1/2/unknown: …}, accounts: {"id|key": …}}."""
+    products, accounts = {}, {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        product = _text(row.get("product_type"))
+        item = dict(
+            progressAmount=_number(row.get("progress_amount")),
+            progressEnergy=_number(row.get("progress_energy")),
+            forecastAmount=_number(row.get("forecast_amount")),
+            forecastEnergy=_number(row.get("forecast_energy")),
+            rows=int(_number(row.get("forecast_rows")) or 0),
+            missingAmountRows=int(_number(row.get("missing_amount_rows")) or 0),
+            missingEnergyRows=int(_number(row.get("missing_energy_rows")) or 0),
+        )
+        if _text(row.get("scope")) == "product":
+            products["all" if product == "全部" else _product_key(product)] = item
+        elif _text(row.get("account_id")):
+            accounts[f"{_text(row.get('account_id'))}|{_product_key(product)}"] = item
+    return dict(products=products, accounts=accounts)
+
+
+def _ontology_result(rows):
+    """First result row of an ontology metric SQL as plain values."""
+    row = next((item for item in rows or [] if isinstance(item, dict)), None)
+    if row is None:
+        return {}
+    detail = row.get("分组明细及缺口")
+    if isinstance(detail, str):
+        try:
+            detail = json.loads(detail)
+        except ValueError:
+            detail = None
+    return dict(amount=_number(row.get("金额_亿元")), energy=_number(row.get("电量_GWh")),
+                count=_number(row.get("数量")), ratio=_number(row.get("比率_原始小数")),
+                days=_number(row.get("平均周期_天")), status=_text(row.get("计算说明状态")),
+                detail=detail)
+
+
+# Ontology metric SQL run as-is (1117 parameterised version): label → metric.
+_ONTOLOGY_QUERIES = (
+    ("商机预测缺口", "R01"),
+    ("客户预测缺口", "R08"),
+    ("P0在途超期", "P0-09"),
+    ("战略重点商机储备", "C10"),
+    ("无商机战略客户", "R09"),
+)
+
+
+# 根因规则.md (2026-11-19): 商机预测覆盖不足's 客户需求确认滞后 cause reads the
+# opportunities still in 商机获取 with their forecast split three ways (no
+# record / amount empty / amount 0) and their NDA and demand-input status.
+PIPELINE_QUERY = ("商机获取阶段在途需求与预测", "P0-PIPE")
+PIPELINE_NAME = "截至观察日仍处于商机获取阶段的商机"
+
+_PIPELINE_TAIL = """p0_pipeline AS MATERIALIZED (
+SELECT f.opportunity_id, f.band_code, f.forecast_rows, f.amount_yi, f.missing_amount_rows,
+    NULLIF(TRIM(o.new_isneedcda), '') AS cda_status,
+    NULLIF(TRIM(o.demand_status), '') AS demand_status,
+    NULLIF(TRIM(o.new_approvalstatus_acneed), '') AS demand_approval,
+    CASE WHEN f.forecast_rows IS NULL THEN 'none'
+         WHEN f.amount_yi IS NULL THEN 'empty'
+         WHEN f.amount_yi = 0 THEN 'zero'
+         ELSE 'positive' END AS forecast_state
+  FROM p0_inflight_facts AS f
+  LEFT JOIN opportunity_rows AS o
+    ON o.opportunity_id = f.opportunity_id AND o.rn = 1
+)
+SELECT
+  'P0-PIPE' AS "指标序号",
+  '截至观察日仍处于商机获取阶段的商机需求与预测情况' AS "指标名称",
+  CAST(SUM(amount_yi) AS DECIMAL) AS "金额_亿元",
+  CAST(COUNT(*) AS BIGINT) AS "数量",
+  JSONB_BUILD_OBJECT(
+    '在途商机数', COUNT(*),
+    '预测情况', JSONB_BUILD_OBJECT(
+      '无预测记录商机数', COUNT(*) FILTER (WHERE forecast_state = 'none'),
+      '有预测记录但金额全部为空商机数', COUNT(*) FILTER (WHERE forecast_state = 'empty'),
+      '预测金额为0商机数', COUNT(*) FILTER (WHERE forecast_state = 'zero'),
+      '预测金额大于0商机数', COUNT(*) FILTER (WHERE forecast_state = 'positive'),
+      '部分预测记录金额为空商机数', COUNT(*) FILTER (WHERE amount_yi IS NOT NULL AND missing_amount_rows > 0),
+      '预测金额合计_亿元', SUM(amount_yi)),
+    '保密协议签署', JSONB_BUILD_OBJECT(
+      '已签署', COUNT(*) FILTER (WHERE cda_status = '1'),
+      '未签署', COUNT(*) FILTER (WHERE cda_status = '2'),
+      '无需签署', COUNT(*) FILTER (WHERE cda_status = '3'),
+      '未填写', COUNT(*) FILTER (WHERE cda_status IS NULL),
+      '其他取值', COUNT(*) FILTER (WHERE cda_status NOT IN ('1', '2', '3'))),
+    '客户需求输入', JSONB_BUILD_OBJECT(
+      '已输入', COUNT(*) FILTER (WHERE demand_status = '1'),
+      '未输入', COUNT(*) FILTER (WHERE demand_status = '0'),
+      '未填写', COUNT(*) FILTER (WHERE demand_status IS NULL),
+      '其他取值', COUNT(*) FILTER (WHERE demand_status NOT IN ('0', '1'))),
+    '客户需求审核状态', JSONB_BUILD_OBJECT(
+      '未申请', COUNT(*) FILTER (WHERE demand_approval = '1'),
+      '审核中', COUNT(*) FILTER (WHERE demand_approval = '2'),
+      '审核通过', COUNT(*) FILTER (WHERE demand_approval = '3'),
+      '已驳回', COUNT(*) FILTER (WHERE demand_approval = '4'),
+      '废弃', COUNT(*) FILTER (WHERE demand_approval = '5'),
+      '未填写', COUNT(*) FILTER (WHERE demand_approval IS NULL)),
+    '无预测记录商机', JSONB_BUILD_OBJECT(
+      '商机数', COUNT(*) FILTER (WHERE forecast_state = 'none'),
+      '保密协议未签署', COUNT(*) FILTER (WHERE forecast_state = 'none' AND cda_status = '2'),
+      '客户需求未输入', COUNT(*) FILTER (WHERE forecast_state = 'none' AND demand_status = '0'),
+      '保密协议未签署且客户需求未输入',
+      COUNT(*) FILTER (WHERE forecast_state = 'none' AND cda_status = '2' AND demand_status = '0')),
+    '其中严重超期', JSONB_BUILD_OBJECT(
+      '商机数', COUNT(*) FILTER (WHERE band_code = 'GE50'),
+      '无预测记录商机数', COUNT(*) FILTER (WHERE band_code = 'GE50' AND forecast_state = 'none'),
+      '有预测记录但金额全部为空商机数', COUNT(*) FILTER (WHERE band_code = 'GE50' AND forecast_state = 'empty'),
+      '预测金额为0商机数', COUNT(*) FILTER (WHERE band_code = 'GE50' AND forecast_state = 'zero'),
+      '预测金额大于0商机数', COUNT(*) FILTER (WHERE band_code = 'GE50' AND forecast_state = 'positive'))
+  ) AS "分组明细及缺口"
+FROM p0_pipeline"""
+
+
+def _pipeline_sql(config, year, measured, schema="ded_public"):
+    """P0-09's own population (still in 商机获取 at the observation day) with
+    the card's split; "" when the ontology has no parameterised P0-09."""
+    sql = _ontology_metric_sql(config, "P0-09", year, measured, schema)
+    marker = "metric_results AS MATERIALIZED ("
+    if not sql or not _PARAM_STYLE.search(sql) or marker not in sql or "p0_inflight_facts" not in sql:
+        return ""
+    tail = _PIPELINE_TAIL
+    if schema and schema != "ded_public":
+        tail = tail.replace("ded_public.", f"{schema}.")
+    return sql[:sql.index(marker)] + tail
+
+
+def _ontology_specs(config, year, measured, schema="ded_public"):
+    """(label, sql, params) for the parameterised ontology queries the card reads."""
+    specs = []
+    for label, code in _ONTOLOGY_QUERIES:
+        sql = _ontology_metric_sql(config, code, year, measured, schema)
+        if sql and _PARAM_STYLE.search(sql):
+            specs.append((label, sql, _ontology_params(sql, year, measured)))
+    pipeline = _pipeline_sql(config, year, measured, schema)
+    if pipeline:
+        specs.append((PIPELINE_QUERY[0], pipeline, _ontology_params(pipeline, year, measured)))
+    return specs
+
+
+def _strip_sql_comments(sql):
+    """Remove ``--`` line comments that are not inside a quoted literal."""
+    lines = []
+    for line in sql.split("\n"):
+        quoted, cut = False, None
+        index = 0
+        while index < len(line):
+            char = line[index]
+            if char == "'":
+                quoted = not quoted
+            elif not quoted and line.startswith("--", index):
+                cut = index
+                break
+            index += 1
+        kept = line if cut is None else line[:cut]
+        if kept.strip():
+            lines.append(kept.rstrip())
+    return "\n".join(lines)
+
+
 def collect(period, measurement_date=None, database=None, config=None, progress=None,
             diagnostic_reporter=None):
     """Read fixed V2 facts from one repeatable-read PostgreSQL snapshot.
@@ -377,11 +943,51 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
     budget = _fetch_budget_seconds()
     total_queries = 9
     completed_queries = 0
+    query_catalog: list[dict] = []
+    query_specs: dict[str, tuple[str, list]] = {}
+    db_config = getattr(database, "config", None)
+    db_source = dict(
+        source="customer PostgreSQL",
+        database=_text(getattr(db_config, "database", "")),
+        schema=_text(getattr(db_config, "schema", "") or schema),
+        host=_text(getattr(db_config, "host", "")),
+        port=getattr(db_config, "port", None),
+    )
 
-    def report_query(label, status, duration, error=None, value=None):
+    def report_query(label, status, duration, error=None, value=None, meta=None):
         nonlocal completed_queries
         completed_queries += 1
         query_status[label] = status
+        sql, params = query_specs.get(label, ("", []))
+        rows = results.get(label) or []
+        meta = dict(meta or {})
+        row_meta = _query_result_meta(rows)
+        entry = dict(
+            executionId=uuid.uuid4().hex,
+            label=label, sql=sql, params=list(params), status=status,
+            durationSeconds=round(duration, 3),
+            durationMs=int(round(duration * 1000)),
+            startedAt=meta.get("startedAt") or "",
+            finishedAt=meta.get("finishedAt") or "",
+            rowCount=len(rows),
+            truncated=status == "truncated" or bool(meta.get("truncated")),
+            resultHash=row_meta["resultHash"],
+            columns=row_meta["columns"],
+            sampleRows=row_meta["sampleRows"],
+            sampleRowCount=row_meta["sampleRowCount"],
+            sampleTruncated=row_meta["sampleTruncated"],
+            sampleLimit=row_meta["sampleLimit"],
+            database=db_source["database"], schema=db_source["schema"],
+            host=db_source["host"], port=db_source["port"],
+            source=db_source["source"],
+            aggregation=_QUERY_AGGREGATION_NOTES.get(label, ""),
+            metricCodes=list(_QUERY_METRICS.get(label, [])),
+        )
+        if error is not None:
+            entry["error"] = {key: error.get(key) for key in
+                              ("code", "upstreamCode", "message", "diagnosticId")
+                              if error.get(key)}
+        query_catalog.append(entry)
         if error is not None:
             entry = dict(stage=label, code=error.get("code") or "QUERY_FAILED",
                          sqlstate=error.get("upstreamCode") or "",
@@ -406,22 +1012,29 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         )
         return value if value is not None else []
 
+    def _now_iso():
+        return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
     def run_one(reader, spec):
         label, sql, params = spec
+        started_at = _now_iso()
         query_started = time.monotonic()
         try:
             result = reader.run(sql, params, timeout_ms=statement_timeout)
             duration = time.monotonic() - query_started
             status = "truncated" if getattr(result, "truncated", False) else "ok"
+            meta = dict(startedAt=started_at, finishedAt=_now_iso(),
+                        truncated=status == "truncated")
             if status == "truncated":
                 error = dict(phase="database_query", query=label, code="ROW_LIMIT",
                              upstreamCode="", message="row limit reached",
                              durationSeconds=round(duration, 3))
-                return label, [dict(row) for row in result.rows], status, duration, error
-            return label, [dict(row) for row in result.rows], status, duration, None
+                return label, [dict(row) for row in result.rows], status, duration, error, meta
+            return label, [dict(row) for row in result.rows], status, duration, None, meta
         except Exception as exc:  # noqa: BLE001 - report a controlled limitation
             duration = time.monotonic() - query_started
-            return label, [], "failed", duration, _query_failure(exc, label, duration)
+            meta = dict(startedAt=started_at, finishedAt=_now_iso(), truncated=False)
+            return label, [], "failed", duration, _query_failure(exc, label, duration), meta
 
     def run_batch(readers, specs, parallel, deadline, results):
         nonlocal total_queries
@@ -457,9 +1070,10 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
                         except Exception as exc:  # noqa: BLE001 - worker crash
                             duration = 0.0
                             item = (label, [], "failed", duration,
-                                    _query_failure(exc, label, duration))
+                                    _query_failure(exc, label, duration),
+                                    dict(startedAt="", finishedAt="", truncated=False))
                         results[item[0]] = item[1]
-                        report_query(item[0], item[2], item[3], item[4])
+                        report_query(item[0], item[2], item[3], item[4], meta=item[5])
                 if pending:
                     # Cancel what has not started and ask PostgreSQL to cancel
                     # the running statements.  Results already returned stay.
@@ -474,7 +1088,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
                                      upstreamCode="", message="database fetch budget exhausted",
                                      durationSeconds=round(max(0.0, deadline - time.monotonic()), 3))
                         results[label] = []
-                        report_query(label, "timeout", 0, error)
+                        report_query(label, "timeout", 0, error, meta=dict(startedAt="", finishedAt="", truncated=False))
             finally:
                 executor.shutdown(wait=True, cancel_futures=True)
             return
@@ -488,21 +1102,40 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
                                  upstreamCode="", message="database fetch budget exhausted",
                                  durationSeconds=0)
                     results[label] = []
-                    report_query(label, "timeout", 0, error)
+                    report_query(label, "timeout", 0, error, meta=dict(startedAt="", finishedAt="", truncated=False))
                 return
-            label, rows, status, duration, error = run_one(readers[0], spec)
+            label, rows, status, duration, error, meta = run_one(readers[0], spec)
             results[label] = rows
-            report_query(label, status, duration, error)
+            report_query(label, status, duration, error, meta=meta)
 
     # The config contains physical names already validated against the reviewed
     # ontology.  SQL is assembled only from those names and fixed templates.
     target_table = _table(config, "LE06")
     target_cols = _columns(config, "LE06")
     months = [target_cols[f"new_month{i}"] for i in range(1, 13)]
-    quantities = [target_cols[f"new_month{i}_quantity"] for i in range(1, 13)]
+    target_energy_cfg = (config.get("overrides") or {}).get("targetEnergy") or {}
+    energy_pattern = _text(target_energy_cfg.get("fieldPattern")) or "new_month{i}_quantity"
+    quantities = [target_cols[energy_pattern.replace("{i}", str(i))]
+                  for i in range(1, 13)]
+    # B01 / BR-Q11: units per GWh come from the ontology SQL parameter
+    # target_power_units_per_gwh (kWh ÷ 10^6), not from a hand-written unit.
+    target_energy_unit = _text(target_energy_cfg.get("nativeUnit")) or "kWh"
+    units_per_gwh = _number(target_energy_cfg.get("unitsPerGwh"))
+    target_energy_divisor = (float(units_per_gwh) if units_per_gwh and units_per_gwh > 0 else
+                             {"kWh": 1_000_000.0, "MWh": 1_000.0, "GWh": 1.0}.get(target_energy_unit))
+    if target_energy_divisor is None:
+        raise OpportunityV2Unavailable("本体 B01 电量单位无法换算：" + target_energy_unit)
     amount_count = "+".join(f"COUNT(t.{col})" for col in months)
     energy_count = "+".join(f"COUNT(t.{col})" for col in quantities)
+    # B01 (ontology target_rows): keep the latest target per opportunity
+    # (an empty opportunity id keeps its own target id) and year.
     target_sql = (
+        f"WITH tr AS (SELECT x.*, ROW_NUMBER() OVER (PARTITION BY "
+        f"COALESCE(NULLIF(BTRIM(x.{target_cols['new_opportunity_id']}::text), ''), x.{target_cols['new_targetid']}::text), "
+        f"x.{target_cols['new_year']} ORDER BY x.{target_cols['createdon']} DESC NULLS LAST, "
+        f"x.{target_cols['new_targetid']} DESC NULLS LAST) AS rn "
+        f"FROM {target_table} x WHERE x.{target_cols['new_year']} = %s "
+        f"AND x.{target_cols['new_targetid']} IS NOT NULL) "
         f"SELECT COALESCE(t.{target_cols['new_producttype_id']}, '') AS product_type_id, "
         f"COALESCE(t.{target_cols['new_account_id']}, '') AS account_id, "
         f"CASE WHEN ({amount_count}) = 0 THEN NULL ELSE "
@@ -510,7 +1143,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         f"CASE WHEN ({energy_count}) = 0 THEN NULL ELSE "
         f"SUM({'+'.join('COALESCE(t.' + col + ',0)' for col in quantities)}) END AS energy_kwh, "
         f"({amount_count}) AS amount_cells, ({energy_count}) AS energy_cells, COUNT(*) AS rows "
-        f"FROM {target_table} t WHERE t.{target_cols['new_year']} = %s "
+        f"FROM tr t WHERE t.rn = 1 "
         f"GROUP BY 1,2"
     )
 
@@ -523,96 +1156,176 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
     oc = _columns(config, "LE01")
     mc = _columns(config, "LE02")
     ac = _columns(config, "LE05")
-    past = measured.month
+    energy_cfg = (config.get("overrides") or {}).get("electricitySource") or {}
+    energy_mode = _text(energy_cfg.get("mode")) or "field"
+    energy_unit = _text(energy_cfg.get("nativeUnit"))
+    energy_divisor = {"Wh": 1_000_000_000.0, "kWh": 1_000_000.0,
+                      "MWh": 1_000.0, "GWh": 1.0}.get(energy_unit)
+    if energy_divisor is None:
+        raise OpportunityV2Unavailable("本体 B02 电量单位无法换算：" + (energy_unit or "未定义"))
+    if energy_mode == "amount_div_price":
+        amount_field = _text(energy_cfg.get("amountField")) or "new_forecast_amt_rmb"
+        price_field = _text(energy_cfg.get("priceField")) or "new_whprice"
+        for name, value in (("金额", amount_field), ("单价", price_field)):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+                raise OpportunityV2Unavailable(f"本体 B02 未定义合法的电量{name}字段")
+            if value not in mc:
+                raise OpportunityV2Unavailable(
+                    f"本体 B02 电量{name}字段未在运行时字段映射中：{value}")
+        energy_gwh_expr = (f"SUM(m.{mc[amount_field]} / NULLIF(m.{mc[price_field]}, 0)) "
+                           f"/ {energy_divisor}")
+        energy_rows_expr = (f"COUNT(CASE WHEN m.{mc[amount_field]} IS NOT NULL "
+                            f"AND m.{mc[price_field]} IS NOT NULL "
+                            f"AND m.{mc[price_field]} <> 0 THEN 1 END)")
+        energy_field = f"{amount_field}/{price_field}"
+    else:
+        energy_field = _text(energy_cfg.get("field"))
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", energy_field):
+            raise OpportunityV2Unavailable("本体 B02 未定义合法的电量字段")
+        if energy_field not in mc:
+            raise OpportunityV2Unavailable("本体 B02 电量字段未在运行时字段映射中：" + energy_field)
+        energy_gwh_expr = f"SUM(m.{mc[energy_field]}) / {energy_divisor}"
+        energy_rows_expr = f"COUNT(m.{mc[energy_field]})"
+    # Ontology opportunity_rows / account_rows: one row per id, latest first.
+    opp_src = (f"(SELECT DISTINCT ON (x.{oc['opportunityid']}) x.* FROM {opp_table} x "
+               f"WHERE NULLIF(BTRIM(x.{oc['opportunityid']}::text), '') IS NOT NULL "
+               f"ORDER BY x.{oc['opportunityid']}, x.{oc['modifiedon']} DESC NULLS LAST, "
+               f"x.{oc['createdon']} DESC NULLS LAST)")
+    account_src = (f"(SELECT DISTINCT ON (y.{ac['accountid']}) y.* FROM {account_table} y "
+                   f"WHERE NULLIF(BTRIM(y.{ac['accountid']}::text), '') IS NOT NULL "
+                   f"ORDER BY y.{ac['accountid']}, y.{ac['modifiedon']} DESC NULLS LAST, "
+                   f"y.{ac['createdon']} DESC NULLS LAST)")
+    # BR-Q01 / B02 forecast_rows: within the year, the latest version of each
+    # opportunity-month, forecast amount only (no actuals), no state filter.
+    forecast_cte = (
+        f"fr AS (SELECT x.*, ROW_NUMBER() OVER (PARTITION BY x.{mc['new_opportunity_id']}, "
+        f"date_trunc('month', x.{mc['new_accountdate']}::timestamp) ORDER BY x.{mc['createdon']} DESC NULLS LAST, "
+        f"x.{mc['modifiedon']} DESC NULLS LAST, x.{mc['new_oppmonthid']} DESC NULLS LAST) AS rn "
+        f"FROM {month_table} x WHERE NULLIF(BTRIM(x.{mc['new_oppmonthid']}::text), '') IS NOT NULL "
+        f"AND NULLIF(BTRIM(x.{mc['new_opportunity_id']}::text), '') IS NOT NULL "
+        f"AND EXTRACT(YEAR FROM x.{mc['new_accountdate']})::int = %s), "
+        f"agg AS (SELECT m.{mc['new_opportunity_id']} AS opportunity_id, "
+        f"SUM(m.{mc['new_forecast_amt_rmb']}) AS amount_yuan, "
+        f"SUM(m.{mc['new_forecast_amt_rmb']}) AS forecast_amount_full_yuan, "
+        f"{energy_gwh_expr} AS energy_gwh, COUNT(*) AS month_rows, {energy_rows_expr} AS energy_rows "
+        f"FROM fr m WHERE m.rn = 1 GROUP BY 1)"
+    )
+    # Ontology cutoff is the end of the measurement day (created_at <= cutoff,
+    # an unknown creation time is kept).
+    created_ok = f"(o.{oc['createdon']} IS NULL OR o.{oc['createdon']} < (%s::date + 1))"
+    # BR-Q02: an opportunity is signed when at least one order is linked to it
+    # through order detail (明细.new_opportunity_id → 明细.salesorderid →
+    # 订单.salesorderid).  No approval, cancel-state or date filter, and the
+    # contract-confirmation enum is not used.
+    order_table = _table(config, "LE07")
+    detail_table = _table(config, "LE08")
+    order_cols = _columns(config, "LE07")
+    detail_cols = _columns(config, "LE08")
+    # BR-Q04 储能客户范围: latest opportunity owners → their teams → every member
+    # of those teams → customers owned by one of those members.  A customer
+    # needs no opportunity of its own and no creation-year filter applies.
+    storage_cfg = (config.get("overrides") or {}).get("storageCustomerScope") or {}
+    storage_scope = bool(storage_cfg.get("enabled"))
+    storage_flag = storage_join = storage_account_filter = ""
+    if storage_scope:
+        st = _columns(config, "LE10")
+        sm = _columns(config, "LE11")
+        owner_field = _text(storage_cfg.get("ownerField"))
+        account_owner_field = _text(storage_cfg.get("accountOwnerField"))
+        if owner_field not in oc or account_owner_field not in ac or not {"teamid"} <= set(st) \
+                or not {"teamid", "systemuserid"} <= set(sm):
+            raise OpportunityV2Unavailable("本体 BR-Q04 储能客户范围缺少字段映射")
+        storage_sql = (
+            f"(SELECT sa.{ac['accountid']}::text AS account_id FROM {account_src} sa "
+            f"WHERE sa.{ac[account_owner_field]}::text IN ("
+            f"SELECT su.{sm['systemuserid']}::text FROM {_table(config, 'LE11')} su "
+            f"WHERE NULLIF(BTRIM(su.{sm['systemuserid']}::text), '') IS NOT NULL "
+            f"AND su.{sm['teamid']}::text IN ("
+            f"SELECT stm.{sm['teamid']}::text FROM {_table(config, 'LE11')} stm "
+            f"JOIN {_table(config, 'LE10')} stt ON stt.{st['teamid']} = stm.{sm['teamid']} "
+            f"WHERE NULLIF(BTRIM(stm.{sm['teamid']}::text), '') IS NOT NULL "
+            f"AND stm.{sm['systemuserid']}::text IN ("
+            f"SELECT sow.{oc[owner_field]}::text FROM {opp_src} sow "
+            f"WHERE NULLIF(BTRIM(sow.{oc[owner_field]}::text), '') IS NOT NULL))))"
+        )
+        storage_flag = " (sc.account_id IS NOT NULL) AS storage_customer,"
+        storage_join = f" LEFT JOIN {storage_sql} sc ON sc.account_id = o.{oc['parentaccountid']}::text"
+        storage_account_filter = f" AND a.{ac['accountid']}::text IN (SELECT account_id FROM {storage_sql} sc)"
+        # R08: the customer × product target carries whether the customer is in scope.
+        target_sql = (f"SELECT q.*, (q.account_id::text IN (SELECT account_id FROM {storage_sql} sc)) "
+                      f"AS storage_customer FROM ({target_sql}) q")
+    signed_expr = (
+        f"(CASE WHEN EXISTS (SELECT 1 FROM {detail_table} sd "
+        f"JOIN {order_table} so ON so.{order_cols['salesorderid']} = sd.{detail_cols['salesorderid']} "
+        f"WHERE sd.{detail_cols['new_opportunity_id']} = o.{oc['opportunityid']}) "
+        f"THEN '1' ELSE '0' END)"
+    )
     opp_sql = (
-        f"WITH agg AS ("
-        f" SELECT m.{mc['new_opportunity_id']} AS opportunity_id, "
-        f" SUM(CASE WHEN EXTRACT(MONTH FROM m.{mc['new_accountdate']})::int < %s "
-        f" THEN m.{mc['new_amt_rmb']} ELSE m.{mc['new_forecast_amt_rmb']} END) AS amount_yuan, "
-        f" SUM(m.{mc['new_forecast_amt_rmb']}) AS forecast_amount_full_yuan, "
-        f" SUM(m.{mc['new_orderforecast_qty']}) / 1000000.0 AS energy_gwh, "
-        f" COUNT(*) AS month_rows, "
-        f" SUM(CASE WHEN EXTRACT(MONTH FROM m.{mc['new_accountdate']})::int < %s THEN 1 ELSE 0 END) AS past_rows, "
-        f" SUM(CASE WHEN EXTRACT(MONTH FROM m.{mc['new_accountdate']})::int < %s "
-        f" AND m.{mc['new_amt_rmb']} IS NOT NULL THEN 1 ELSE 0 END) AS past_amount_rows, "
-        f" SUM(CASE WHEN m.{mc['new_orderforecast_qty']} IS NOT NULL THEN 1 ELSE 0 END) AS energy_rows "
-        f" FROM {month_table} m "
-        f" WHERE EXTRACT(YEAR FROM m.{mc['new_accountdate']})::int = %s "
-        f" AND m.{mc['statecode']} = 0 AND m.{mc['new_approvalstatus']} = 3 "
-        f" GROUP BY 1"
-        f") SELECT o.{oc['opportunityid']} AS opportunity_id, o.{oc['name']} AS name, "
+        f"WITH {forecast_cte} SELECT o.{oc['opportunityid']} AS opportunity_id, o.{oc['name']} AS name, "
         f" COALESCE(o.{oc['parentaccountid']}, '') AS account_id, "
         f" COALESCE(a.{ac['name']}, '') AS account_name, "
-        f" COALESCE(NULLIF(a.{ac['new_accountlevel']}::text, ''), o.{oc['new_accountlevel']}, '') AS account_level, "
+        f" COALESCE(a.{ac['new_accountlevel']}::text, '') AS account_level, "
+        f"{storage_flag}"
         f" COALESCE(o.{oc['new_accproducttype']}, '') AS product_type, "
         f" COALESCE(o.{oc['new_processstage']}, '') AS process_stage, "
         f" COALESCE(o.{oc['new_approvalstatus_acneed']}, '') AS acneed_status, "
         f" COALESCE(o.{oc['new_opportunitystatus']}, '') AS opportunity_status, "
-        f" o.{oc['new_contractconfirmation']} AS contract_confirmation, "
+        f" {signed_expr} AS contract_confirmation, "
+        f" COALESCE(o.{oc['new_demandinput']}::text, '') AS demand_input, "
         f" o.{oc['createdon']} AS created_at, o.{oc['new_stage1enddate']} AS stage1_end, "
         f" o.{oc['new_stage2enddate']} AS stage2_end, o.{oc['new_stage3enddate']} AS stage3_end, "
         f" o.{oc['new_stage4enddate']} AS stage4_end, o.{oc['new_stage5enddate']} AS stage5_end, "
         f" COALESCE(o.{oc['ownerid']}, '') AS owner_id, agg.amount_yuan, "
         f" agg.forecast_amount_full_yuan, agg.energy_gwh, "
-        f" agg.month_rows, agg.past_rows, agg.past_amount_rows, agg.energy_rows "
-        f" FROM {opp_table} o LEFT JOIN agg ON o.{oc['opportunityid']} = agg.opportunity_id "
-        f" LEFT JOIN {account_table} a ON a.{ac['accountid']} = o.{oc['parentaccountid']} "
-        f" WHERE o.{oc['new_approvalstatus']} = '3' AND o.{oc['createdon']} <= %s"
+        f" agg.month_rows, agg.energy_rows "
+        f" FROM {opp_src} o LEFT JOIN agg ON o.{oc['opportunityid']} = agg.opportunity_id "
+        f" LEFT JOIN {account_src} a ON a.{ac['accountid']} = o.{oc['parentaccountid']} "
+        f"{storage_join}"
+        f" WHERE {created_ok}"
     )
 
     all_opp_sql = (
         f"SELECT o.{oc['opportunityid']} AS opportunity_id, o.{oc['name']} AS name, "
         f"COALESCE(o.{oc['parentaccountid']}, '') AS account_id, "
-        f"COALESCE(NULLIF(a.{ac['new_accountlevel']}::text, ''), o.{oc['new_accountlevel']}, '') AS account_level, "
+        f"COALESCE(a.{ac['new_accountlevel']}::text, '') AS account_level, "
         f"COALESCE(o.{oc['new_accproducttype']}, '') AS product_type, "
         f"COALESCE(o.{oc['new_processstage']}, '') AS process_stage, "
         f"COALESCE(o.{oc['new_opportunitystatus']}, '') AS opportunity_status, "
-        f"o.{oc['new_contractconfirmation']} AS contract_confirmation, "
+        f"{signed_expr} AS contract_confirmation, "
         f"o.{oc['createdon']} AS created_at, o.{oc['new_stage1enddate']} AS stage1_end, "
         f"o.{oc['new_stage2enddate']} AS stage2_end, o.{oc['new_stage3enddate']} AS stage3_end, "
         f"o.{oc['new_stage4enddate']} AS stage4_end, o.{oc['new_stage5enddate']} AS stage5_end "
-        f"FROM {opp_table} o LEFT JOIN {account_table} a ON a.{ac['accountid']} = o.{oc['parentaccountid']} "
-        f"WHERE o.{oc['new_approvalstatus']} = '3' AND o.{oc['createdon']} <= %s"
+        f"FROM {opp_src} o LEFT JOIN {account_src} a ON a.{ac['accountid']} = o.{oc['parentaccountid']} "
+        f"WHERE {created_ok}"
     )
 
     # Full aggregate fallback for truncated detail rows.  A truncated list can
     # still be displayed, but its partial sums must never drive risk rules.
     aggregate_sql = (
-        f"WITH agg AS ("
-        f" SELECT m.{mc['new_opportunity_id']} AS opportunity_id, "
-        f" SUM(CASE WHEN EXTRACT(MONTH FROM m.{mc['new_accountdate']})::int < %s "
-        f" THEN m.{mc['new_amt_rmb']} ELSE m.{mc['new_forecast_amt_rmb']} END) AS amount_yuan, "
-        f" SUM(m.{mc['new_forecast_amt_rmb']}) AS forecast_amount_full_yuan, "
-        f" SUM(m.{mc['new_orderforecast_qty']}) / 1000000.0 AS energy_gwh, "
-        f" COUNT(*) AS month_rows, "
-        f" SUM(CASE WHEN EXTRACT(MONTH FROM m.{mc['new_accountdate']})::int < %s THEN 1 ELSE 0 END) AS past_rows, "
-        f" SUM(CASE WHEN EXTRACT(MONTH FROM m.{mc['new_accountdate']})::int < %s "
-        f" AND m.{mc['new_amt_rmb']} IS NOT NULL THEN 1 ELSE 0 END) AS past_amount_rows, "
-        f" SUM(CASE WHEN m.{mc['new_orderforecast_qty']} IS NOT NULL THEN 1 ELSE 0 END) AS energy_rows "
-        f" FROM {month_table} m "
-        f" WHERE EXTRACT(YEAR FROM m.{mc['new_accountdate']})::int = %s "
-        f" AND m.{mc['statecode']} = 0 AND m.{mc['new_approvalstatus']} = 3 "
-        f" GROUP BY 1"
-        f") SELECT COALESCE(o.{oc['new_contractconfirmation']}::text, '') AS contract_raw, "
-        f" COALESCE(NULLIF(a.{ac['new_accountlevel']}::text, ''), o.{oc['new_accountlevel']}, '') AS account_level, "
+        f"WITH {forecast_cte} SELECT {signed_expr} AS contract_raw, "
+        f" COALESCE(a.{ac['new_accountlevel']}::text, '') AS account_level, "
         f" COALESCE(o.{oc['new_accproducttype']}, '') AS product_type, "
         f" COALESCE(o.{oc['parentaccountid']}, '') AS account_id, "
         f" COALESCE(a.{ac['name']}, '') AS account_name, "
         f" COALESCE(o.{oc['new_processstage']}, '') AS process_stage, "
+        f" {'(sc.account_id IS NOT NULL)' if storage_scope else 'NULL::boolean'} AS storage_customer, "
         f" COUNT(*) AS opportunity_count, "
         f" SUM(agg.amount_yuan) AS amount_yuan, SUM(agg.forecast_amount_full_yuan) AS forecast_amount_full_yuan, "
         f" SUM(agg.energy_gwh) AS energy_gwh, SUM(agg.month_rows) AS month_rows, "
-        f" SUM(agg.past_rows) AS past_rows, SUM(agg.past_amount_rows) AS past_amount_rows, "
         f" SUM(agg.energy_rows) AS energy_rows "
-        f" FROM {opp_table} o LEFT JOIN agg ON o.{oc['opportunityid']} = agg.opportunity_id "
-        f" LEFT JOIN {account_table} a ON a.{ac['accountid']} = o.{oc['parentaccountid']} "
-        f" WHERE o.{oc['new_approvalstatus']} = '3' AND o.{oc['createdon']} <= %s "
-        f" GROUP BY 1,2,3,4,5,6"
+        f" FROM {opp_src} o LEFT JOIN agg ON o.{oc['opportunityid']} = agg.opportunity_id "
+        f" LEFT JOIN {account_src} a ON a.{ac['accountid']} = o.{oc['parentaccountid']} "
+        f"{storage_join}"
+        f" WHERE {created_ok} "
+        f" GROUP BY 1,2,3,4,5,6,7"
     )
 
-    strategic_levels = [str(value) for value in
-                        ((config.get("overrides") or {}).get("customerTier") or {}).get("strategic") or
-                        ["0", "1"]]
+    strategic_ok, strategic_reason = _strategic_scope(config)
+    strategic_levels = ([str(value) for value in
+                         _customer_tier_config(config).get("strategic") or []]
+                        if strategic_ok else [])
+    if strategic_ok and not strategic_levels:
+        raise OpportunityV2Unavailable("本体未给出可执行的战略客户等级映射")
     strategic_level_slots = ",".join(["%s"] * len(strategic_levels))
     activity = (config.get("overrides") or {}).get("recentActivity") or {}
     activity_fields = activity.get("accountFields") or {}
@@ -633,8 +1346,13 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         f"a.{ac[activity_fields['lastVisitDays']]} AS last_visit_days, "
         f"a.{ac[activity_fields['latestActivityAt']]} AS latest_activity_at, "
         f"a.{ac[activity_fields['originatingLeadId']]} AS originating_lead_id, "
-        f"la.latest_lead_at, lp.latest_lead_progress_at "
-        f"FROM {account_table} a "
+        f"la.latest_lead_at, lp.latest_lead_progress_at, "
+        f"COALESCE(cov.opportunity_count, 0) AS opportunity_count "
+        f"FROM {account_src} a "
+        f"LEFT JOIN (SELECT z.{oc['parentaccountid']} AS account_id, "
+        f"           COUNT(DISTINCT z.{oc['opportunityid']}) AS opportunity_count FROM {opp_table} z "
+        f"           WHERE z.{oc['parentaccountid']} IS NOT NULL GROUP BY 1) cov "
+        f"       ON cov.account_id = a.{ac['accountid']} "
         f"LEFT JOIN (SELECT l.{lead_account} AS account_id, MAX(l.{lead_created}) AS latest_lead_at "
         f"           FROM {lead_table} l WHERE l.{lead_created} <= %s AND l.{lead_account} IS NOT NULL "
         f"           GROUP BY 1) la ON la.account_id = a.{ac['accountid']} "
@@ -644,18 +1362,23 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         f"           WHERE p.{lead_progress_created} <= %s AND l.{lead_account} IS NOT NULL "
         f"           GROUP BY 1) lp ON lp.account_id = a.{ac['accountid']} "
         f"WHERE a.{ac['new_accountlevel']}::text IN ({strategic_level_slots})"
+        f"{storage_account_filter}"
     )
 
-    bid_table = _table(config, "LE09")
-    bid_cols = _columns(config, "LE09")
-    bid_sql = (
-        f"SELECT b.{bid_cols['seq_no']} AS seq_no, b.{bid_cols['project_name']} AS project_name, "
-        f"b.{bid_cols['input_time']} AS input_time, b.{bid_cols['bid_open_time']} AS bid_open_time, "
-        f"b.{bid_cols['winner_announce_time']} AS winner_time, b.{bid_cols['is_awarded']} AS is_awarded, "
-        f"COALESCE(b.{bid_cols['bid_open_result']}, '') AS bid_open_result, "
-        f"b.{bid_cols['bid_amount']} AS bid_amount, b.{bid_cols['energy_mwh']} AS energy_mwh "
-        f"FROM {bid_table} b WHERE b.{bid_cols['input_time']} <= %s"
-    )
+    # Bid data is read only while the ontology still carries a bid risk; the
+    # current ontology has neither the risks nor the LE09 bid table.
+    bid_query = bool({"RK08", "RK09"} & set(config.get("risks") or {}))
+    if bid_query:
+        bid_table = _table(config, "LE09")
+        bid_cols = _columns(config, "LE09")
+        bid_sql = (
+            f"SELECT b.{bid_cols['seq_no']} AS seq_no, b.{bid_cols['project_name']} AS project_name, "
+            f"b.{bid_cols['input_time']} AS input_time, b.{bid_cols['bid_open_time']} AS bid_open_time, "
+            f"b.{bid_cols['winner_announce_time']} AS winner_time, b.{bid_cols['is_awarded']} AS is_awarded, "
+            f"COALESCE(b.{bid_cols['bid_open_result']}, '') AS bid_open_result, "
+            f"b.{bid_cols['bid_amount']} AS bid_amount, b.{bid_cols['energy_mwh']} AS energy_mwh "
+            f"FROM {bid_table} b WHERE b.{bid_cols['input_time']} <= %s"
+        )
 
     progress_table = _table(config, "LE04")
     pc = _columns(config, "LE04")
@@ -670,18 +1393,13 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         f"OR (p.{pc['new_sdate']} IS NULL AND p.{pc['new_edate']} <= %s)"
     )
 
-    # Order counts are supporting evidence only.  Contract confirmation remains
-    # the signing decision; an order existing never proves a contract is signed.
-    order_table = _table(config, "LE07")
-    detail_table = _table(config, "LE08")
-    order_cols = _columns(config, "LE07")
-    detail_cols = _columns(config, "LE08")
+    # Order counts per opportunity (BR-Q02 evidence; signing itself is signed_expr).
     order_sql = (
         f"SELECT d.{detail_cols['new_opportunity_id']} AS opportunity_id, "
         f"COUNT(DISTINCT o.{order_cols['salesorderid']}) AS order_count, "
         f"SUM(o.{order_cols['new_contract_amt']}) AS order_amount "
         f"FROM {detail_table} d JOIN {order_table} o ON o.{order_cols['salesorderid']} = d.{detail_cols['salesorderid']} "
-        f"WHERE d.{detail_cols['new_opportunity_id']} IS NOT NULL AND o.{order_cols['statecode']} = 0 "
+        f"WHERE d.{detail_cols['new_opportunity_id']} IS NOT NULL "
         f"GROUP BY 1"
     )
 
@@ -707,14 +1425,52 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
     specs = [
         ("销售目标", target_sql, [year]),
         ("产品类型", product_sql, []),
-        ("商机预测", opp_sql, [past, past, past, year, measured]),
+        ("商机预测", opp_sql, [year, measured]),
         ("全部商机", all_opp_sql, [measured]),
-        ("客户", accounts_sql, [measured, measured] + strategic_levels),
-        ("投标", bid_sql, [measured]),
         ("项目进展", progress_sql, [measured, measured]),
         ("订单关联", order_sql, []),
         ("产品团队", team_sql, []),
     ]
+    if bid_query:
+        specs.insert(4, ("投标", bid_sql, [measured]))
+    # RC04 is judged on the ontology's own C05 query (product team actual
+    # sales minus annual target); it is not a core query.
+    # BR-V12 (1117): the product-team query no longer feeds any risk or cause.
+    team_gap_sql = (_ontology_metric_sql(config, "C05", year, measured, schema)
+                    if "RC04" in (config.get("causes") or {}) else "")
+    if team_gap_sql:
+        specs.append(("产品部销售缺口", team_gap_sql, _ontology_params(team_gap_sql, year, measured)))
+    # RK11 is judged on the ontology's own R12–R17 query.
+    band_sql = _stage_band_sql(config, year, measured, schema)
+    if band_sql:
+        specs.append(("阶段周期分档", band_sql, _ontology_params(band_sql, year, measured)))
+    # 1117: R01 / R08 / P0-09 / C10 / R09 run as the ontology wrote them; the
+    # card's own 全年覆盖预测 split is only for the older, unparameterised version.
+    ontology_specs = _ontology_specs(config, year, measured, schema)
+    specs.extend(ontology_specs)
+    coverage_sql = "" if ontology_specs else _annual_coverage_sql(config, year, measured, schema)
+    if coverage_sql:
+        specs.append(("全年覆盖预测", coverage_sql, []))
+    if strategic_ok:
+        specs.insert(4, ("客户", accounts_sql, [measured, measured] + strategic_levels))
+    else:
+        query_status["客户"] = "unavailable"
+        query_catalog.append(dict(
+            executionId=uuid.uuid4().hex,
+            label="客户", sql="", params=[], status="unavailable",
+            durationSeconds=0.0, durationMs=0, startedAt="", finishedAt="",
+            rowCount=0, truncated=False,
+            resultHash=hashlib.sha256(b"[]").hexdigest(),
+            columns=[], sampleRows=[], sampleRowCount=0,
+            sampleTruncated=False, sampleLimit=_query_sample_limit(),
+            database=db_source["database"], schema=db_source["schema"],
+            host=db_source["host"], port=db_source["port"],
+            source=db_source["source"], aggregation=_QUERY_AGGREGATION_NOTES.get("客户", ""),
+            reason=f"战略客户名单未配置：{strategic_reason}",
+        ))
+    total_queries = len(specs)
+    query_specs.update({label: (sql, params) for label, sql, params in specs})
+    query_specs["商机聚合"] = (aggregate_sql, [year, measured])
     deadline = started + budget
     results = {}
     with _reader_group(database, workers=3) as (readers, parallel):
@@ -723,8 +1479,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         if (query_status.get("商机预测") == "truncated"
                 or query_status.get("全部商机") == "truncated"):
             total_queries = max(total_queries, completed_queries + 1)
-            run_batch(readers[:1], [("商机聚合", aggregate_sql,
-                                     [past, past, past, year, measured])],
+            run_batch(readers[:1], [("商机聚合", aggregate_sql, [year, measured])],
                       False, deadline, results)
             aggregate_rows = results.get("商机聚合", [])
 
@@ -737,23 +1492,26 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
     progress_rows = results.get("项目进展", [])
     order_rows = results.get("订单关联", [])
     team_rows = results.get("产品团队", [])
+    team_gap_rows = [dict(team=_text(row.get("产品团队")), gapAmount=_number(row.get("金额_亿元")),
+                          gapEnergy=_number(row.get("电量_GWh")), status=_text(row.get("计算说明状态")))
+                     for row in results.get("产品部销售缺口", []) if isinstance(row, dict)]
 
     product_types = {_text(row.get("product_type_id")): _text(row.get("product_type"))
                      for row in product_rows}
 
     targets = dict(amount=None, energy=None, rows=0, amountCells=0, energyCells=0,
                    byProduct=defaultdict(lambda: dict(amount=0.0, energy=0.0, rows=0)),
-                   byAccount={})
+                   byAccount={}, byAccountProduct={})
     for row in target_rows:
         amount = _number(row.get("amount_yuan"))
         energy = _number(row.get("energy_kwh"))
-        energy = energy / 1_000_000.0 if energy is not None else None
+        energy = energy / target_energy_divisor if energy is not None else None
         rows_count = int(_number(row.get("rows")) or 0)
         targets["amountCells"] += int(_number(row.get("amount_cells")) or 0)
         targets["energyCells"] += int(_number(row.get("energy_cells")) or 0)
         product_id = _text(row.get("product_type_id"))
         product = product_types.get(product_id, product_id)
-        key = product if product in {"1", "2"} else "unknown"
+        key = _product_key(product)
         if amount is not None:
             targets["amount"] = (targets["amount"] or 0.0) + amount
         if energy is not None:
@@ -769,12 +1527,25 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
             current["amount"] += amount or 0.0
             current["energy"] += energy or 0.0
             current["rows"] += rows_count
+            pair = targets["byAccountProduct"].setdefault(
+                f"{account_id}|{key}", dict(accountId=account_id, productType=key,
+                                            amount=None, energy=None))
+            if row.get("storage_customer") is not None:
+                pair["storageCustomer"] = bool(row.get("storage_customer"))
+            if amount is not None:
+                pair["amount"] = (pair["amount"] or 0.0) + amount
+            if energy is not None:
+                pair["energy"] = (pair["energy"] or 0.0) + energy
     targets["amount"] = (round(targets["amount"] / 100_000_000.0, 6)
                          if targets["amount"] is not None else None)
     targets["energy"] = round(targets["energy"], 6) if targets["energy"] is not None else None
     for bucket in list(targets["byProduct"].values()) + list(targets["byAccount"].values()):
         bucket["amount"] = round((bucket.get("amount") or 0.0) / 100_000_000.0, 6)
         bucket["energy"] = round(bucket.get("energy") or 0.0, 6)
+    for pair in targets["byAccountProduct"].values():
+        pair["amount"] = (round(pair["amount"] / 100_000_000.0, 6)
+                          if pair["amount"] is not None else None)
+        pair["energy"] = round(pair["energy"], 6) if pair["energy"] is not None else None
 
     orders = {_text(row.get("opportunity_id")): dict(
         count=int(_number(row.get("order_count")) or 0),
@@ -792,10 +1563,12 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
                       "not_confirmed" if contract_raw == "0" else "unknown"),
             tier=_customer_tier(level, config),
             accountLevel=level,
-            productType=product if product in {"1", "2"} else "unknown",
+            productType=_product_key(product),
             accountId=_text(row.get("account_id")),
             accountName=_text(row.get("account_name")),
             stage=_text(row.get("process_stage")),
+            storageCustomer=(bool(row.get("storage_customer"))
+                             if row.get("storage_customer") is not None else None),
             count=int(_number(row.get("opportunity_count")) or 0),
             amount=(_round(_number(row.get("amount_yuan")) / 100_000_000.0, 6)
                     if row.get("amount_yuan") is not None else None),
@@ -803,8 +1576,6 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
                         if row.get("forecast_amount_full_yuan") is not None else None),
             energy=_round(row.get("energy_gwh"), 6),
             monthRows=int(_number(row.get("month_rows")) or 0),
-            pastRows=int(_number(row.get("past_rows")) or 0),
-            pastAmountRows=int(_number(row.get("past_amount_rows")) or 0),
             energyRows=int(_number(row.get("energy_rows")) or 0),
         ))
 
@@ -820,8 +1591,6 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         product = _text(row.get("product_type"))
         stage = _text(row.get("process_stage"))
         month_rows = int(_number(row.get("month_rows")) or 0)
-        past_rows = int(_number(row.get("past_rows")) or 0)
-        past_amount_rows = int(_number(row.get("past_amount_rows")) or 0)
         energy_rows = int(_number(row.get("energy_rows")) or 0)
         opportunities.append(dict(
             id=opp_id,
@@ -830,11 +1599,14 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
             accountName=_text(row.get("account_name")),
             accountLevel=level,
             tier=tier,
-            productType=product if product in {"1", "2"} else "unknown",
-            productName=_PRODUCT_NAMES.get(product, "未分类"),
+            storageCustomer=(bool(row.get("storage_customer"))
+                             if row.get("storage_customer") is not None else None),
+            productType=_product_key(product),
+            productName=_product_name(_product_key(product), config),
             stage=stage,
-            stageName=_STAGE_NAMES.get(stage, stage or "未分类"),
+            stageName=_stage_name(stage, config),
             acneed=_text(row.get("acneed_status")),
+            demandInput=_text(row.get("demand_input")),
             status=_text(row.get("opportunity_status")),
             contract=contract,
             contractRaw=contract_raw,
@@ -847,10 +1619,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
             forecastAmount=_round((_number(row.get("amount_yuan")) or 0.0) / 100_000_000.0, 6) if row.get("amount_yuan") is not None else None,
             forecastAmountFull=_round((_number(row.get("forecast_amount_full_yuan")) or 0.0) / 100_000_000.0, 6) if row.get("forecast_amount_full_yuan") is not None else None,
             forecastEnergy=_round(row.get("energy_gwh"), 6),
-            amountCoverage=_div(past_amount_rows, past_rows) if past_rows else None,
             energyCoverage=_div(energy_rows, month_rows) if month_rows else None,
-            pastRows=past_rows,
-            pastAmountRows=past_amount_rows,
             monthRows=month_rows,
             energyRows=energy_rows,
             orderCount=orders.get(opp_id, {}).get("count", 0),
@@ -904,6 +1673,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
         originatingLeadId=_text(row.get("originating_lead_id")),
         latestLeadAt=_iso(_day(row.get("latest_lead_at"))),
         latestLeadProgressAt=_iso(_day(row.get("latest_lead_progress_at"))),
+        opportunityCount=int(_number(row.get("opportunity_count")) or 0),
     ) for row in account_rows if _text(row.get("account_id"))]
 
     all_opportunities = []
@@ -919,7 +1689,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
             accountId=_text(row.get("account_id")),
             accountLevel=level,
             tier=_customer_tier(level, config),
-            productType=_text(row.get("product_type")) if _text(row.get("product_type")) in {"1", "2"} else "unknown",
+            productType=_product_key(row.get("product_type")),
             stage=_text(row.get("process_stage")),
             status=_text(row.get("opportunity_status")),
             contract=("confirmed" if contract_raw == "1" else
@@ -945,8 +1715,18 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
     return dict(
         period=str(year),
         measurementDate=measured.isoformat(),
+        productTeamGaps=team_gap_rows,
+        productTeamGapStatus=query_status.get("产品部销售缺口", "unavailable" if not team_gap_sql else ""),
+        stageBands=_stage_band_rows(results.get("阶段周期分档", [])),
+        stageBandStatus=query_status.get("阶段周期分档", "unavailable" if not band_sql else ""),
+        annualCoverage=dict(_annual_coverage_rows(results.get("全年覆盖预测", [])),
+                            status=query_status.get("全年覆盖预测", "unavailable" if not coverage_sql else "")),
+        ontologyResults={code: dict(_ontology_result(results.get(label, [])),
+                                    queryStatus=query_status.get(label, ""))
+                         for label, code in (*_ONTOLOGY_QUERIES, PIPELINE_QUERY) if label in query_status},
         targets=targets,
         productTypes=product_types,
+        targetEnergyDivisor=target_energy_divisor,
         opportunities=opportunities,
         allOpportunities=all_opportunities,
         accounts=accounts,
@@ -959,14 +1739,16 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
                             or query_status.get("商机聚合") == "ok"),
         detailComplete=query_status.get("商机预测") != "truncated",
         allOpportunitiesComplete=query_status.get("全部商机") != "truncated",
-        accountsComplete=query_status.get("客户") != "truncated",
+        accountsComplete=query_status.get("客户") == "ok",
         bidsComplete=query_status.get("投标") != "truncated",
+        strategicScope=dict(available=strategic_ok, reason=strategic_reason),
         errors=errors,
         queryDiagnostics=[dict(item) for item in errors],
         queryStatus=query_status,
         schema=schema,
         fetchBudgetSeconds=budget,
         queryTimeoutMs=statement_timeout,
+        queryCatalog=query_catalog,
         fetchedAt=time.time(),
         durationSeconds=round(time.monotonic() - started, 3),
     )
@@ -978,36 +1760,93 @@ def _avg(values):
     return sum(found) / len(found) if found else None
 
 
+def _coverage_parts(item):
+    """进度 / 预测 / 覆盖 of one 全年覆盖预测 row; all None when it is missing."""
+    item = item or {}
+    progress_amount, progress_energy = _number(item.get("progressAmount")), _number(item.get("progressEnergy"))
+    forecast_amount, forecast_energy = _number(item.get("forecastAmount")), _number(item.get("forecastEnergy"))
+    return dict(
+        progress_amount=progress_amount, progress_energy=progress_energy,
+        forecast_amount=forecast_amount, forecast_energy=forecast_energy,
+        coverage_amount=(progress_amount + forecast_amount
+                         if progress_amount is not None and forecast_amount is not None else None),
+        coverage_energy=(progress_energy + forecast_energy
+                         if progress_energy is not None and forecast_energy is not None else None),
+    )
+
+
+def _gap(target, coverage):
+    """目标 −（进度 ＋ 预测）; unknown when either side is unknown."""
+    target, coverage = _number(target), _number(coverage)
+    return target - coverage if target is not None and coverage is not None else None
+
+
+def _volume_phrase(label, value, unit, count=None, missing=None):
+    """Forecast wording: the value, or “待核实” when no opportunity has one.
+
+    ``missing`` is how many of the ``count`` opportunities have no usable
+    forecast.
+    """
+    # 2026-11-19: “涉及”“已记录” are no longer written.
+    if value is None or (count and missing is not None and missing >= count):
+        return f"预测{label}待核实"
+    return f"预测{label} {value:.2f} {unit}"
+
+
+def _month_span(first, last):
+    """“1—9月” / “10—12月” / “10月”; empty when the span is empty."""
+    if first > last:
+        return ""
+    return f"{first}月" if first == last else f"{first}—{last}月"
+
+
+def _product_key(value):
+    """Ontology product mapping: '1'/'电芯' → 1, '2'/'PACK' → 2, else unknown."""
+    text = _text(value)
+    return "1" if text in {"1", "电芯"} else "2" if text in {"2", "PACK"} else "unknown"
+
+
+def _in_storage(item):
+    """BR-Q04: inside the 储能客户名单 unless the query said otherwise.
+
+    Inputs collected without the scope (no flag) are not narrowed.
+    """
+    return item.get("storageCustomer") is not False
+
+
+def _stage_completed(start, finish, measured):
+    """BR-Q06 completed_days: a real start and a real end not before it."""
+    if not start or start > measured or not finish or finish < start:
+        return None
+    return (finish - start).days
+
+
+def _stage_elapsed(start, finish, measured):
+    """Ontology stage_facts: an unfinished stage, or one finishing after the
+    cutoff, runs to the cutoff; inverted dates are invalid (None)."""
+    if not start or start > measured:
+        return None
+    end = finish if finish and finish <= measured else measured
+    if finish and finish < start:
+        return None
+    return (end - start).days
+
+
 def _p0_cycle(opp, measured):
-    created = _day(opp.get("createdAt"))
-    if not created or created > measured:
-        return None
-    end = _day(opp.get("stage1End"))
-    if opp.get("stage") == "11":
-        end = measured
-    if not end or end < created:
-        return None
-    return (end - created).days
+    # P0 = createdon → new_stage1enddate (ontology P0-01).
+    return _stage_elapsed(_day(opp.get("createdAt")), _day(opp.get("stage1End")), measured)
 
 
 def _p2_cycle(opp, measured):
-    start = _day(opp.get("stage2End"))
-    if not start:
-        return None
-    end = _day(opp.get("stage3End"))
-    if not end and opp.get("stage") == "13":
-        end = measured
-    if not end or end < start:
-        return None
-    return (end - start).days
+    # P2 = new_stage2enddate → new_stage3enddate (ontology P2-01).
+    return _stage_elapsed(_day(opp.get("stage2End")), _day(opp.get("stage3End")), measured)
 
 
 def _tier_label(tier):
     return {"strategic": "战略", "priority": "重点", "general": "一般"}.get(tier, "未分类")
 
 
-def _level_for_gap(rate, thresholds=None):
-    thresholds = thresholds or _thresholds({})
+def _level_for_gap(rate, thresholds):
     if rate is None:
         return "中"
     if rate >= thresholds["gapRateHigh"]:
@@ -1017,10 +1856,178 @@ def _level_for_gap(rate, thresholds=None):
     return "低"
 
 
+def _risk_name(config, code, fallback=""):
+    """The risk's name as the ontology's 风险 sheet states it."""
+    return _text(((config.get("risks") or {}).get(code) or {}).get("name")) or fallback
+
+
 def _risk(code, name, level, title, description, metric_codes, evidence_ids, impact, objects):
     return dict(code=code, name=name, level=level, levelRank=_LEVEL_RANK.get(level, 9),
                 title=title, description=description, metricCodes=list(dict.fromkeys(metric_codes)),
                 evidenceIds=list(dict.fromkeys(evidence_ids))[:20], impact=impact, objects=list(objects))
+
+
+def _cause_rule_outcomes(*, candidates, data, thresholds, source_ok, unsigned, opps, late_p0,
+                         overall_p0, p2_mean_known, focus_ratio, rest_ratio,
+                         product_pending_ratio, no_opportunity, activity_source_ready, progress,
+                         strategic_pending, record, fact, stage_bands=None):
+    """Settle every ontology cause rule: triggered, not_triggered, insufficient
+    or not_applicable.
+
+    ``insufficient`` means the rule cannot be decided from structured data;
+    the judgement step then asks the model about that cause alone.
+    """
+    def outcome(code, status, *, reason, description="", evidence=(), observed=(), missing=()):
+        spec = candidates.get(code) or {}
+        return dict(code=code, ruleStatus=status, reason=reason,
+                    description=description or spec.get("description") or "",
+                    kind=spec.get("kind") or "hypothesis",
+                    evidenceIds=list(dict.fromkeys(e for e in (list(evidence) or spec.get("evidence") or []) if e))[:20],
+                    observed=list(observed), missingEvidence=list(missing or spec.get("missingEvidence") or []))
+
+    out = {}
+    opportunities_ok = source_ok("商机预测") or bool(opps)
+    out["RC01"] = (outcome("RC01", "triggered", reason="存在未签单的战略客户 P0 商机")
+                   if "RC01" in candidates else
+                   outcome("RC01", "not_triggered", reason="没有未签单的战略客户 P0 商机")
+                   if opportunities_ok else
+                   outcome("RC01", "insufficient", reason="商机数据未取到", missing=["商机预测"]))
+    if not strategic_pending:
+        out["RC02"] = outcome("RC02", "not_applicable", reason="没有待投标的战略客户商机")
+    else:
+        # The ontology has no structured prerequisite fields (C02 is NULL):
+        # the rule cannot settle this cause, the model reads progress texts.
+        samples = []
+        for opp in strategic_pending[:8]:
+            for item in (progress.get(opp.get("id")) or [])[:2]:
+                text = f"{item.get('description') or ''}；{item.get('questionResource') or ''}".strip("；")
+                if text:
+                    samples.append(dict(opportunity=opp.get("name"), customer=opp.get("accountName"),
+                                        text=text[:300]))
+        out["RC02"] = outcome(
+            "RC02", "insufficient",
+            reason=f"{len(strategic_pending)} 条战略客户商机待投标；源表没有投标前置条件字段（C02 为空），需读项目进展判断",
+            observed=[dict(label="待投标战略客户商机", value=len(strategic_pending)),
+                      *[dict(label="项目进展", value=sample) for sample in samples]],
+            missing=["投标前置条件检查结果（C02）"])
+    out["RC03"] = (outcome("RC03", "triggered", reason="存在 P2 在途超过动态均值 1.5 倍的未签单商机")
+                   if "RC03" in candidates else
+                   outcome("RC03", "not_triggered", reason="没有 P2 在途超期的未签单商机")
+                   if p2_mean_known else
+                   outcome("RC03", "insufficient", reason="缺少 P2 阶段周期数据", missing=["P2-01"]))
+    gaps = data.get("productTeamGaps") or []
+    known = [row for row in gaps if row.get("gapAmount") is not None or row.get("gapEnergy") is not None]
+    short = [row for row in known if (row.get("gapAmount") is not None and row["gapAmount"] < 0)
+             or (row.get("gapEnergy") is not None and row["gapEnergy"] < 0)]
+    gap_fact = fact("C05", "产品部实际销售与目标差距（有缺口团队数）", len(short) if known else None, "个",
+                    "C04 产品部累计实际销售 − C03 年度目标，按团队分别计算（本体 C05 SQL）",
+                    source="customer PostgreSQL · 本体 C05 指标 SQL")
+    observed = [dict(label=f"{row['team'] or '未归属团队'} 差额",
+                     value=dict(amount=row.get("gapAmount"), energy=row.get("gapEnergy"),
+                                status=row.get("status"))) for row in gaps[:12]]
+    if short:
+        parts = [f"{row['team'] or '未归属团队'}" + (f" 金额差 {row['gapAmount']:.2f} 亿元" if row.get("gapAmount") is not None and row["gapAmount"] < 0 else "")
+                 + (f" 电量差 {row['gapEnergy']:.2f} GWh" if row.get("gapEnergy") is not None and row["gapEnergy"] < 0 else "")
+                 for row in short[:6]]
+        out["RC04"] = outcome("RC04", "triggered", reason="存在累计实际销售低于年度目标的产品部",
+                              description=f"{len(short)} 个产品部累计实际销售低于年度目标：" + "；".join(parts) + "。",
+                              evidence=[gap_fact], observed=observed)
+    elif known:
+        out["RC04"] = outcome("RC04", "not_triggered", reason="各产品部累计实际销售均不低于年度目标",
+                              evidence=[gap_fact], observed=observed)
+    else:
+        status = data.get("productTeamGapStatus") or "unavailable"
+        out["RC04"] = outcome("RC04", "insufficient",
+                              reason=f"产品部目标与实绩无法配对（C05 查询状态：{status}）",
+                              evidence=[gap_fact], observed=observed, missing=["C03 产品部目标", "C04 产品部实绩"])
+    ratios = {key: value for key, value in product_pending_ratio.items() if value is not None}
+    out["RC05"] = (outcome("RC05", "triggered", reason="某产品类型待签预测占比不低于 20%")
+                   if "RC05" in candidates else
+                   outcome("RC05", "not_triggered", reason="各产品类型待签占比均低于 20%",
+                           observed=[dict(label=f"产品类型 {key} 待签占比", value=value) for key, value in ratios.items()])
+                   if ratios else
+                   outcome("RC05", "insufficient", reason="缺少产品类型总预测，无法计算待签占比",
+                           missing=["R05", "R06"]))
+    out["RC06"] = (outcome("RC06", "triggered", reason="重点跟踪占未签单预测低于 70%")
+                   if "RC06" in candidates else
+                   outcome("RC06", "not_triggered", reason="重点跟踪占未签单预测不低于 70%",
+                           observed=[dict(label="C08 重点跟踪占比", value=focus_ratio)])
+                   if focus_ratio is not None else
+                   outcome("RC06", "insufficient", reason="未签单预测为空，无法计算重点跟踪占比", missing=["C08"]))
+    out["RC07"] = (outcome("RC07", "triggered", reason="其余占比不低于 30% 且有需求未确认的 P0 商机")
+                   if "RC07" in candidates else
+                   outcome("RC07", "not_triggered", reason="其余占比低于 30% 或没有需求未确认的 P0 商机",
+                           observed=[dict(label="C09 其余占比", value=rest_ratio)])
+                   if rest_ratio is not None else
+                   outcome("RC07", "insufficient", reason="未签单预测为空，无法计算其余占比", missing=["C09"]))
+    def band(code):
+        return (stage_bands or {}).get(code) or {}
+
+    def band_observed(code):
+        item = band(code)
+        observed = [dict(label=f"{code} 商机数", value=item.get("count")),
+                    dict(label=f"{code} 预测金额（亿元）", value=item.get("amount")),
+                    dict(label=f"{code} 预测电量（GWh）", value=item.get("energy"))]
+        observed += [dict(label=f"{item.get('stage') or code} {mean['product']} 动态平均周期（天）",
+                          value=mean["days"]) for mean in item.get("means") or []]
+        observed += [dict(label=f"商机 {opp['id']}", value=dict(
+            实际天数=opp["days"], 均值天数=opp["baseline"], 超均值比例=opp["excess"],
+            预测金额亿元=opp["amount"], 预测电量GWh=opp["energy"])) for opp in (item.get("opportunities") or [])[:8]]
+        return observed
+
+    r13 = band("R13").get("count")
+    if late_p0:
+        # The P0 overrun is established by rule; which sub-step causes it
+        # (P0-03~P0-08) has no structured events, so the model decides.
+        out["RC08"] = outcome(
+            "RC08", "insufficient",
+            reason=f"{len(late_p0)} 条商机 P0 周期超过动态均值 1.5 倍；小环节缺少完成事件，卡点需结合进展判断",
+            observed=[dict(label="P0 超期商机数", value=len(late_p0)),
+                      dict(label="P0 平均周期（天）", value=overall_p0)] + (band_observed("R13") if r13 else []),
+            missing=["P0-05 选择协作团队完成事件", "P0-08 确认客户组织架构完成事件"])
+    elif r13:
+        # Entered from RK11: completed P0 stages at or above 1.5 × the mean.
+        out["RC08"] = outcome(
+            "RC08", "insufficient",
+            reason=f"{r13} 条已结束商机的商机获取阶段周期超同组动态均值 50% 及以上（R13）；小环节缺少完成事件，卡点需结合进展判断",
+            observed=band_observed("R13"),
+            missing=["P0-05 选择协作团队完成事件", "P0-08 确认客户组织架构完成事件"])
+    else:
+        out["RC08"] = (outcome("RC08", "not_triggered", reason="没有 P0 阶段超期商机")
+                       if opportunities_ok else
+                       outcome("RC08", "insufficient", reason="商机数据未取到", missing=["P0-01", "P0-02"]))
+    # BR-C10 / BR-C11: a stage with completed overruns ≥ 50% is the rule's
+    # precondition; which sub-step holds it has no structured events, so the
+    # model decides from the overrun list and progress notes.
+    for code, severe, stage, steps, missing in (
+            ("RC10", "R15", "技术交流", "P1-03～P1-07 小环节",
+             ["P1-03～P1-07 小环节完成事件（客户准入、立项、送样评审、报价）"]),
+            ("RC11", "R17", "方案推动", "P2-03～P2-05 小环节",
+             ["P2-03 技术协议或规格书完成事件", "P2-04 质保协议完成事件", "P2-05 中信保限额完成事件"])):
+        item = band(severe)
+        if stage_bands is None or item.get("count") is None:
+            out[code] = outcome(code, "insufficient", reason=f"{stage}阶段周期分档未取到", missing=[severe])
+        elif item["count"] > 0:
+            out[code] = outcome(
+                code, "insufficient",
+                reason=(f"{item['count']} 条已结束商机的{stage}阶段周期超同组动态均值 50% 及以上（{severe}）；"
+                        f"{steps}缺少完成事件，卡点需结合进展判断"),
+                observed=band_observed(severe), missing=missing)
+        elif not item.get("meanKnown"):
+            out[code] = outcome(code, "insufficient", reason=f"{stage}阶段没有可用的动态平均周期，不能判为正常",
+                                missing=[f"{stage}阶段已结束样本"])
+        else:
+            out[code] = outcome(code, "not_triggered", reason=f"{stage}阶段没有超均值 50% 及以上的已结束商机",
+                                observed=band_observed(severe))
+    if not no_opportunity:
+        out["RC09"] = outcome("RC09", "not_triggered" if source_ok("客户") else "insufficient",
+                              reason="没有无商机的战略客户" if source_ok("客户") else "客户数据未取到")
+    elif activity_source_ready:
+        out["RC09"] = outcome("RC09", "triggered", reason="无商机战略客户近期没有线索、拜访或销售活动")
+    else:
+        out["RC09"] = outcome("RC09", "insufficient",
+                              reason=f"{len(no_opportunity)} 家战略客户无商机；近期线索、拜访与需求调研来源未接入")
+    return out
 
 
 def _program_risk_assessment(candidate):
@@ -1040,11 +2047,13 @@ def _program_risk_assessment(candidate):
         code=candidate.get("code") or "",
         name=candidate.get("name") or "",
         rule=candidate.get("rule") or "",
+        condition=candidate.get("condition") or "",
         ruleStatus=status,
         include=status == "triggered",
         classification=classification,
         title=candidate.get("title") or candidate.get("name") or "",
         description=candidate.get("description") or candidate.get("ontologyDescription") or "",
+        metricCodes=candidate.get("metricCodes") or [],
         evidenceIds=evidence_ids,
         supportingEvidenceIds=evidence_ids,
         opposingEvidenceIds=[],
@@ -1056,8 +2065,20 @@ def _program_risk_assessment(candidate):
 def evaluate(data, config=None, measured=None):
     """Apply BR-A*/BR-C* rules to collected facts and return a card result."""
     config = config or load_config()
+    strategic_ok, strategic_reason = _strategic_scope(config)
     thresholds = _thresholds(config)
-    cycle_multiplier = _number((((config.get("overrides") or {}).get("dynamicCycle") or {}).get("multiplier"))) or 1.5
+    cycle_config = (config.get("overrides") or {}).get("dynamicCycle") or {}
+    cycle_multiplier = _number(cycle_config.get("multiplier"))
+    if cycle_multiplier is None:
+        raise OpportunityV2Unavailable("本体 BR-Q06 未定义动态周期倍数")
+    clean_cycle_sample = _text(cycle_config.get("sample"))
+    energy_cfg = (config.get("overrides") or {}).get("electricitySource") or {}
+    if _text(energy_cfg.get("mode")) == "amount_div_price":
+        energy_field = (f"{_text(energy_cfg.get('amountField')) or 'new_forecast_amt_rmb'}"
+                        f" ÷ {_text(energy_cfg.get('priceField')) or 'new_whprice'}")
+    else:
+        energy_field = _text(energy_cfg.get("field")) or "未定义"
+    energy_unit = _text(energy_cfg.get("nativeUnit")) or "未定义"
     measured = _day(measured or data.get("measurementDate")) or date.today()
     target = data.get("targets") or {}
     opps = [dict(item) for item in data.get("opportunities") or [] if isinstance(item, dict)]
@@ -1112,23 +2133,6 @@ def evaluate(data, config=None, measured=None):
         evidence_refs.append(dict(id=record_id))
         return record_id
 
-    # Formal-order amount is empty for most elapsed months.  Missing formal
-    # amounts stay missing: the full-period forecast is disclosed separately
-    # and never silently replaces the B02 rule input.
-    if aggregate_ready:
-        past_rows = int(sum(int(row.get("pastRows") or 0) for row in aggregates))
-        past_amount_rows = int(sum(int(row.get("pastAmountRows") or 0) for row in aggregates))
-    elif aggregate_mode:
-        past_rows = past_amount_rows = 0
-    else:
-        past_rows = sum(int(opp.get("pastRows") or 0) for opp in opps)
-        past_amount_rows = sum(int(opp.get("pastAmountRows") or 0) for opp in opps)
-    amount_coverage = (_div(past_amount_rows, past_rows) if past_rows else
-                       None if aggregate_mode and not aggregate_ready else 1.0)
-    amount_basis = ("formal_order_actualized_incomplete"
-                    if amount_coverage is not None and past_rows and amount_coverage < 0.80
-                    else "formal_order_actualized")
-
     target_amount = _number(target.get("amount"))
     target_energy = _number(target.get("energy"))
     target_source = "customer PostgreSQL · ded_public"
@@ -1164,10 +2168,42 @@ def evaluate(data, config=None, measured=None):
         total_energy = _number(supplement["B02"].get("energy"))
         if total_energy is not None:
             forecast_source = supplement["B02"].get("source") or "AP 补充"
-    gap_amount = (target_amount - total_amount) if target_amount is not None and total_amount is not None else None
-    gap_energy = (target_energy - total_energy) if target_energy is not None and total_energy is not None else None
-    gap_rate_amount = _div(gap_amount, target_amount) if gap_amount is not None else None
-    gap_rate_energy = _div(gap_energy, target_energy) if gap_energy is not None else None
+    # R01 (2026-11-16 缺口口径): 缺口 ＝ 目标 −（进度 ＋ 预测）.  进度 is the signed
+    # forecast before the observation month, 预测 every forecast from that
+    # month to December — the R03 全年覆盖预测 branch, shared with RK02's
+    # coverage and RK05 / RK06.  B02 stays the plain total forecast.  Without
+    # that branch the gap is unknown, never the old target − B02.
+    annual = data.get("annualCoverage") or {}
+    ontology_results = data.get("ontologyResults") or {}
+    r01 = ontology_results.get("R01") or {}
+    r01_all = next((item for item in (r01.get("detail") or []) if isinstance(item, dict)
+                    and _text(item.get("product_type")) == "全部"), None) \
+        if isinstance(r01.get("detail"), list) else None
+    if "R01" in ontology_results:
+        # 1117: R01's own SQL gives target, 进度, 预测 and gap for the whole
+        # scope (BR-V12: product_type = 全部); the target follows its B01.
+        annual = dict(status="ok" if r01_all and r01.get("queryStatus") == "ok" else "failed",
+                      products={"all": dict(
+                          progressAmount=r01_all.get("progress_amount"),
+                          progressEnergy=r01_all.get("progress_energy"),
+                          forecastAmount=r01_all.get("forecast_amount"),
+                          forecastEnergy=r01_all.get("forecast_energy"))} if r01_all else {},
+                      accounts={})
+        if r01_all:
+            if _number(r01_all.get("target_amount")) is not None:
+                target_amount = _number(r01_all.get("target_amount"))
+                target_source = "customer PostgreSQL · ded_public · 本体 R01"
+            if _number(r01_all.get("target_energy")) is not None:
+                target_energy = _number(r01_all.get("target_energy"))
+    annual_status = _text(annual.get("status"))
+    annual_ok = annual_status in {"ok", "truncated"} and bool(annual.get("products"))
+    annual_accounts_ok = annual_status == "ok"
+    observed_month = measured.month
+    cover = _coverage_parts((annual.get("products") or {}).get("all") if annual_ok else None)
+    gap_amount = _gap(target_amount, cover["coverage_amount"])
+    gap_energy = _gap(target_energy, cover["coverage_energy"])
+    gap_rate_amount = _div(gap_amount, target_amount) if gap_amount is not None and target_amount else None
+    gap_rate_energy = _div(gap_energy, target_energy) if gap_energy is not None and target_energy else None
 
     confirmed = [opp for opp in opps if opp.get("contract") == "confirmed"]
     unsigned = [opp for opp in opps if opp.get("contract") == "not_confirmed"]
@@ -1195,30 +2231,42 @@ def evaluate(data, config=None, measured=None):
         unknown_amount = _sum(opp.get("forecastAmount") for opp in unknown_contract) if unknown_contract else (0.0 if has_opp_data else None)
         unknown_energy = _sum(opp.get("forecastEnergy") for opp in unknown_contract) if unknown_contract else (0.0 if has_opp_data else None)
     # A contract whose state is unknown is neither signed nor explicitly
-    # unsigned.  It therefore stays out of both the pending/quarter window and
-    # the confirmed signing coverage.
-    unsigned_ratio_amount = _div((unsigned_amount or 0) + max(gap_amount or 0, 0), target_amount) if target_amount else None
-    unsigned_ratio_energy = _div((unsigned_energy or 0) + max(gap_energy or 0, 0), target_energy) if target_energy else None
-    sign_progress_amount = _div(confirmed_amount, target_amount)
-    sign_progress_energy = _div(confirmed_energy, target_energy)
+    # unsigned.  It therefore stays out of the pending forecast and the
+    # signed achievement.
+    # R03 / BR-A02 (风险规则修订): 签单达成率 = signed forecast ÷ the annual
+    # target of the same scope, amount and energy separately; a target that
+    # is empty or 0 leaves the rate NULL.  The annual amount coverage
+    # (进度 ＋ 预测) ÷ target below 120% is a second, independent trigger; the
+    # old quarterly unsigned-share windows are gone.
+    sign_progress_amount = _div(confirmed_amount, target_amount) if target_amount else None
+    sign_progress_energy = _div(confirmed_energy, target_energy) if target_energy else None
     year_start = date(measured.year, 1, 1)
     year_end = date(measured.year, 12, 31)
     time_progress = ((measured - year_start).days + 1) / ((year_end - year_start).days + 1)
     lag_amount = (time_progress - sign_progress_amount) * 100 if sign_progress_amount is not None else None
     lag_energy = (time_progress - sign_progress_energy) * 100 if sign_progress_energy is not None else None
-    quarter = (measured.month - 1) // 3 + 1
-    quarter_window = _number((thresholds.get("quarterWindows") or {}).get(str(quarter)))
+    coverage_rate_amount = (_div(cover["coverage_amount"], target_amount)
+                            if cover["coverage_amount"] is not None and target_amount else None)
+    coverage_floor = _number(thresholds.get("annualCoverageRatio"))
 
-    focus = [opp for opp in unsigned if opp.get("tier") in {"strategic", "priority"}]
-    if aggregate_ready:
+    # R04: 战略 + 重点 unsigned opportunities of customers in the 储能客户名单 (BR-Q04).
+    focus = [opp for opp in unsigned if opp.get("tier") in {"strategic", "priority"} and _in_storage(opp)]
+    if not strategic_ok:
+        # R04 is "战略 + 重点"; without an authoritative strategic list the
+        # value would silently collapse to priority-only, so it stays unknown.
+        focus_amount = focus_energy = None
+        focus_count = 0
+        focus_has_strategic = False
+    elif aggregate_ready:
         focus_predicate = lambda row: (row.get("contract") == "not_confirmed"
-                                       and row.get("tier") in {"strategic", "priority"})
+                                       and row.get("tier") in {"strategic", "priority"}
+                                       and _in_storage(row))
         focus_amount = aggregate_measure("amount", focus_predicate)
         focus_energy = aggregate_measure("energy", focus_predicate)
         focus_count = aggregate_count(focus_predicate)
         focus_has_strategic = bool(aggregate_rows(
             lambda row: row.get("contract") == "not_confirmed"
-            and row.get("tier") == "strategic"))
+            and row.get("tier") == "strategic" and _in_storage(row)))
     elif aggregate_mode:
         focus_amount = focus_energy = None
         focus_count = 0
@@ -1268,15 +2316,24 @@ def evaluate(data, config=None, measured=None):
                               if product_target_amount is not None and product_total_amount is not None else None)
         product_gap_energy = (product_target_energy - product_total_energy
                               if product_target_energy is not None and product_total_energy is not None else None)
-        product_unsigned_ratio_amount = _div(
-            (pending_amount or 0) + max(product_gap_amount or 0, 0), product_target_amount
-        ) if product_target_amount else None
-        product_unsigned_ratio_energy = _div(
-            (pending_energy or 0) + max(product_gap_energy or 0, 0), product_target_energy
-        ) if product_target_energy else None
-        product_sign_progress_amount = _div(confirmed_product_amount, product_target_amount)
-        product_sign_progress_energy = _div(confirmed_product_energy, product_target_energy)
+        # R06 / BR-A05 (风险规则修订): the product's 签单达成率 is its signed
+        # forecast ÷ its annual target (progress note only); the trigger is
+        # the annual gap rate 目标 −（进度 ＋ 预测）÷ 目标.
+        product_sign_progress_amount = (_div(confirmed_product_amount, product_target_amount)
+                                        if product_target_amount else None)
+        product_sign_progress_energy = (_div(confirmed_product_energy, product_target_energy)
+                                        if product_target_energy else None)
+        product_cover = _coverage_parts((annual.get("products") or {}).get(key) if annual_ok else None)
+        annual_gap_amount = _gap(product_target_amount, product_cover["coverage_amount"])
+        annual_gap_energy = _gap(product_target_energy, product_cover["coverage_energy"])
         products[key] = dict(
+            cover=product_cover,
+            annual_gap_amount=annual_gap_amount,
+            annual_gap_energy=annual_gap_energy,
+            annual_gap_rate_amount=(_div(annual_gap_amount, product_target_amount)
+                                    if annual_gap_amount is not None and product_target_amount else None),
+            annual_gap_rate_energy=(_div(annual_gap_energy, product_target_energy)
+                                    if annual_gap_energy is not None and product_target_energy else None),
             pending=subset,
             pending_count=pending_count,
             pending_amount=pending_amount,
@@ -1297,47 +2354,69 @@ def evaluate(data, config=None, measured=None):
                         if product_sign_progress_energy is not None else None),
         )
 
-    # Customer-level targets and forecasts.  Target rows stay row-level sums;
-    # no unverified customer/product DISTINCT is applied.
-    by_account = defaultdict(lambda: dict(target_amount=0.0, target_energy=0.0, forecast_amount=0.0,
-                                          forecast_energy=0.0, opps=[], account_name="",
-                                          tier="unknown", opportunity_count=0))
-    for account_id, bucket in (target.get("byAccount") or {}).items():
-        by_account[account_id]["target_amount"] += _number(bucket.get("amount")) or 0.0
-        by_account[account_id]["target_energy"] += _number(bucket.get("energy")) or 0.0
+    # R08 (ontology customer_gaps): target and forecast are paired per customer
+    # and product type (电芯 / PACK / 其他).  A side that is missing leaves that
+    # pair's gap empty; it is never read as zero.  BR-A06 needs an opportunity
+    # forecast for the pair and a gap > 0.
+    forecast_pairs = {}
     if aggregate_ready:
-        for row in aggregates:
-            bucket = by_account[row.get("accountId") or ""]
-            bucket["forecast_amount"] += _number(row.get("amount")) or 0.0
-            bucket["forecast_energy"] += _number(row.get("energy")) or 0.0
-            bucket["opportunity_count"] += int(row.get("count") or 0)
-            if not bucket["account_name"]:
-                bucket["account_name"] = row.get("accountName") or ""
-            if bucket["tier"] == "unknown":
-                bucket["tier"] = row.get("tier") or "unknown"
+        forecast_source_rows = [dict(accountId=row.get("accountId"), productType=row.get("productType"),
+                                     amount=row.get("amount"), energy=row.get("energy"),
+                                     accountName=row.get("accountName"), tier=row.get("tier"),
+                                     count=int(row.get("count") or 0)) for row in aggregates]
     elif aggregate_mode:
-        pass
+        forecast_source_rows = []
     else:
-        for opp in opps:
-            bucket = by_account[opp.get("accountId") or ""]
-            bucket["forecast_amount"] += _number(opp.get("forecastAmount")) or 0.0
-            bucket["forecast_energy"] += _number(opp.get("forecastEnergy")) or 0.0
-            bucket["opps"].append(opp)
-            if not bucket["account_name"]:
-                bucket["account_name"] = opp.get("accountName") or ""
-            if bucket["tier"] == "unknown":
-                bucket["tier"] = opp.get("tier") or "unknown"
+        forecast_source_rows = [dict(accountId=opp.get("accountId"), productType=opp.get("productType"),
+                                     amount=opp.get("forecastAmount"), energy=opp.get("forecastEnergy"),
+                                     accountName=opp.get("accountName"), tier=opp.get("tier"), count=1)
+                                for opp in opps if (opp.get("monthRows") or opp.get("forecastAmount") is not None
+                                                    or opp.get("forecastEnergy") is not None)]
+    for row in forecast_source_rows:
+        account_id = row.get("accountId") or ""
+        if not account_id:
+            continue
+        pair = forecast_pairs.setdefault((account_id, row.get("productType") or "unknown"), dict(
+            amount=None, energy=None, count=0, accountName="", tier="unknown"))
+        if _number(row.get("amount")) is not None:
+            pair["amount"] = (pair["amount"] or 0.0) + _number(row.get("amount"))
+        if _number(row.get("energy")) is not None:
+            pair["energy"] = (pair["energy"] or 0.0) + _number(row.get("energy"))
+        pair["count"] += row.get("count") or 0
+        pair["accountName"] = pair["accountName"] or row.get("accountName") or ""
+        if pair["tier"] == "unknown":
+            pair["tier"] = row.get("tier") or "unknown"
+    target_pairs = {(item.get("accountId"), item.get("productType") or "unknown"): item
+                    for item in (target.get("byAccountProduct") or {}).values()
+                    if isinstance(item, dict) and item.get("accountId")}
+    # R08 (2026-11-16 缺口口径): the customer's gap is its target −（进度 ＋ 预测）
+    # from the same 全年覆盖预测 branch, paired per customer × product type.
+    # A customer counts only when it has opportunity forecasts (BR-A06).
+    # Without complete customer coverage rows the gap is unknown.
     customer_gaps = []
-    for account_id, bucket in by_account.items() if not (aggregate_mode and not aggregate_ready) else ():
-        amount_gap = bucket["target_amount"] - bucket["forecast_amount"]
-        energy_gap = bucket["target_energy"] - bucket["forecast_energy"]
-        if amount_gap > 0 or energy_gap > 0:
-            sample = bucket["opps"][0] if bucket["opps"] else {}
-            customer_gaps.append(dict(accountId=account_id,
-                                      accountName=bucket["account_name"] or sample.get("accountName", ""),
-                                      tier=bucket["tier"] or sample.get("tier", "unknown"), amount=amount_gap,
-                                      energy=energy_gap,
-                                      count=bucket["opportunity_count"] or len(bucket["opps"])))
+    annual_accounts = annual.get("accounts") or {}
+    for key in sorted(set(target_pairs) & set(forecast_pairs)) if annual_accounts_ok else []:
+        goal, forecast = target_pairs[key], forecast_pairs[key]
+        if not _in_storage(goal):
+            continue  # R08 covers the 储能客户名单 only (BR-Q04)
+        account_id, product = key
+        pair_cover = _coverage_parts(annual_accounts.get(f"{account_id}|{product}")
+                                     or dict(progressAmount=0, progressEnergy=0,
+                                             forecastAmount=0, forecastEnergy=0))
+        amount_gap = _gap(goal.get("amount"), pair_cover["coverage_amount"])
+        energy_gap = _gap(goal.get("energy"), pair_cover["coverage_energy"])
+        if (amount_gap or 0) > 0 or (energy_gap or 0) > 0:
+            customer_gaps.append(dict(accountId=account_id, productType=product,
+                                      productName=_product_name(product, config),
+                                      accountName=forecast["accountName"], tier=forecast["tier"],
+                                      targetAmount=_number(goal.get("amount")),
+                                      targetEnergy=_number(goal.get("energy")),
+                                      progressAmount=pair_cover["progress_amount"],
+                                      progressEnergy=pair_cover["progress_energy"],
+                                      forecastAmount=pair_cover["forecast_amount"],
+                                      forecastEnergy=pair_cover["forecast_energy"],
+                                      amount=amount_gap, energy=energy_gap, count=forecast["count"]))
+    gap_accounts = {gap["accountId"] for gap in customer_gaps}
 
     # Bid names are matched exactly after trimming.  Duplicate names are
     # ambiguous and never become "not bidding".
@@ -1364,18 +2443,6 @@ def evaluate(data, config=None, measured=None):
             opp["bidId"] = ""
 
     strategic_accounts = {account["id"]: account for account in accounts if account.get("tier") == "strategic"}
-    # R09/M0257 scopes the customer fact by its own creation timestamp inside
-    # the analysis period.  Do not use the whole customer master: that turns a
-    # period metric into "all strategic accounts ever created".
-    period_start = date(measured.year, 1, 1)
-    period_end = date(measured.year + 1, 1, 1)
-    scoped_strategic = {}
-    for account_id, account in strategic_accounts.items():
-        created = _day(account.get("createdAt"))
-        # Missing creation time is unknown, not evidence that the customer is
-        # outside this period; keep it and let the limitation show coverage.
-        if not created or period_start <= created < period_end:
-            scoped_strategic[account_id] = account
     active_by_account = defaultdict(list)
     all_by_account = defaultdict(list)
     for opp in all_opps:
@@ -1384,12 +2451,19 @@ def evaluate(data, config=None, measured=None):
         if opp.get("status") == "0":
             active_by_account[account_id].append(opp)
     complete_opportunity_scope = all_opps_complete and accounts_complete
-    never_opportunity = [account for account_id, account in scoped_strategic.items()
-                         if complete_opportunity_scope and not all_by_account.get(account_id)]
-    inactive_opportunity = [account for account_id, account in scoped_strategic.items()
-                            if complete_opportunity_scope and all_by_account.get(account_id)
-                            and not active_by_account.get(account_id)]
-    no_opportunity = never_opportunity + inactive_opportunity
+
+    # R09 (ontology customer_coverage): a strategic customer counts when no
+    # opportunity at all is linked to it, whatever the customer's or the
+    # opportunities' creation year, state or approval.  The customer query
+    # carries that count; older inputs without it fall back to the fetched
+    # opportunity list.
+    def linked_count(account_id, account):
+        if "opportunityCount" in account:
+            return int(account.get("opportunityCount") or 0)
+        return len(all_by_account.get(account_id) or [])
+
+    no_opportunity = [account for account_id, account in strategic_accounts.items()
+                      if accounts_complete and linked_count(account_id, account) == 0]
     no_bidding = []
     for account_id, account in strategic_accounts.items():
         if not complete_opportunity_scope:
@@ -1432,24 +2506,37 @@ def evaluate(data, config=None, measured=None):
         start = _day(opp.get("createdAt")) if stage == "P0" else _day(opp.get("stage2End"))
         return bool(start and start.year == measured.year and start <= measured)
 
+    # BR-Q06: with completedOnly the mean counts only stages with a real start
+    # and end; an unfinished stage keeps its elapsed time (p0Cycle / p2Cycle)
+    # for the overdue comparison but is never averaged in.
+    completed_only = bool(cycle_config.get("completedOnly"))
+
+    def mean_sample(opp, stage, elapsed):
+        if not completed_only:
+            return elapsed
+        if stage == "P0":
+            return _stage_completed(_day(opp.get("createdAt")), _day(opp.get("stage1End")), measured)
+        return _stage_completed(_day(opp.get("stage2End")), _day(opp.get("stage3End")), measured)
+
     stage_samples = defaultdict(lambda: defaultdict(list))
+    overall_samples = dict(P0=[], P2=[])
     for opp in opps:
         p0 = _p0_cycle(opp, measured) if detail_complete else None
         p2 = _p2_cycle(opp, measured) if detail_complete else None
         opp["p0Cycle"] = p0
         opp["p2Cycle"] = p2
-        if detail_complete and p0 is not None and entered_this_year(opp, "P0"):
-            stage_samples[opp.get("productType", "unknown")]["P0"].append(p0)
-        if detail_complete and p2 is not None and entered_this_year(opp, "P2"):
-            stage_samples[opp.get("productType", "unknown")]["P2"].append(p2)
+        for stage, elapsed in (("P0", p0), ("P2", p2)):
+            if not detail_complete or elapsed is None or not entered_this_year(opp, stage):
+                continue
+            sample = mean_sample(opp, stage, elapsed)
+            if sample is not None:
+                stage_samples[opp.get("productType", "unknown")][stage].append(sample)
+                overall_samples[stage].append(sample)
     stage_average = {product: {stage: _avg(values) for stage, values in groups.items()}
                      for product, groups in stage_samples.items()}
-    overall_p0 = (_avg([opp.get("p0Cycle") for opp in opps
-                        if opp.get("p0Cycle") is not None and entered_this_year(opp, "P0")])
-                  if detail_complete else None)
-    overall_p2 = (_avg([opp.get("p2Cycle") for opp in opps
-                        if opp.get("p2Cycle") is not None and entered_this_year(opp, "P2")])
-                  if detail_complete else None)
+    overall_p0 = _avg(overall_samples["P0"]) if detail_complete else None
+    overall_p2 = _avg(overall_samples["P2"]) if detail_complete else None
+    cycle_basis = "已结束样本" if completed_only else "含在途样本"
 
     def multiplier(product, stage):
         value = stage_average.get(product, {}).get(stage)
@@ -1473,189 +2560,406 @@ def evaluate(data, config=None, measured=None):
                    "同年度、组织和产品范围的销售额目标", source=target_source)
     f_b01_e = fact("B01-ENERGY", "年度销售目标（电量）", target_energy, "GWh",
                    "同年度、组织和产品范围的电量目标", source=target_source)
-    amount_basis_label = (
-        "已历月份正式订单金额+当月及以后预测金额"
-        if amount_basis == "formal_order_actualized"
-        else "已历月份正式订单金额（覆盖不足，缺失部分不补预测）；全期间预测仅作参考"
-    )
     f_b02_a = fact("B02-AMOUNT", "商机总预测（金额）", total_amount, "亿元",
-                   amount_basis_label + "；月度预测有效且审核通过", source=forecast_source)
+                   "BR-Q01：所选年度同商机同月取最新一版，只用预测金额 new_forecast_amt_rmb，"
+                   "不混入已历月份实绩；不限定审核或业务状态", source=forecast_source)
     f_b02_e = fact("B02-ENERGY", "商机总预测（电量）", total_energy, "GWh",
-                   "预测订单数量（kWh 换算 GWh）；本方体 new_forcastpower 实库为空",
+                   "预测金额 ÷ new_whprice（元/Wh）÷ 10^9；本体 BR-Q01，new_forcastpower 实库为空",
                    source=forecast_source)
-    full_forecast_amount = (aggregate_measure("amountFull") if aggregate_ready else
-                            None if aggregate_mode else
-                            _sum(opp.get("forecastAmountFull") for opp in opps))
-    f_b02_full = fact("B02-AMOUNT-FULL", "商机全期间预测（金额，仅参考）", full_forecast_amount, "亿元",
-                      "同口径全期间预测金额；不替代正式金额口径，不参与风险规则")
-    gap_source = target_source if target_source == forecast_source else f"derived（{target_source} / {forecast_source}）"
-    f_r01_a = fact("R01-AMOUNT", "商机预测缺口（金额）", gap_amount, "亿元", "B01 − B02，金额单独计算", source=gap_source)
-    f_r01_e = fact("R01-ENERGY", "商机预测缺口（电量）", gap_energy, "GWh", "B01 − B02，电量单独计算", source=gap_source)
-    f_gap_rate_a = fact("R01-RATE-AMOUNT", "商机预测缺口率（金额）", gap_rate_amount * 100 if gap_rate_amount is not None else None, "%")
-    f_gap_rate_e = fact("R01-RATE-ENERGY", "商机预测缺口率（电量）", gap_rate_energy * 100 if gap_rate_energy is not None else None, "%")
-    f_r02_a = fact("R02-AMOUNT", "明确合同未确认商机预测（金额）", unsigned_amount, "亿元", "仅 new_contractconfirmation=0；状态未知单列，不混入待签")
-    f_r02_e = fact("R02-ENERGY", "明确合同未确认商机预测（电量）", unsigned_energy, "GWh", "仅 new_contractconfirmation=0；状态未知单列，不混入待签")
-    f_r02_unknown_a = fact("R02-UNKNOWN-AMOUNT", "合同状态未知商机预测（金额）", unknown_amount, "亿元", "new_contractconfirmation 为空或其他值；既不算已签也不算明确未签")
-    f_r02_unknown_e = fact("R02-UNKNOWN-ENERGY", "合同状态未知商机预测（电量）", unknown_energy, "GWh", "new_contractconfirmation 为空或其他值；既不算已签也不算明确未签")
-    f_r02_confirmed_a = fact("R02-CONFIRMED-AMOUNT", "已确认合同商机预测（金额）", confirmed_amount, "亿元", "仅 new_contractconfirmation=1")
-    f_r02_confirmed_e = fact("R02-CONFIRMED-ENERGY", "已确认合同商机预测（电量）", confirmed_energy, "GWh", "仅 new_contractconfirmation=1")
-    f_r03 = fact("R03-LAG", "已确认签订覆盖率落后时间进度（金额）", lag_amount, "百分点",
-                 "已确认签订覆盖率 = 合同已确认商机预测金额 ÷ 目标金额；合同状态未知不计入已签或未签")
-    f_r03_e = fact("R03-LAG-ENERGY", "已确认签订覆盖率落后时间进度（电量）", lag_energy, "百分点",
-                   "已确认签订覆盖率 = 合同已确认商机预测电量 ÷ 目标电量；合同状态未知不计入已签或未签")
-    f_r04_count = fact("R04-COUNT", "重点跟踪合同未确认商机数", focus_count, "条")
-    f_r04_a = fact("R04-AMOUNT", "重点跟踪合同未确认预测（金额）", focus_amount, "亿元")
-    f_r04_e = fact("R04-ENERGY", "重点跟踪合同未确认预测（电量）", focus_energy, "GWh")
-    f_r05_a = fact("R05-AMOUNT", "电芯类合同未确认预测（金额）", products["1"]["pending_amount"], "亿元")
-    f_r05_e = fact("R05-ENERGY", "电芯类合同未确认预测（电量）", products["1"]["pending_energy"], "GWh")
-    f_r06_a = fact("R06-AMOUNT", "PACK 类合同未确认预测（金额）", products["2"]["pending_amount"], "亿元")
-    f_r06_e = fact("R06-ENERGY", "PACK 类合同未确认预测（电量）", products["2"]["pending_energy"], "GWh")
-    f_r08 = fact("R08", "客户预测缺口客户数", len(customer_gaps), "家", "客户目标 − 客户商机预测；金额或电量缺口大于 0")
-    supplement_r09 = _number((supplement.get("R09") or {}).get("count")) if isinstance(supplement.get("R09"), dict) else None
-    no_opportunity_count = len(no_opportunity)
-    r09_source = "customer PostgreSQL · ded_public"
-    if not accounts and supplement_r09 is not None:
-        no_opportunity_count = max(0, int(supplement_r09))
-        r09_source = supplement["R09"].get("source") or "AP 补充"
+    coverage_source = "customer PostgreSQL · ded_public · 本体 R03 全年覆盖预测"
+    gap_source = (coverage_source if target_source.startswith("customer PostgreSQL")
+                  else f"derived（{target_source} / {coverage_source}）")
+    progress_months = _month_span(1, observed_month - 1)
+    forecast_months = _month_span(observed_month, 12)
+    progress_definition = (f"进度：{progress_months or '观察月以前'}已签单商机预测（观察月以前各月，已关联订单）"
+                           if progress_months else "进度：观察月为 1 月，没有已历月份")
+    forecast_definition = f"预测：{forecast_months}全部商机预测（含已签、未签），截至观察日可用的最新版本"
+    signed_label = f"{progress_months}已签单" if progress_months else "已签单"
+    remaining_label = f"{forecast_months}剩余预测"
+    f_r01_progress_a = fact("R01-PROGRESS-AMOUNT", f"{signed_label}（金额）",
+                            cover["progress_amount"], "亿元", progress_definition, source=coverage_source)
+    f_r01_progress_e = fact("R01-PROGRESS-ENERGY", f"{signed_label}（电量）",
+                            cover["progress_energy"], "GWh", progress_definition, source=coverage_source)
+    f_r01_forecast_a = fact("R01-FORECAST-AMOUNT", f"{remaining_label}（金额）",
+                            cover["forecast_amount"], "亿元", forecast_definition, source=coverage_source)
+    f_r01_forecast_e = fact("R01-FORECAST-ENERGY", f"{remaining_label}（电量）",
+                            cover["forecast_energy"], "GWh", forecast_definition, source=coverage_source)
+    f_r01_a = fact("R01-AMOUNT", "商机预测缺口（金额）", gap_amount, "亿元",
+                   "B01 年度目标 −（进度 ＋ 预测），金额单独计算", source=gap_source)
+    f_r01_e = fact("R01-ENERGY", "商机预测缺口（电量）", gap_energy, "GWh",
+                   "B01 年度目标 −（进度 ＋ 预测），电量单独计算", source=gap_source)
+    f_gap_rate_a = fact("R01-RATE-AMOUNT", "商机预测缺口率（金额）", gap_rate_amount * 100 if gap_rate_amount is not None else None, "%",
+                        "缺口 ÷ 年度目标")
+    f_gap_rate_e = fact("R01-RATE-ENERGY", "商机预测缺口率（电量）", gap_rate_energy * 100 if gap_rate_energy is not None else None, "%",
+                        "缺口 ÷ 年度目标")
+    f_r02_a = fact("R02-AMOUNT", "明确未签单商机预测（金额）", unsigned_amount, "亿元", "BR-Q02：未关联到订单")
+    f_r02_e = fact("R02-ENERGY", "明确未签单商机预测（电量）", unsigned_energy, "GWh", "BR-Q02：未关联到订单")
+    f_r02_unknown_a = fact("R02-UNKNOWN-AMOUNT", "签单状态未知商机预测（金额）", unknown_amount, "亿元", "签单状态无法判定")
+    f_r02_unknown_e = fact("R02-UNKNOWN-ENERGY", "签单状态未知商机预测（电量）", unknown_energy, "GWh", "签单状态无法判定")
+    f_r02_confirmed_a = fact("R02-CONFIRMED-AMOUNT", "已签单商机预测（金额）", confirmed_amount, "亿元", "BR-Q02：已关联至少 1 张订单")
+    f_r02_confirmed_e = fact("R02-CONFIRMED-ENERGY", "已签单商机预测（电量）", confirmed_energy, "GWh", "BR-Q02：已关联至少 1 张订单")
+    f_r03 = fact("R03-LAG", "签单达成率落后时间进度（金额）", lag_amount, "百分点",
+                 "签单达成率 = 已签单商机预测金额 ÷ 年度目标金额；目标为空或为 0 时不计算")
+    f_r03_e = fact("R03-LAG-ENERGY", "签单达成率落后时间进度（电量）", lag_energy, "百分点",
+                   "签单达成率 = 已签单商机预测电量 ÷ 年度目标电量；目标为空或为 0 时不计算")
+    f_r03_rate = fact("R03-RATE-AMOUNT", "签单达成率（金额）",
+                      sign_progress_amount * 100 if sign_progress_amount is not None else None, "%",
+                      "已签单商机预测金额 ÷ 年度目标金额")
+    f_r03_rate_e = fact("R03-RATE-ENERGY", "签单达成率（电量）",
+                        sign_progress_energy * 100 if sign_progress_energy is not None else None, "%",
+                        "已签单商机预测电量 ÷ 年度目标电量")
+    f_time = fact("R03-TIME", "年度时间进度", time_progress * 100, "%", "已过去天数 ÷ 全年天数")
+    f_r03_cover = fact("R03-COVERAGE-RATE", "全年金额覆盖率",
+                       coverage_rate_amount * 100 if coverage_rate_amount is not None else None, "%",
+                       "（进度 ＋ 预测）÷ 年度目标金额；低于 "
+                       + (f"{coverage_floor * 100:.0f}%" if coverage_floor is not None else "阈值") + " 预警",
+                       source=coverage_source)
+    storage_on = bool(((config.get("overrides") or {}).get("storageCustomerScope") or {}).get("enabled"))
+    storage_note = "储能客户名单内（BR-Q04）；" if storage_on else ""
+    f_r04_count = fact("R04-COUNT", "重点跟踪未签单商机数", focus_count, "条",
+                       storage_note + "战略、重点客户的未签单商机，按商机 ID 去重")
+    f_r04_a = fact("R04-AMOUNT", "重点跟踪未签单预测（金额）", focus_amount, "亿元")
+    f_r04_e = fact("R04-ENERGY", "重点跟踪未签单预测（电量）", focus_energy, "GWh")
+    f_r05_a = fact("R05-AMOUNT", "电芯类未签单预测（金额）", products["1"]["pending_amount"], "亿元")
+    f_r05_e = fact("R05-ENERGY", "电芯类未签单预测（电量）", products["1"]["pending_energy"], "GWh")
+    f_r06_a = fact("R06-AMOUNT", "PACK 类未签单预测（金额）", products["2"]["pending_amount"], "亿元")
+    f_r06_e = fact("R06-ENERGY", "PACK 类未签单预测（电量）", products["2"]["pending_energy"], "GWh")
+    pack, pack_cover = products["2"], products["2"]["cover"]
+    f_r06_target = fact("R06-TARGET-AMOUNT", "PACK 年度目标（金额）", pack.get("target_amount"), "亿元")
+    f_r06_target_e = fact("R06-TARGET-ENERGY", "PACK 年度目标（电量）", pack.get("target_energy"), "GWh")
+    f_r06_progress = fact("R06-PROGRESS-AMOUNT", "PACK 进度：已历月份已签单商机预测（金额）",
+                          pack_cover["progress_amount"], "亿元", progress_definition, source=coverage_source)
+    f_r06_progress_e = fact("R06-PROGRESS-ENERGY", "PACK 进度：已历月份已签单商机预测（电量）",
+                            pack_cover["progress_energy"], "GWh", progress_definition, source=coverage_source)
+    f_r06_forecast = fact("R06-FORECAST-AMOUNT", "PACK 预测：观察月至年底商机预测（金额）",
+                          pack_cover["forecast_amount"], "亿元", forecast_definition, source=coverage_source)
+    f_r06_forecast_e = fact("R06-FORECAST-ENERGY", "PACK 预测：观察月至年底商机预测（电量）",
+                            pack_cover["forecast_energy"], "GWh", forecast_definition, source=coverage_source)
+    f_r06_gap_rate = fact("R06-GAP-RATE-AMOUNT", "PACK 全年目标缺口率（金额）",
+                          pack["annual_gap_rate_amount"] * 100 if pack["annual_gap_rate_amount"] is not None else None,
+                          "%", "（PACK 年度目标 −（进度 ＋ 预测））÷ PACK 年度目标", source=coverage_source)
+    f_r06_gap_rate_e = fact("R06-GAP-RATE-ENERGY", "PACK 全年目标缺口率（电量）",
+                            pack["annual_gap_rate_energy"] * 100 if pack["annual_gap_rate_energy"] is not None else None,
+                            "%", "（PACK 年度目标 −（进度 ＋ 预测））÷ PACK 年度目标", source=coverage_source)
+    f_r08 = fact("R08", "客户预测缺口客户数", len(gap_accounts) if annual_accounts_ok else None, "家",
+                 storage_note + "按客户＋产品类型分别计算目标 −（进度 ＋ 预测）；任一侧缺值不计缺口；金额或电量缺口大于 0",
+                 source=coverage_source)
+    supplement_r09 = (_number((supplement.get("R09") or {}).get("count"))
+                      if strategic_ok and isinstance(supplement.get("R09"), dict) else None)
+    if strategic_ok:
+        no_opportunity_count = len(no_opportunity)
+        r09_source = "customer PostgreSQL · ded_public"
+        if not accounts and supplement_r09 is not None:
+            no_opportunity_count = max(0, int(supplement_r09))
+            r09_source = supplement["R09"].get("source") or "AP 补充"
+    else:
+        no_opportunity_count = None
+        r09_source = "本体未提供战略客户名单"
     f_r09 = fact("R09", "无商机战略客户数", no_opportunity_count, "家",
-                 "战略客户名单内无任何商机；区分从未建立与历史有但当前无在推", source=r09_source)
-    f_r10 = fact("R10", "有商机未投标战略客户数", len(no_bidding), "家", "全部商机均未进入投标；同名歧义不判未投标")
+                 storage_note + "战略客户中关联商机数为 0 的客户（客户.accountid = 商机.parentaccountid）；"
+                 "不按创建年份、审批或业务状态筛选", source=r09_source)
+    f_r10 = fact("R10", "有商机未投标战略客户数",
+                 len(no_bidding) if strategic_ok else None, "家",
+                 "全部商机均未进入投标；同名歧义不判未投标" if strategic_ok
+                 else "本体未提供战略客户名单，未执行逐客户判断")
     f_r11 = fact("R11", "投标中商机数", len(in_progress_bids), "条", "已录入且尚未公布中标人")
     f_s03 = fact("S03", "投标平均周期", bid_average, "天", "中标公布时间或测量日 − 录入时间；全部有效投标")
     f_s03_p1 = fact("S03-P1", "电芯类投标平均周期", bid_average_by_product.get("1"), "天", "按关联商机产品类型拆分")
     f_s03_p2 = fact("S03-P2", "PACK 类投标平均周期", bid_average_by_product.get("2"), "天", "按关联商机产品类型拆分")
-    f_p0 = fact("P0-01", "商机获取阶段平均周期", overall_p0, "天", "创建至阶段一结束或测量日；按电芯/PACK 分别计算")
-    f_p2 = fact("P2-01", "方案推动阶段平均周期", overall_p2, "天", "阶段三结束或测量日 − 阶段二结束；按电芯/PACK 分别计算")
-    f_rk10 = fact("P0-02", "商机获取阶段超期商机数", len(late_p0), "条", "单笔周期严格大于同阶段同产品动态均值 × 1.5")
+    f_p0 = fact("P0-01", "商机获取阶段平均周期", overall_p0, "天",
+                ("创建至阶段一结束；仅统计完整有效起止的已结束样本，在途不计入均值；按电芯/PACK 分别计算"
+                 if completed_only else "创建至阶段一结束或测量日；按电芯/PACK 分别计算"))
+    f_p2 = fact("P2-01", "方案推动阶段平均周期", overall_p2, "天",
+                ("阶段三结束 − 阶段二结束；仅统计完整有效起止的已结束样本，在途不计入均值；按电芯/PACK 分别计算"
+                 if completed_only else "阶段三结束或测量日 − 阶段二结束；按电芯/PACK 分别计算"))
+    f_rk10 = fact("P0-02", "商机获取阶段超期商机数", len(late_p0), "条", "单笔周期严格大于同阶段同产品平均周期 × 1.5")
     f_bid_amb = fact("BID-AMBIGUOUS", "投标同名歧义项目数", len(ambiguous_bid_names), "个", "同名多条投标记录；不据此判断未投标")
-    f_cov = fact("COVERAGE-AMOUNT", "正式订单金额覆盖率", amount_coverage * 100 if amount_coverage is not None else None, "%", "已历月份正式订单金额非空的月度预测行占比")
-    fact("B02-AMOUNT-BASIS", "金额预测口径", 0, "", f"amountBasis={amount_basis}")
+
+    # R12–R17 (本体阶段周期超时分档 SQL).  A stage without any usable mean
+    # cannot be called normal: its zero count is reported as unknown.
+    stage_bands = data.get("stageBands") or {}
+    band_status = _text(data.get("stageBandStatus"))
+    band_ready = bool(stage_bands) and band_status in {"", "ok"}
+    # 精简关联版没有 R12–R17 分档指标：整套分档判断（RK11、RC10/RC11）
+    # 在该本体下不适用，也不能把缺失当成"未命中"。
+    band_available = all(code in (config.get("metrics") or {}) for code in STAGE_BAND_CODES)
+    band_meta = {}
+    band_facts = {}
+    band_details = []
+    # 1117 BR-Q06: fixed stage baselines replace the dynamic means.
+    static_baseline = (config.get("overrides") or {}).get("stageBaselines") or {}
+    for code in (STAGE_BAND_CODES if band_available else ()):
+        metric_name = _text(((config.get("metrics") or {}).get(code) or {}).get("name")) or code
+        severe = code in SEVERE_BAND_CODES
+        stage = (stage_bands.get(code) or {}).get("stage") or metric_name.split("阶段")[0]
+        band_meta[code] = dict(name=metric_name, stage=stage, severe=severe)
+        item = stage_bands.get(code) or {} if band_ready else {}
+        count = item.get("count")
+        if count == 0 and not item.get("meanKnown"):
+            count = None
+        known = count is not None
+        band_details.append(dict(
+            # BR-V08 (1117 1119): the card names the band without its threshold.
+            code=code, stage=stage, band=("严重超期" if severe else "超期")
+            if static_baseline else ("超均值 50% 及以上" if severe else "超均值未满 50%"),
+            amountText=_volume_phrase("金额", item.get("amount"), "亿元", count, item.get("missingAmount"))
+            if known and count else "",
+            energyText=_volume_phrase("电量", item.get("energy"), "GWh", count, item.get("missingEnergy"))
+            if known and count else "",
+            status=("unknown" if count is None else "clear" if not count else
+                    "triggered" if severe else "watch"),
+            count=count, amount=item.get("amount") if count is not None else None,
+            energy=item.get("energy") if count is not None else None,
+        ))
+        if static_baseline:
+            baseline = static_baseline.get({"商机获取": "P0", "技术交流": "P1", "方案推动": "P2"}.get(stage, ""))
+            basis = (f"实际周期 ≥ 阶段固定基线 {baseline} 天 × 1.5" if severe else
+                     f"实际周期 > 阶段固定基线 {baseline} 天且 < × 1.5")
+        else:
+            basis = ("实际周期 ≥ 同期间同阶段同产品真实动态平均周期 × 1.5" if severe else
+                     "实际周期 > 同期间同阶段同产品真实动态平均周期且 < × 1.5")
+        band_facts[code] = [
+            fact(code, metric_name, count, "个", f"{stage}阶段已结束商机，{basis}；只计已结束"),
+            fact(f"{code}-STAGE-RECORDS", f"{stage}阶段期间已结束记录数", item.get("stageRecords"), "条",
+                 "该阶段本期间结束的全部记录，用于计算超期、严重超期占比"),
+            fact(f"{code}-AMOUNT", f"{stage}阶段{('严重超期' if severe else '超期') if static_baseline else ('超均值≥50%' if severe else '超均值<50%')}商机预测（金额）",
+                 item.get("amount"), "亿元", "命中商机的期间预测金额合计；预测缺失不剔除商机"),
+            fact(f"{code}-ENERGY", f"{stage}阶段{('严重超期' if severe else '超期') if static_baseline else ('超均值≥50%' if severe else '超均值<50%')}商机预测（电量）",
+                 item.get("energy"), "GWh", "命中商机的期间预测电量合计"),
+        ]
 
     risks = []
     top_opps = lambda values, limit=8: [record(
         f"opp-v2:opp:{opp.get('id')}", customer=opp.get("accountName"), department=opp.get("department"),
-        product=opp.get("productName"), status=f"{opp.get('stageName')}·合同{'已确认' if opp.get('contract') == 'confirmed' else '未确认' if opp.get('contract') == 'not_confirmed' else '状态未知'}",
+        product=opp.get("productName"), status=f"{opp.get('stageName')}·{'已签单' if opp.get('contract') == 'confirmed' else '未签单' if opp.get('contract') == 'not_confirmed' else '签单状态未知'}",
         amount=opp.get("forecastAmount"), quantity=opp.get("forecastEnergy"), unit="亿元/GWh",
         value=opp.get("name"), name=opp.get("name"), evidence=opp.get("id"),
     ) for opp in values[:limit] if opp.get("id")]
 
-    # RK01
+    def gap_sentence(label, unit, target_value, parts, gap, rate, months=True):
+        """RK01 template (1117 1119): 目标，已历月份已签单，剩余月份剩余预测，全年缺口.
+
+        January has no elapsed months, so the 已签单 clause is left out.
+        """
+        progress = parts[f"progress_{'amount' if unit == '亿元' else 'energy'}"]
+        forecast = parts[f"forecast_{'amount' if unit == '亿元' else 'energy'}"]
+        clauses = [f"{label}目标 {target_value:.2f} {unit}"]
+        if progress_months:
+            clauses.append(f"{progress_months}已签单 {progress:.2f} {unit}")
+        clauses.append(f"{forecast_months}剩余预测 {forecast:.2f} {unit}")
+        clauses.append(f"全年缺口 {gap:.2f} {unit}")
+        if rate is not None:
+            clauses.append(f"缺口率 {rate * 100:.1f}%")
+        return "，".join(clauses) + "。"
+
+    # RK01: 缺口 ＝ 目标 −（进度 ＋ 预测）> 0, amount and energy separately.
     if (gap_amount is not None and gap_amount > 0) or (gap_energy is not None and gap_energy > 0):
-        rate = max([value for value in (gap_rate_amount, gap_rate_energy) if value is not None] or [0])
+        rate = max([value for value in (gap_rate_amount if (gap_amount or 0) > 0 else None,
+                                        gap_rate_energy if (gap_energy or 0) > 0 else None)
+                    if value is not None] or [0])
         level = _level_for_gap(rate, thresholds)
         parts = []
         if gap_amount is not None and gap_amount > 0:
-            parts.append(f"金额缺口 {gap_amount:.2f} 亿元（目标 {target_amount:.2f} 亿元、预测 {total_amount:.2f} 亿元）。")
+            parts.append(gap_sentence("金额", "亿元", target_amount, cover, gap_amount, gap_rate_amount))
         if gap_energy is not None and gap_energy > 0:
-            parts.append(f"电量缺口 {gap_energy:.2f} GWh（目标 {target_energy:.2f} GWh、预测 {total_energy:.2f} GWh）。")
-        evidence = [f_b01_a, f_b01_e, f_b02_a, f_b02_e, f_r01_a, f_r01_e, f_gap_rate_a, f_gap_rate_e]
-        risks.append(_risk("RK01", "商机预测覆盖不足", level, "RK01 商机预测覆盖不足",
-                           "".join(parts), ["RK01", "R01", "B01", "B02"], evidence,
+            parts.append(gap_sentence("电量", "GWh", target_energy, cover, gap_energy, gap_rate_energy))
+        evidence = [f_b01_a, f_b01_e, f_r01_progress_a, f_r01_progress_e, f_r01_forecast_a, f_r01_forecast_e,
+                    f_r01_a, f_r01_e, f_gap_rate_a, f_gap_rate_e]
+        name = _risk_name(config, "RK01", "商机预测覆盖不足")
+        risks.append(_risk("RK01", name, level, f"RK01 {name}",
+                           "".join(parts), ["RK01", "R01", "B01", "R03"], evidence,
                            dict(amount=gap_amount, energy=gap_energy, count=None), []))
 
-    # RK02
-    quarterly = quarter_window is not None and (
-        (unsigned_ratio_amount is not None and unsigned_ratio_amount > quarter_window)
-        or (unsigned_ratio_energy is not None and unsigned_ratio_energy > quarter_window)
-    )
-    if (lag_amount is not None and lag_amount > 0) or (lag_energy is not None and lag_energy > 0) or quarterly:
-        lag = max([value for value in (lag_amount, lag_energy) if value is not None] or [0])
-        level = ("极高" if lag >= thresholds["signLagExtremePoints"] else
+    # RK02 (BR-A02): 签单达成率 behind the time progress, or the annual amount
+    # coverage below its floor.  Lag points set the level; a risk raised by
+    # the coverage alone has no level in the ontology and gets none here.
+    lagging = [value for value in (lag_amount, lag_energy) if value is not None and value > 0]
+    coverage_short = (coverage_rate_amount is not None and coverage_floor is not None
+                      and coverage_rate_amount < coverage_floor)
+    if "RK02" in (config.get("risks") or {}) and (lagging or coverage_short):
+        lag = max(lagging) if lagging else None
+        level = ("" if lag is None else
+                 "极高" if lag >= thresholds["signLagExtremePoints"] else
                  "高" if lag >= thresholds["signLagHighPoints"] else "中")
         parts = []
-        if lag_amount is not None:
-            parts.append(f"金额口径已确认签订覆盖率 {sign_progress_amount * 100:.1f}%、时间进度 {time_progress * 100:.1f}%，落后 {lag_amount:.1f} 个百分点。")
-        if lag_energy is not None:
-            parts.append(f"电量口径已确认签订覆盖率 {sign_progress_energy * 100:.1f}%，落后 {lag_energy:.1f} 个百分点。")
-        if quarterly:
-            parts.append(f"第 {quarter} 季度待签及缺口占比超过 {quarter_window * 100:.0f}% 窗口阈值。")
-        evidence = [f_r03, f_r03_e, f_r02_a, f_r02_e, f_r02_unknown_a, f_r02_unknown_e,
-                    f_r01_a, f_r01_e]
-        risks.append(_risk("RK02", "签单进度滞后", level, "RK02 签单进度滞后（已确认签订覆盖率口径）",
-                           "".join(parts), ["RK02", "R03", "R02", "R01"], evidence,
+        if sign_progress_amount is not None:
+            parts.append(f"金额签单达成率 {sign_progress_amount * 100:.1f}%（已签单 {confirmed_amount:.2f} 亿元，"
+                         f"年度目标 {target_amount:.2f} 亿元），时间进度 {time_progress * 100:.1f}%，"
+                         + (f"落后 {lag_amount:.1f} 个百分点。" if lag_amount > 0 else "未落后时间进度。"))
+        if sign_progress_energy is not None:
+            parts.append(f"电量签单达成率 {sign_progress_energy * 100:.1f}%，"
+                         + (f"落后 {lag_energy:.1f} 个百分点。" if lag_energy > 0 else "未落后时间进度。"))
+        if coverage_rate_amount is not None:
+            parts.append(f"全年金额覆盖率 {coverage_rate_amount * 100:.1f}%（已签单 {cover['progress_amount']:.2f} 亿元"
+                         f"＋预测 {cover['forecast_amount']:.2f} 亿元，年度目标 {target_amount:.2f} 亿元），"
+                         + (f"低于 {coverage_floor * 100:.0f}% 预警线。" if coverage_short
+                            else f"不低于 {coverage_floor * 100:.0f}%。"))
+        evidence = [f_r03_rate, f_r03_rate_e, f_time, f_r03, f_r03_e, f_r03_cover,
+                    f_r02_confirmed_a, f_r02_confirmed_e, f_b01_a, f_b01_e,
+                    f_r01_progress_a, f_r01_forecast_a, f_r02_a, f_r02_e]
+        name = _risk_name(config, "RK02", "签单进度滞后")
+        risks.append(_risk("RK02", name, level, f"RK02 {name}",
+                           "".join(parts), ["RK02", "R03", "B01", "R02"], evidence,
                            dict(amount=unsigned_amount, energy=unsigned_energy, count=None), []))
 
     # RK03
     if ((gap_amount is not None and gap_amount > 0) or (gap_energy is not None and gap_energy > 0)) and focus_count and ((focus_amount or 0) > 0 or (focus_energy or 0) > 0):
         level = "高" if focus_has_strategic else "中"
-        parts = [f"战略及重点客户合同未确认商机 {focus_count} 条"]
+        parts = [f"战略及重点客户未签单商机 {focus_count} 条"]
         if focus_amount:
             parts.append(f"涉及预测金额 {focus_amount:.2f} 亿元")
         if focus_energy:
             parts.append(f"涉及预测电量 {focus_energy:.2f} GWh")
         evidence = [f_r04_count, f_r04_a, f_r04_e, f_r01_a, f_r01_e]
-        risks.append(_risk("RK03", "重点跟踪合同未确认商机", level, "RK03 重点跟踪合同未确认商机",
-                           "，".join(parts) + "；合同确认状态未完成。", ["RK03", "R04", "R01"], evidence,
+        name = _risk_name(config, "RK03", "战略及重点客户存在缺口")
+        risks.append(_risk("RK03", name, level, f"RK03 {name}",
+                           "，".join(parts) + "；尚未关联订单。", ["RK03", "R04", "R01"], evidence,
                            dict(amount=focus_amount, energy=focus_energy, count=focus_count), []))
 
-    # RK04/RK05
-    for code, key in (("RK04", "1"), ("RK05", "2")):
-        bucket = products[key]
+    # RK05 (BR-A05): PACK pending forecast > 0 and its annual gap rate
+    # 目标 −（进度 ＋ 预测）÷ 目标 above the threshold, amount and energy each
+    # on its own side.  The signing lag is a note, not a trigger.  The level
+    # follows the pending amount; below the medium band the ontology defines
+    # no level, so none is given.  The 电芯 risk RK04 was removed.
+    if "RK05" in (config.get("risks") or {}):
+        bucket = products["2"]
+        gap_floor = thresholds["productGapRate"]
         pending_amount = bucket["pending_amount"] or 0
         pending_energy = bucket["pending_energy"] or 0
-        if pending_amount <= 0 and pending_energy <= 0:
-            continue
-        target_a = bucket.get("target_amount")
-        target_e = bucket.get("target_energy")
-        under = ((target_a is not None and bucket.get("total_amount") is not None and bucket["total_amount"] < target_a)
-                 or (target_e is not None and bucket.get("total_energy") is not None and bucket["total_energy"] < target_e))
-        lagged = ((bucket.get("lag_amount") is not None and bucket["lag_amount"] > 0)
-                  or (bucket.get("lag_energy") is not None and bucket["lag_energy"] > 0))
-        if not under and not lagged:
-            continue
-        level = ("高" if pending_amount >= thresholds["productRiskAmountHigh"] else
-                 "中" if pending_amount >= thresholds["productRiskAmountMedium"] else "低")
-        parts = []
-        if pending_amount:
-            parts.append(f"合同未确认预测金额 {pending_amount:.2f} 亿元")
-        if pending_energy:
-            parts.append(f"合同未确认预测电量 {pending_energy:.2f} GWh")
-        if under:
-            parts.append("该类总预测低于同口径目标")
-        product_lags = [value for value in (bucket.get("lag_amount"), bucket.get("lag_energy"))
-                        if value is not None]
-        if lagged and product_lags:
-            parts.append(f"该类已确认签订覆盖率落后时间进度 {max(product_lags):.1f} 个百分点")
-        evidence = [f_r05_a if key == "1" else f_r06_a, f_r05_e if key == "1" else f_r06_e]
-        risks.append(_risk(code, "电芯类待签商机风险" if key == "1" else "PACK 类待签商机风险",
-                           level, f"{code} {'电芯' if key == '1' else 'PACK'} 类待签商机风险",
-                           "，".join(parts) + "；按合同确认口径判断。",
-                           [code, "R05" if key == "1" else "R06", "B01", "B02"], evidence,
-                           dict(amount=pending_amount, energy=pending_energy, count=bucket["pending_count"]), []))
+        amount_hit = (pending_amount > 0 and bucket["annual_gap_rate_amount"] is not None
+                      and bucket["annual_gap_rate_amount"] > gap_floor)
+        energy_hit = (pending_energy > 0 and bucket["annual_gap_rate_energy"] is not None
+                      and bucket["annual_gap_rate_energy"] > gap_floor)
+        if amount_hit or energy_hit:
+            level = ("高" if pending_amount >= thresholds["productRiskAmountHigh"] else
+                     "中" if pending_amount >= thresholds["productRiskAmountMedium"] else "")
+            parts = []
+            if amount_hit:
+                parts.append(gap_sentence("PACK 金额", "亿元", bucket["target_amount"], bucket["cover"],
+                                          bucket["annual_gap_amount"], bucket["annual_gap_rate_amount"]))
+            if energy_hit:
+                parts.append(gap_sentence("PACK 电量", "GWh", bucket["target_energy"], bucket["cover"],
+                                          bucket["annual_gap_energy"], bucket["annual_gap_rate_energy"],
+                                          months=False))
+            pending = [f"未签单预测金额 {pending_amount:.2f} 亿元" if pending_amount else "",
+                       f"未签单预测电量 {pending_energy:.2f} GWh" if pending_energy else ""]
+            note = "、".join(item for item in pending if item)
+            pack_lag = bucket.get("lag_amount")
+            if bucket.get("sign_progress_amount") is not None and pack_lag is not None:
+                note += (f"；签单达成率 {bucket['sign_progress_amount'] * 100:.1f}%，"
+                         + (f"落后时间进度 {pack_lag:.1f} 个百分点" if pack_lag > 0 else "未落后时间进度"))
+            parts.append(note + "。")
+            evidence = [f_r06_target, f_r06_target_e, f_r06_progress, f_r06_progress_e,
+                        f_r06_forecast, f_r06_forecast_e, f_r06_gap_rate, f_r06_gap_rate_e, f_r06_a, f_r06_e]
+            name = _risk_name(config, "RK05", "PACK类签单存在缺口")
+            risks.append(_risk("RK05", name, level, f"RK05 {name}", "".join(parts),
+                               ["RK05", "R06", "B01", "R03"], evidence,
+                               dict(amount=pending_amount, energy=pending_energy, count=bucket["pending_count"]), []))
 
-    # RK06
+    # RK06 (1117 BR-A06): judged only on R08's 风险专用正缺口汇总 — each
+    # customer's targets and forecasts are summed first, then the positive
+    # gaps are taken separately for amount and energy.
+    r08 = ontology_results.get("R08") or {}
+    r08_summary = next((item.get("风险专用正缺口汇总") for item in (r08.get("detail") or [])
+                        if isinstance(item, dict) and isinstance(item.get("风险专用正缺口汇总"), dict)), None) \
+        if isinstance(r08.get("detail"), list) else None
+    r08_metric = None
+    if "R08" in ontology_results:
+        customer_gaps = []
+        amount_side = (r08_summary or {}).get("金额口径") or {}
+        energy_side = (r08_summary or {}).get("电量口径") or {}
+        gap_count = _number((r08_summary or {}).get("任一口径正缺口客户数"))
+        evidence_facts[f_r08]["value"] = int(gap_count) if gap_count is not None else None
+        r08_metric = dict(count=int(gap_count) if gap_count is not None else None,
+                          amountCustomers=_number(amount_side.get("缺口客户数")),
+                          energyCustomers=_number(energy_side.get("缺口客户数")),
+                          amount=_number(amount_side.get("缺口金额_亿元")),
+                          energy=_number(energy_side.get("缺口电量_GWh")))
+        evidence_facts[f_r08]["definition"] = ("储能客户名单内，先按客户ID合计全部年度目标、进度和剩余预测，"
+                                               "再分别取金额、电量正缺口客户；客户数按客户ID去重")
+        side_facts = []
+        for basis, side, unit in (("金额", amount_side, "亿元"), ("电量", energy_side, "GWh")):
+            for key, value in side.items():
+                number = _number(value)
+                if number is not None:
+                    shown = key.replace("进度", "已签单").replace("正缺口", "缺口")
+                    side_facts.append(fact(f"R08-{basis}-{key}", f"客户预测缺口·{basis}口径·{shown}", number,
+                                           "家" if key.endswith("数") else unit))
+        if gap_count:
+            strategic = (_number(amount_side.get("战略客户数")) or 0) + (_number(energy_side.get("战略客户数")) or 0)
+            unknown_level = ((_number(amount_side.get("客户等级未知数")) or 0)
+                             + (_number(energy_side.get("客户等级未知数")) or 0))
+            level = "高" if strategic else ("" if unknown_level else "中")
+            # RK06 template (1117 1119, 2026-11-19 without 涉及): 共 n 家客户存在缺口。金额口径 a 家，…
+            parts = [f"共 {int(gap_count)} 家客户存在缺口。"]
+            for basis, side, unit, key in (("金额", amount_side, "亿元", "金额"), ("电量", energy_side, "GWh", "电量")):
+                count = _number(side.get("缺口客户数"))
+                if not count:
+                    continue
+                value = lambda name: _number(side.get(f"{name}{key}_{unit}"))
+                parts.append(f"{basis}口径 {int(count)} 家，目标 {value('目标') or 0:.2f} {unit}，"
+                             f"已签单 {value('进度') or 0:.2f} {unit}，剩余预测 {value('剩余预测') or 0:.2f} {unit}，"
+                             f"缺口合计 {value('缺口') or 0:.2f} {unit}。")
+            evidence = [f_r08] + side_facts
+            rows = [item for item in (r08.get("detail") or []) if isinstance(item, dict) and item.get("account_id")]
+            rows.sort(key=lambda item: -(_number(item.get("gap_amount")) or 0))
+            for item in [row for row in rows if (_number(row.get("gap_amount")) or 0) > 0][:8]:
+                evidence.append(record(f"opp-v2:account:{item['account_id']}", customer=item.get("account_name"),
+                                       amount=_round(item.get("gap_amount"), 4), quantity=_round(item.get("gap_energy"), 4),
+                                       unit="亿元/GWh", value=item["account_id"], name=item.get("account_name")))
+            name = _risk_name(config, "RK06", "客户预测不足")
+            risks.append(_risk("RK06", name, level, f"RK06 {name}",
+                               "".join(parts),
+                               ["RK06", "R08", "C10", "R09"], evidence,
+                               dict(amount=_number(amount_side.get("缺口金额_亿元")),
+                                    energy=_number(energy_side.get("缺口电量_GWh")), count=int(gap_count)), []))
+    # RK06 (older ontology): customer × product pairs.
     if customer_gaps:
         level = "高" if any(gap.get("tier") == "strategic" for gap in customer_gaps) else "中"
-        amount_total = _sum(gap.get("amount") for gap in customer_gaps)
-        energy_total = _sum(gap.get("energy") for gap in customer_gaps)
-        parts = [f"{len(customer_gaps)} 家客户的目标高于商机预测"]
+        amount_gaps = [gap for gap in customer_gaps if (gap.get("amount") or 0) > 0]
+        energy_gaps = [gap for gap in customer_gaps if (gap.get("energy") or 0) > 0]
+        amount_total = _sum(gap.get("amount") for gap in amount_gaps)
+        energy_total = _sum(gap.get("energy") for gap in energy_gaps)
+        parts = [f"{len(gap_accounts)} 家客户（{len(customer_gaps)} 个客户×产品组合）的已签单＋预测低于客户目标"]
         if amount_total:
-            parts.append(f"金额缺口合计 {amount_total:.2f} 亿元")
+            parts.append(
+                f"金额目标 {_sum(gap.get('targetAmount') for gap in amount_gaps):.2f} 亿元，"
+                f"已签单 {_sum(gap.get('progressAmount') for gap in amount_gaps) or 0:.2f} 亿元"
+                f"＋预测 {_sum(gap.get('forecastAmount') for gap in amount_gaps) or 0:.2f} 亿元，"
+                f"缺口合计 {amount_total:.2f} 亿元")
         if energy_total:
-            parts.append(f"电量缺口合计 {energy_total:.2f} GWh")
+            parts.append(
+                f"电量目标 {_sum(gap.get('targetEnergy') for gap in energy_gaps):.2f} GWh，"
+                f"已签单 {_sum(gap.get('progressEnergy') for gap in energy_gaps) or 0:.2f} GWh"
+                f"＋预测 {_sum(gap.get('forecastEnergy') for gap in energy_gaps) or 0:.2f} GWh，"
+                f"缺口合计 {energy_total:.2f} GWh")
         evidence = [f_r08]
         for gap in customer_gaps[:8]:
             account_id = gap.get("accountId")
             if account_id:
-                evidence.append(record(f"opp-v2:account:{account_id}", customer=gap.get("accountName"),
+                evidence.append(record(f"opp-v2:account:{account_id}:{gap.get('productType')}",
+                                       customer=gap.get("accountName"), product=gap.get("productName"),
                                        amount=_round(gap.get("amount"), 4),
                                        quantity=_round(gap.get("energy"), 4),
                                        unit="亿元/GWh", value=account_id, name=gap.get("accountName")))
-        risks.append(_risk("RK06", "客户预测不足", level, "RK06 客户预测不足",
-                           "，".join(parts) + "。", ["RK06", "R08"], evidence,
+        name = _risk_name(config, "RK06", "客户预测不足存在缺口")
+        risks.append(_risk("RK06", name, level, f"RK06 {name}",
+                           parts[0] + ("：" + "；".join(parts[1:]) if parts[1:] else "") + "。",
+                           ["RK06", "R08"], evidence,
                            dict(amount=_round(amount_total, 4), energy=_round(energy_total, 4),
-                                count=len(customer_gaps)), []))
+                                count=len(gap_accounts)), []))
 
     # RK07
     if no_opportunity or (not accounts and no_opportunity_count):
         evidence = [f_r09]
         for account in no_opportunity[:10]:
             evidence.append(record(f"opp-v2:account:{account.get('id')}", customer=account.get("name"),
-                                   status="从未建立商机" if any(account is item for item in never_opportunity) else "历史有商机、当前无在推商机",
+                                   status="无关联商机",
                                    value=account.get("id"), name=account.get("name")))
-        description = (f"战略客户名单中有 {no_opportunity_count} 家无商机，其中 {len(never_opportunity)} 家从未建立商机、{len(inactive_opportunity)} 家历史有商机但当前无在推。"
+        description = (f"战略客户中有 {no_opportunity_count} 家没有任何关联商机。"
                        if accounts else f"AP 补充口径显示有 {no_opportunity_count} 家无商机战略客户；客户明细未取得，不能归因。")
-        risks.append(_risk("RK07", "战略客户待突破（无商机）", "高", "RK07 战略客户待突破（无商机）",
+        name = _risk_name(config, "RK07", "战略客户签单存在缺口，且较多待突破（无商机）")
+        risks.append(_risk("RK07", name, "高", f"RK07 {name}",
                            description, ["RK07", "R09"], evidence, dict(count=no_opportunity_count), []))
 
     # RK08
@@ -1705,11 +3009,102 @@ def evaluate(data, config=None, measured=None):
         level = "高" if (affected_amount or 0) >= 10 else "中"
         evidence = [f_p0, f_rk10]
         evidence.extend(top_opps(late_p0))
-        risks.append(_risk("RK10", "商机获取阶段超期", level, "RK10 商机获取阶段超期",
-                           f"{len(late_p0)} 条商机单笔周期超过同产品动态均值 1.5 倍；平均周期 {overall_p0:.1f} 天。",
+        name = _risk_name(config, "RK10", "商机获取阶段超期较多，影响签单")
+        risks.append(_risk("RK10", name, level, f"RK10 {name}",
+                           f"{len(late_p0)} 条商机单笔周期超过同阶段同产品{cycle_basis}平均周期 1.5 倍；"
+                           f"平均周期 {overall_p0:.1f} 天。",
                            ["RK10", "P0-01", "P0-02"], evidence,
                            dict(count=len(late_p0), amount=affected_amount, energy=affected_energy),
                            [opp.get("id") for opp in late_p0]))
+
+    # RK11 (BR-A11): any stage with completed overruns ≥ 50% of its mean.
+    # Only the stage-band ontology provides the six band metrics.
+    severe_hits = ([code for code in STAGE_BAND_CODES
+                    if band_ready and band_meta[code]["severe"] and (stage_bands.get(code) or {}).get("count")]
+                   if band_available else [])
+    if severe_hits:
+        severe_total = stage_bands.get("_severe") or {}
+        if severe_total:
+            # BR-V09: across stages the opportunities are counted once and
+            # their forecast is summed once; stage amounts are not added up.
+            hit_count = severe_total.get("count") or 0
+            hit_amount, hit_energy = severe_total.get("amount"), severe_total.get("energy")
+            hit_stages = severe_total.get("stages") or len(severe_hits)
+            amount_complete = not severe_total.get("missingAmount")
+            missing_amount, missing_energy = severe_total.get("missingAmount"), severe_total.get("missingEnergy")
+        else:
+            hit_count = sum(stage_bands[code]["count"] for code in severe_hits)
+            hit_amount = _sum(stage_bands[code].get("amount") for code in severe_hits)
+            hit_energy = _sum(stage_bands[code].get("energy") for code in severe_hits)
+            hit_stages, amount_complete = len(severe_hits), True
+            missing_amount = _sum(stage_bands[code].get("missingAmount") for code in severe_hits)
+            missing_energy = _sum(stage_bands[code].get("missingEnergy") for code in severe_hits)
+            amount_complete = not missing_amount
+        stages_high = thresholds.get("stageBandStagesHigh")
+        amount_high = thresholds.get("stageBandAmountHigh")
+        if stages_high is not None and hit_stages >= stages_high:
+            level = "高"
+        elif hit_amount is None or not amount_complete:
+            level = ""  # 金额缺失或仅部分合计：等级待核实
+        else:
+            level = "高" if amount_high is not None and hit_amount >= amount_high else "中"
+        # RK11 template (1117 1119, BR-V09): the de-duplicated severe count and
+        # the final forecast, worded by completeness; no algorithm or tail notes.
+        # 2026-11-20 批注: the system has no “已结束” stage, so it is not written.
+        description = (f"{hit_count} 条商机出现严重超期，"
+                       f"{_volume_phrase('金额', hit_amount, '亿元', hit_count, missing_amount)}，"
+                       f"{_volume_phrase('电量', hit_energy, 'GWh', hit_count, missing_energy)}。")
+        evidence = [fid for code in STAGE_BAND_CODES for fid in band_facts[code]]
+        objects = []
+        for code in severe_hits:
+            for opp in stage_bands[code].get("opportunities") or []:
+                if not opp.get("id"):
+                    continue
+                objects.append(opp["id"])
+                if len(evidence) < 30:
+                    evidence.append(record(
+                        f"opp-v2:stage-band:{code}:{opp['id']}", name=opp["id"], product=opp.get("product"),
+                        status=(f"{band_meta[code]['stage']}实际 {opp['days']:.1f} 天，同组均值 {opp['baseline']:.1f} 天"
+                                if opp.get("days") is not None and opp.get("baseline") is not None
+                                else band_meta[code]["stage"]),
+                        value=opp.get("days"), unit="天", amount=opp.get("amount"), quantity=opp.get("energy")))
+        name = _risk_name(config, "RK11", "商机推进阶段周期超均值较多，拖慢签单")
+        risk = _risk("RK11", name, level, f"RK11 {name}", description, ["RK11", *STAGE_BAND_CODES],
+                     evidence, dict(count=hit_count, amount=hit_amount, energy=hit_energy), objects[:40])
+        risks.append(dict(risk, metricDetails=[item for item in band_details
+                                               if item["code"] in SEVERE_BAND_CODES]))
+
+    # Facts the AI cause analysis reads for RK06 / RK11 (C10, R09, P0-09):
+    # the query's headline values and the scalar parts of its detail.
+    for code, unit in (("C10", "亿元"), ("R09", "家"), ("P0-09", "亿元"), (PIPELINE_QUERY[1], "个")):
+        item = ontology_results.get(code) or {}
+        if not item:
+            continue
+        name = (PIPELINE_NAME if code == PIPELINE_QUERY[1]
+                else _text(((config.get("metrics") or {}).get(code) or {}).get("name")) or code)
+        for key, label, value, value_unit in (("AMOUNT", "金额", item.get("amount"), "亿元"),
+                                              ("ENERGY", "电量", item.get("energy"), "GWh"),
+                                              ("COUNT", "数量", item.get("count"), "个"),
+                                              ("RATIO", "占比", (item.get("ratio") * 100) if item.get("ratio") is not None else None, "%")):
+            if value is not None:
+                fact(f"{code}-{key}", f"{name}（{label}）", value, value_unit)
+        detail = item.get("detail") if isinstance(item.get("detail"), dict) else {}
+        for key, value in detail.items():
+            nested = value if isinstance(value, dict) else {key: value}
+            for inner, number in nested.items():
+                if isinstance(number, (int, float)) and not isinstance(number, bool):
+                    label = key if nested is not value else f"{key}·{inner}"
+                    fact(f"{code}-{label}"[:80], f"{name}·{label}", number, "")
+
+    # The ontology's own R09 (储能范围, 截至日无商机战略客户) replaces the card's count.
+    r09 = ontology_results.get("R09") or {}
+    if r09.get("queryStatus") == "ok" and r09.get("count") is not None:
+        evidence_facts["opp-v2:metric:R09"].update(
+            value=int(r09["count"]), source="customer PostgreSQL · ded_public · 本体 R09")
+
+    # Only the risks the current ontology defines reach the card.
+    risk_specs_present = set(config.get("risks") or {})
+    risks = [risk for risk in risks if risk["code"] in risk_specs_present]
 
     # De-duplicate by code and sort by level, then normalised impact and code.
     # Money and energy remain separate fields; this is presentation order only.
@@ -1732,8 +3127,9 @@ def evaluate(data, config=None, measured=None):
             ratios.append(abs(count) / 100.0)
         return max(ratios or [0.0])
 
-    risks = sorted(unique.values(), key=lambda item: (
-        item["levelRank"], -round(impact_ratio(item), 6), item["code"]))
+    configured_risks = set(config.get("risks") or {})
+    risks = sorted((risk for risk in unique.values() if risk["code"] in configured_risks),
+                   key=lambda item: (item["levelRank"], -round(impact_ratio(item), 6), item["code"]))
     for risk in risks:
         risk["id"] = f"opp-v2:risk:{risk['code']}"
         risk["kind"] = "risk_fact"
@@ -1753,9 +3149,6 @@ def evaluate(data, config=None, measured=None):
     strategic_present = any(account.get("tier") == "strategic" for account in accounts)
     strategic_scope = strategic_present or bool(no_opportunity_count) or bool(no_bidding)
     applicable = {
-        "RK04": bool(products["1"].get("pending_count")
-                     or products["1"].get("target_amount") is not None
-                     or products["1"].get("target_energy") is not None),
         "RK05": bool(products["2"].get("pending_count")
                      or products["2"].get("target_amount") is not None
                      or products["2"].get("target_energy") is not None),
@@ -1765,6 +3158,8 @@ def evaluate(data, config=None, measured=None):
         "RK09": bool(valid_bids) or not source_ok("投标"),
         "RK10": bool(opps) or not source_ok("商机预测"),
     }
+    if band_available:
+        applicable["RK11"] = bool(stage_bands) or not source_ok("阶段周期分档")
     risk_candidates = []
     for code, spec in (config.get("risks") or {}).items():
         triggered = triggered_by_code.get(code)
@@ -1794,6 +3189,7 @@ def evaluate(data, config=None, measured=None):
             title=(triggered or {}).get("title") or (spec or {}).get("name") or code,
             description=(triggered or {}).get("description") or (spec or {}).get("description") or "",
             metricCodes=(triggered or {}).get("metricCodes") or [],
+            requiresRuleEvidence=code == "RK11",
             impact=(triggered or {}).get("impact") or {},
             evidenceIds=list(dict.fromkeys(
                 (triggered or {}).get("evidenceIds") or [item["id"] for item in fact_items]))[:20],
@@ -1804,29 +3200,29 @@ def evaluate(data, config=None, measured=None):
     risk_assessments = [_program_risk_assessment(candidate) for candidate in risk_candidates]
 
     # ---- causes -----------------------------------------------------------
-    def acneed_unconfirmed(opp):
-        # Empty/unknown approval is not evidence that customer demand is
-        # unconfirmed.  Only explicit non-pass states may become RC01/RC07.
-        return opp.get("acneed") in {"1", "2", "4", "5"}
-
-    strategic_p0 = [opp for opp in unsigned if opp.get("tier") == "strategic" and opp.get("stage") == "11" and acneed_unconfirmed(opp)]
+    # BR-C01: C01 no longer filters on demand confirmation (that is a drill-
+    # down).  BR-C07: C06 is a non-focus, P0, unsigned opportunity whose
+    # new_demandinput = 0; an empty value is not evidence either way.
+    strategic_p0 = [opp for opp in unsigned if opp.get("tier") == "strategic" and opp.get("stage") == "11"
+                    and _in_storage(opp)]
     p2_late = [opp for opp in unsigned if opp.get("stage") == "13" and opp in late_p2]
     p2_late = list({opp.get("id"): opp for opp in p2_late if opp.get("id")}.values())
     focus_ratio = _div(focus_amount, unsigned_amount) if unsigned_amount else None
     rest_amount = (unsigned_amount - (focus_amount or 0)) if unsigned_amount is not None else None
     rest_ratio = _div(rest_amount, unsigned_amount) if unsigned_amount else None
-    rest_p0 = [opp for opp in unsigned if opp.get("tier") == "general" and opp.get("stage") == "11" and acneed_unconfirmed(opp)]
+    rest_p0 = [opp for opp in unsigned if opp.get("tier") not in {"strategic", "priority"}
+               and opp.get("stage") == "11" and opp.get("demandInput") == "0" and _in_storage(opp)]
     product_pending_ratio = {}
     for key in ("1", "2"):
         bucket = products[key]
         product_pending_ratio[key] = _div(bucket.get("pending_amount"), bucket.get("total_amount")) if bucket.get("total_amount") else None
 
     activity_config = (config.get("overrides") or {}).get("recentActivity") or {}
-    try:
-        recent_days = max(1, min(int(activity_config.get("windowDays") or 90), 730))
-    except (TypeError, ValueError):
-        recent_days = 90
-    recent_floor = measured - timedelta(days=recent_days)
+    window_days = _number(activity_config.get("windowDays"))
+    recent_days = (max(1, min(int(window_days), 730))
+                   if window_days is not None else None)
+    recent_floor = (measured - timedelta(days=recent_days)
+                    if recent_days is not None else None)
 
     def recent_activity(account):
         dates = [
@@ -1835,11 +3231,16 @@ def evaluate(data, config=None, measured=None):
             _day(account.get("latestLeadAt")),
             _day(account.get("latestLeadProgressAt")),
         ]
+        if recent_floor is None:
+            return False
         active_dates = [item for item in dates if item and item <= measured]
         return any(item >= recent_floor for item in active_dates)
 
-    no_recent_activity = [account for account in no_opportunity if not recent_activity(account)]
-    activity_source_ready = bool(activity_config) and accounts_complete
+    activity_source_ready = (bool(activity_config) and accounts_complete
+                             and recent_floor is not None)
+    no_recent_activity = ([account for account in no_opportunity
+                           if not recent_activity(account)]
+                          if activity_source_ready else [])
 
     candidates = {}
     if strategic_p0:
@@ -1848,7 +3249,7 @@ def evaluate(data, config=None, measured=None):
         candidates["RC01"] = dict(
             kind="verified", status="supported", stage="opportunity",
             title="战略客户需求确认未落实",
-            description=f"{len(strategic_p0)} 条战略客户 P0 商机合同未确认且客户需求审核未通过，涉及" +
+            description=f"{len(strategic_p0)} 条战略客户 P0 商机尚未签单，涉及" +
                         (f"预测金额 {amount:.2f} 亿元" if amount else "预测量待补") +
                         (f"、预测电量 {energy:.2f} GWh" if energy else "") + "。",
             evidence=[f_r04_count, f_r04_a, f_r04_e] + top_opps(strategic_p0, 6),
@@ -1867,9 +3268,10 @@ def evaluate(data, config=None, measured=None):
             risks={"RK04", "RK05"} & {risk["code"] for risk in risks},
         )
     concentration = {key: ratio for key, ratio in product_pending_ratio.items()
-                     if ratio is not None and ratio >= thresholds["productPendingRatio"]}
+                     if ratio is not None and thresholds["productPendingRatio"] is not None
+                     and ratio >= thresholds["productPendingRatio"]}
     if concentration:
-        parts = [f"{_PRODUCT_NAMES.get(key, key)} 待签占比 {ratio * 100:.1f}%" for key, ratio in concentration.items()]
+        parts = [f"{_product_name(key, config)} 待签占比 {ratio * 100:.1f}%" for key, ratio in concentration.items()]
         candidates["RC05"] = dict(
             kind="structure", status="hypothesis", stage="opportunity",
             title="产品结构待签集中",
@@ -1877,20 +3279,22 @@ def evaluate(data, config=None, measured=None):
             evidence=[f_r05_a, f_r05_e, f_r06_a, f_r06_e],
             risks={"RK04", "RK05"} & {risk["code"] for risk in risks},
         )
-    if focus_ratio is not None and focus_ratio < thresholds["focusTrackingRatio"] and unsigned_amount:
+    if (focus_ratio is not None and thresholds["focusTrackingRatio"] is not None
+            and focus_ratio < thresholds["focusTrackingRatio"] and unsigned_amount):
         candidates["RC06"] = dict(
             kind="verified", status="supported", stage="opportunity",
             title="重点跟踪商机承接不足",
-        description=f"重点跟踪合同未确认商机占全部合同未确认预测 {focus_ratio * 100:.1f}%，低于 {thresholds['focusTrackingRatio'] * 100:.0f}% 阈值。",
+        description=f"重点跟踪未签单商机占全部未签单预测 {focus_ratio * 100:.1f}%，低于 {thresholds['focusTrackingRatio'] * 100:.0f}% 阈值。",
             evidence=[f_r04_a, f_r04_e, f_r02_a, f_r02_e],
             risks={"RK01", "RK02"} & {risk["code"] for risk in risks},
         )
-    if rest_ratio is not None and rest_ratio >= thresholds["otherPendingRatio"] and rest_p0:
+    if (rest_ratio is not None and thresholds["otherPendingRatio"] is not None
+            and rest_ratio >= thresholds["otherPendingRatio"] and rest_p0):
         amount = _sum(opp.get("forecastAmount") for opp in rest_p0)
         candidates["RC07"] = dict(
             kind="verified", status="supported", stage="opportunity",
             title="其余商机需求未确认",
-            description=f"一般客户合同未确认预测占比 {rest_ratio * 100:.1f}%，其中 {len(rest_p0)} 条 P0 商机需求审核未通过" +
+            description=f"一般客户未签单预测占比 {rest_ratio * 100:.1f}%，其中 {len(rest_p0)} 条 P0 商机未录入客户需求" +
                         (f"，涉及金额 {amount:.2f} 亿元" if amount else "") + "。",
             evidence=[f_r02_a, f_r02_e] + top_opps(rest_p0, 6),
             risks={"RK01", "RK02", "RK03"} & {risk["code"] for risk in risks},
@@ -1901,11 +3305,28 @@ def evaluate(data, config=None, measured=None):
             title="商机获取环节卡点",
             description=f"{len(late_p0)} 条商机 P0 周期超过动态均值 1.5 倍；细分卡点缺少结构化事件字段，仅作环节定位。",
             evidence=[f_p0, f_rk10] + top_opps(late_p0, 6),
-            risks={"RK01", "RK10"} & {risk["code"] for risk in risks},
+            risks={"RK01", "RK10", "RK11"} & {risk["code"] for risk in risks},
         )
-    if no_opportunity and no_recent_activity:
+    # RK11's stage causes: the stage overrun is established, the sub-step is
+    # located by the model (BR-C08 / BR-C10 / BR-C11).
+    for cause, severe, title in (("RC08", "R13", "商机获取环节卡点"), ("RC10", "R15", "技术交流环节卡点"),
+                                 ("RC11", "R17", "方案推动环节卡点")):
+        item = stage_bands.get(severe) or {}
+        if not (band_ready and item.get("count")):
+            continue
+        if cause in candidates:
+            candidates[cause]["evidence"] = list(candidates[cause]["evidence"]) + band_facts[severe]
+            continue
+        candidates[cause] = dict(
+            kind="structure", status="hypothesis", stage="opportunity", title=title,
+            description=(f"{item['count']} 条已结束商机的{band_meta[severe]['stage']}阶段周期超同组动态均值 50% 及以上；"
+                         "细分卡点缺少结构化事件字段，仅作环节定位。"),
+            evidence=list(band_facts[severe]),
+            risks={"RK11"} & {risk["code"] for risk in risks},
+        )
+    if no_opportunity:
         activity_evidence = [f_r09]
-        for account in no_recent_activity[:8]:
+        for account in (no_recent_activity or [])[:8]:
             activity_evidence.append(record(
                 f"opp-v2:account:{account.get('id')}:activity",
                 customer=account.get("name"),
@@ -1964,6 +3385,17 @@ def evaluate(data, config=None, measured=None):
                     break
         if not candidates["RC02"]["evidence"]:
             candidates["RC02"]["evidence"] = [f_r10]
+
+    cause_outcomes = _cause_rule_outcomes(
+        candidates=candidates, data=data, thresholds=thresholds, source_ok=source_ok,
+        unsigned=unsigned, opps=opps, late_p0=late_p0, overall_p0=overall_p0,
+        p2_mean_known=bool(late_p2) or any(opp.get("stage") == "13" for opp in opps),
+        focus_ratio=focus_ratio, rest_ratio=rest_ratio,
+        product_pending_ratio=product_pending_ratio, no_opportunity=no_opportunity,
+        activity_source_ready=activity_source_ready, progress=progress,
+        strategic_pending=[opp for opp in opps if opp.get("tier") == "strategic"
+                           and opp.get("bidding") in {"no", "ambiguous"}],
+        record=record, fact=fact, stage_bands=stage_bands if band_ready else None)
 
     # Candidate risks are always intersected with the reviewed
     # risk→cause link table.  The workbook's cause sheet still lists doubtful
@@ -2121,14 +3553,14 @@ def evaluate(data, config=None, measured=None):
     dimensions = dimensions[:4]
 
     summary_parts = []
-    if target_amount is not None and total_amount is not None:
+    if gap_amount is not None:
         summary_parts.append(
-            f"年度目标 {target_amount:.2f} 亿元，商机获取 {total_amount:.2f} 亿元，"
-            f"缺口 {target_amount - total_amount:.2f} 亿元")
-    elif target_energy is not None and total_energy is not None:
+            f"年度目标 {target_amount:.2f} 亿元，已签单 {cover['progress_amount']:.2f} 亿元，剩余预测 "
+            f"{cover['forecast_amount']:.2f} 亿元，全年缺口 {gap_amount:.2f} 亿元")
+    elif gap_energy is not None:
         summary_parts.append(
-            f"年度电量目标 {target_energy:.2f} GWh，商机获取 {total_energy:.2f} GWh，"
-            f"缺口 {target_energy - total_energy:.2f} GWh")
+            f"年度电量目标 {target_energy:.2f} GWh，已签单 {cover['progress_energy']:.2f} GWh，剩余预测 "
+            f"{cover['forecast_energy']:.2f} GWh，全年缺口 {gap_energy:.2f} GWh")
     for risk in displayed[:2]:
         description = re.sub(r"\bRK\d+\b\s*", "", risk.get("description") or "").strip("。； ")
         if any(token in description for token in ("口径", "证据", "字段", "取数", "排查")):
@@ -2147,11 +3579,28 @@ def evaluate(data, config=None, measured=None):
                              else (risk.get('name') or "商机风险"))
     summary = ("；".join(part for part in summary_parts if part).rstrip("。；") + "。"
                if summary_parts else
-               "本期未发现需要优先处置的商机风险，合同未确认与预测差异继续按证据跟踪。")
+               "本期未发现需要优先处置的商机风险，未签单与预测差异继续按证据跟踪。")
     summary = re.sub(r"\s+", " ", summary)[:240]
 
     data_issues = []
     caliber_notes = []
+    # The bid part can be excluded from the ontology config; then no bid
+    # wording is published either.
+    bid_enabled = bool({"RK08", "RK09"} & set(config.get("risks") or {}))
+    if not strategic_ok:
+        data_issues.append(
+            "战略客户名单未配置：" + strategic_reason +
+            f"；战略客户数量、无商机{'及未投标' if bid_enabled else ''}判断未执行，不按客户等级推算。")
+    if strategic_ok and recent_floor is None:
+        data_issues.append("本体 BR-C09 未定义“近期”窗口，战略客户开拓原因的近期活动判断未执行。")
+    if not annual_ok:
+        data_issues.append(
+            "本体 R03 全年覆盖预测（进度＋预测）未取得：商机预测缺口、全年金额覆盖率、PACK 全年目标缺口与客户缺口未判定。")
+    elif not annual_accounts_ok:
+        data_issues.append("全年覆盖预测的客户明细未完整返回：客户预测缺口未判定。")
+    if total_energy is None and total_amount is not None:
+        data_issues.append(
+            f"本体 B02 电量口径 {energy_field} 本次没有有效值；电量相关阈值和风险未判定。")
     if data.get("errors"):
         data_issues.append("部分可选查询未返回：" + "、".join(sorted({item.get('stage') or item.get('code') or '未知' for item in data["errors"]})))
     if aggregate_mode and not aggregate_ready:
@@ -2162,27 +3611,30 @@ def evaluate(data, config=None, measured=None):
             "商机月度明细达到行数上限；明细仅用于展示，金额、电量、合同、产品、客户规则采用全量聚合；逐条周期和项目进展规则未判定。")
     if not all_opps_complete:
         data_issues.append(
-            "全部商机明细达到行数上限；战略客户无商机、未投标等逐客户判断未执行，避免把截断样本当成全量。")
-    if not bids_complete:
+            f"全部商机明细达到行数上限；战略客户无商机{'、未投标' if bid_enabled else ''}等逐客户判断未执行，避免把截断样本当成全量。")
+    if bid_enabled and not bids_complete:
         data_issues.append("投标明细达到行数上限；投标周期和投标中项目相关规则未判定。")
     caliber_notes.extend([
-        "合同签订按 new_contractconfirmation 判断；签订日期字段实库为空，不能用日期推断。",
-        "签单进度按已确认签订覆盖率计算（合同已确认商机预测 ÷ 目标）；合同状态未知不计入已签或未签，也不单独触发进度滞后。",
-        "目标表按行求和，未按客户或产品去重；目标表缺少经验证的业务唯一键。",
-        "预测电量使用 new_orderforecast_qty（kWh）换算 GWh；本体登记的 new_forcastpower 实库为空。",
-        "项目阶段按 11~15 映射 P0~P4；其他枚举不推断。投标关联仅使用去首尾空格后的精确名称，同名歧义不判未投标。",
-        "RC04 产品部销售缺口需跨发货环节实际销售，本次不把不可得数据推成原因。",
-        "动态均值只取本年度进入该阶段、同产品类型、截至测量日的有效商机；缺进入时间或时间倒置的记录已排除。",
-        "建议中的责任角色与期限为模板草稿，须人工确认后才能下发任务令。",
+        "签单按本体 BR-Q02 判断：商机经订单明细关联到订单即已签单，否则未签单。",
+        "签单进度按签单达成率计算（已签单商机预测 ÷ 年度目标，金额、电量分别计算），与年度时间进度比较；"
+        "全年金额覆盖率 =（进度 ＋ 预测）÷ 年度目标。",
+        "缺口类风险（商机预测覆盖不足、PACK 签单缺口、客户预测不足）统一按 缺口 = 目标 −（进度 ＋ 预测）计算："
+        "进度为观察月以前已签单商机预测，预测为观察月至 12 月全部商机预测，取本体 R03 全年覆盖预测分支。",
+        "目标按本体 B01：同一商机（商机为空时按目标 ID）同一年度只取最新一条，再按客户、产品汇总。",
+        f"预测电量按本体 B02 使用 {energy_field}"
+        + ("（预测金额 ÷ 瓦时单价）" if _text(energy_cfg.get("mode")) == "amount_div_price" else f"（{energy_unit}）")
+        + f"换算 {energy_cfg.get('outputUnit') or 'GWh'}。",
+        "项目阶段、产品类型与客户等级按本体维度派生规则映射；其他枚举不推断。"
+        + ("投标关联按本体 BR-Q07 使用商机名称与投标项目名称原值精确匹配；同名歧义不判未投标。"
+           if bid_enabled else ""),
+        "根因由模型对本轮已成立风险及其指标结果做全局分析得出（本体 BR-L01），不匹配本体根因库，均需人工核实。",
+        "动态均值按本体 BR-Q06 执行：" + (clean_cycle_sample or "样本范围未提供") + "。",
+        "建议中的责任角色与期限为模型给出的建议值，须人工确认后才能下发任务令。",
     ])
     if unknown_contract_count:
         data_issues.append(
-            f"{unknown_contract_count} 条商机合同状态未知，涉及预测金额 {unknown_amount or 0:.2f} 亿元、"
+            f"{unknown_contract_count} 条商机签单状态未知，涉及预测金额 {unknown_amount or 0:.2f} 亿元、"
             f"电量 {unknown_energy or 0:.2f} GWh；未知单列，既不计入明确未确认，也不视为已签。")
-    if (total_amount is not None and amount_coverage is not None and amount_coverage < 0.8):
-        data_issues.append(
-            f"正式订单金额覆盖率 {amount_coverage * 100:.1f}%，缺失的正式金额未补成预测金额；"
-            "全期间预测金额仅作参考，不替代 B02 参与规则。")
     limitations.extend(data_issues)
     limitations.extend(caliber_notes)
 
@@ -2214,6 +3666,8 @@ def evaluate(data, config=None, measured=None):
         excludedRiskCodes=[item["code"] for item in risk_assessments if not item.get("include")],
         modelExcludedRiskCodes=[],
         ontologyVersion=config.get("version"),
+        ontologyTrace=_ontology_trace(config),
+        queryCatalog=deepcopy(data.get("queryCatalog") or []),
         sourceConfigDigest=config_digest(),
         measurementDate=data.get("measurementDate"),
     )
@@ -2227,7 +3681,25 @@ def evaluate(data, config=None, measured=None):
         evidenceIds=list(dict.fromkeys(candidate.get("evidence") or []))[:20],
         riskCodes=sorted(candidate.get("risks") or []),
         missingEvidence=list(candidate.get("missingEvidence") or []),
+        ruleStatus="triggered",
     ) for code, candidate in sorted(candidates.items())]
+    # The ontology's risk→cause chain is model context even when a cause rule
+    # did not fire: the model may still find that cause in this round's
+    # evidence, citing the linked risk's evidence.  Rule outcome stays visible.
+    for code, spec in sorted((config.get("causes") or {}).items()):
+        if code in candidates:
+            continue
+        linked = sorted(allowed_by_cause.get(code, set()) & active_risk_codes)
+        if not linked:
+            continue
+        cause_candidates.append(dict(
+            code=code, title=spec.get("name") or code,
+            description="；".join(_text(part) for part in (
+                spec.get("condition"), spec.get("aiFocus")) if _text(part) and _text(part) != "—"),
+            kind="hypothesis", status="hypothesis",
+            stage=_CAUSE_STAGE.get(code, "opportunity"), evidenceIds=[],
+            riskCodes=linked, missingEvidence=[], ruleStatus="not_triggered",
+        ))
     advice_candidates = []
     risk_by_code = {risk["code"]: risk for risk in risks}
     cause_candidate_by_code = {item["code"]: item for item in cause_candidates}
@@ -2270,6 +3742,14 @@ def evaluate(data, config=None, measured=None):
             riskCodes=sorted(risk_codes),
             evidenceIds=evidence_ids,
         ))
+    # Facts of excluded ontology metrics (e.g. the bid part) are not published.
+    excluded_metrics = set((config.get("excluded") or {}).get("metrics") or [])
+    if {"R11", "S03"} & excluded_metrics:
+        excluded_metrics |= {"S03-P1", "S03-P2", "BID-AMBIGUOUS"}
+    for fact_code in excluded_metrics:
+        evidence_facts.pop(f"opp-v2:metric:{fact_code}", None)
+    cause_outcomes = {code: value for code, value in cause_outcomes.items()
+                      if code in (config.get("causes") or {})}
     fact_list = list(evidence_facts.values())
     evidence_id_set = {str(item.get("id")) for key in ("facts", "records", "evidence")
                        for item in (fact_list if key == "facts" else
@@ -2279,7 +3759,41 @@ def evaluate(data, config=None, measured=None):
         facts=len(fact_list), records=len(records), referenced=len(evidence_refs),
         distinct=len(evidence_id_set),
     )
+    metric_values = dict(
+        B01=dict(amount=target_amount, energy=target_energy),
+        B02=dict(amount=total_amount, energy=total_energy),
+        R01=dict(amount=gap_amount, energy=gap_energy, rateAmount=gap_rate_amount, rateEnergy=gap_rate_energy,
+                 targetAmount=target_amount, targetEnergy=target_energy,
+                 progressAmount=cover["progress_amount"], progressEnergy=cover["progress_energy"],
+                 forecastAmount=cover["forecast_amount"], forecastEnergy=cover["forecast_energy"]),
+        R02=dict(amount=unsigned_amount, energy=unsigned_energy,
+                 unknownAmount=unknown_amount, unknownEnergy=unknown_energy,
+                 confirmedAmount=confirmed_amount, confirmedEnergy=confirmed_energy),
+        R03=dict(lagAmount=lag_amount, lagEnergy=lag_energy,
+                 signProgressAmount=sign_progress_amount, signProgressEnergy=sign_progress_energy,
+                 annualCoverageRateAmount=coverage_rate_amount, annualCoverageFloor=coverage_floor,
+                 timeProgress=time_progress),
+        R04=dict(count=focus_count, amount=focus_amount, energy=focus_energy),
+        R05=dict(amount=products["1"]["pending_amount"], energy=products["1"]["pending_energy"]),
+        R06=dict(amount=products["2"]["pending_amount"], energy=products["2"]["pending_energy"],
+                 targetAmount=products["2"]["target_amount"], targetEnergy=products["2"]["target_energy"],
+                 progressAmount=products["2"]["cover"]["progress_amount"],
+                 forecastAmount=products["2"]["cover"]["forecast_amount"],
+                 gapRateAmount=products["2"]["annual_gap_rate_amount"],
+                 gapRateEnergy=products["2"]["annual_gap_rate_energy"]),
+        R08=r08_metric or dict(count=len(gap_accounts), pairs=len(customer_gaps)),
+        R09=dict(count=no_opportunity_count),
+        R10=dict(count=len(no_bidding)),
+        R11=dict(count=len(in_progress_bids)),
+        S03=bid_average, P0=overall_p0, P2=overall_p2,
+        bidAmbiguous=len(ambiguous_bid_names),
+    )
+    for metric_code in excluded_metrics:
+        metric_values.pop(metric_code, None)
+    if "S03" in excluded_metrics:
+        metric_values.pop("bidAmbiguous", None)
     return dict(
+        causeOutcomes=cause_outcomes,
         ruleOutcomes=deepcopy(risk_candidates),
         riskCandidates=deepcopy(risk_candidates),
         riskAssessments=deepcopy(risk_assessments),
@@ -2295,27 +3809,7 @@ def evaluate(data, config=None, measured=None):
             periods=[data.get("period")],
             dataAsOf=data.get("measurementDate"),
         ),
-        metrics=dict(
-            B01=dict(amount=target_amount, energy=target_energy),
-            B02=dict(amount=total_amount, energy=total_energy),
-            R01=dict(amount=gap_amount, energy=gap_energy),
-            R02=dict(amount=unsigned_amount, energy=unsigned_energy,
-                     unknownAmount=unknown_amount, unknownEnergy=unknown_energy,
-                     confirmedAmount=confirmed_amount, confirmedEnergy=confirmed_energy),
-            R03=dict(lagAmount=lag_amount, lagEnergy=lag_energy,
-                     signProgressAmount=sign_progress_amount, signProgressEnergy=sign_progress_energy,
-                     confirmedCoverageAmount=sign_progress_amount, confirmedCoverageEnergy=sign_progress_energy,
-                     timeProgress=time_progress),
-            R04=dict(count=focus_count, amount=focus_amount, energy=focus_energy),
-            R05=dict(amount=products["1"]["pending_amount"], energy=products["1"]["pending_energy"]),
-            R06=dict(amount=products["2"]["pending_amount"], energy=products["2"]["pending_energy"]),
-            R08=dict(count=len(customer_gaps)),
-            R09=dict(count=no_opportunity_count, never=len(never_opportunity), inactive=len(inactive_opportunity)),
-            R10=dict(count=len(no_bidding)),
-            R11=dict(count=len(in_progress_bids)),
-            S03=bid_average, P0=overall_p0, P2=overall_p2,
-            bidAmbiguous=len(ambiguous_bid_names),
-        ),
+        metrics=metric_values,
         risks=risks,
         causes=cause_items,
         recommendations=recommendations,
@@ -2323,75 +3817,213 @@ def evaluate(data, config=None, measured=None):
     )
 
 
-def default_text_interpreter(payload):
-    """Use one deployment-model call to produce the card's analysis text.
+def _json_candidate(text):
+    """Extract the first JSON object from a model response."""
+    text = str(text or "").strip().lstrip("\ufeff")
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    if fenced:
+        text = fenced.group(1).strip()
+    start = text.find("{")
+    if start < 0:
+        return ""
+    try:
+        _, end = json.JSONDecoder().raw_decode(text[start:])
+        return text[start:start + end]
+    except json.JSONDecodeError:
+        end = text.rfind("}")
+        return text[start:end + 1] if end >= start else text[start:]
 
-    Rules and numeric facts are already settled by code.  The model receives
-    every triggered rule, ontology-approved cause/advice candidate and compact
-    evidence, then writes the summary, risk explanation, causes and advice.
-    The caller validates every returned code, number, evidence id and relation
-    before the text can replace the deterministic fallback.
-    """
-    from ..llm import provider
-    from ..llm.registry import get_default_model_key
+
+def _decode_model_json(text, *, stop_reason=""):
+    candidate = _json_candidate(text)
+    if not candidate:
+        raise ModelJSONOutputError("模型未返回 JSON", raw_text=text, stop_reason=stop_reason)
+    try:
+        value = json.loads(candidate)
+    except json.JSONDecodeError as first:
+        # A trailing comma is a common LLM formatting error and can be
+        # repaired without changing any facts or codes.
+        cleaned = re.sub(r",\s*([}\]])", r"\1", candidate)
+        try:
+            value = json.loads(cleaned)
+        except json.JSONDecodeError:
+            raise ModelJSONOutputError(
+                f"模型 JSON 解析失败：{type(first).__name__}: {first}",
+                raw_text=candidate, stop_reason=stop_reason,
+            ) from first
+    if not isinstance(value, dict):
+        raise ModelJSONOutputError("模型 JSON 不是对象", raw_text=candidate, stop_reason=stop_reason)
+    return value
+
+
+def _looks_truncated_json(text):
+    """Detect an unterminated object/string without trusting finish_reason."""
+    text = str(text or "")
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+    return in_string or depth > 0
+
+
+# Optional per-analysis list of model calls; a caller sets it to collect a trace.
+_CALL_TRACE = contextvars.ContextVar("opportunity_model_call_trace", default=None)
+
+
+class ModelEmptyResponse(RuntimeError):
+    """The model stream ended without any answer text."""
+
+    def __init__(self, message, *, stop_reason="", finish_reason="", usage=None,
+                 reasoning_chars=0, elapsed=0.0, max_tokens=0, timeout=0, tool_calls=()):
+        super().__init__(message)
+        self.tool_calls = list(tool_calls)
+        self.stop_reason = stop_reason
+        self.finish_reason = finish_reason
+        self.usage = dict(usage or {})
+        self.reasoning_chars = reasoning_chars
+        self.elapsed = elapsed
+        self.max_tokens = max_tokens
+        self.timeout = timeout
+
+
+def _read_model_stream(provider, messages, system_prompt, key, *, max_tokens, timeout,
+                       step="生成分析"):
     from ..llm.runtime_config import request_config
 
-    system_prompt = (
-        "你是证据约束的商机经营分析助手。程序已按本体规则完成阈值和数值计算，"
-        "输入中的 ruleOutcomes 是全部本体候选风险及其 "
-        "ruleStatus=triggered/not_triggered/insufficient/not_applicable，"
-        "causeCandidates/adviceCandidates 是允许使用的原因和建议边界。"
-        "你的任务是结合 facts、records、progressSamples 判断风险证据是否充分、哪些只是结构表现，"
-        "并生成摘要、风险说明、原因和建议。不得新增风险、原因或建议代码，不得猜测或重算数字，"
-        "不得引用输入之外的证据编号。数字只能原样引用输入中出现的值。只返回 JSON："
-        '{"summary":"不超过220字的业务经营摘要",'
-        '"risks":[{"code":"RK01","include":true,"classification":"confirmed|structural|insufficient|not_applicable",'
-        '"description":"不超过320字","evidenceIds":["支持证据编号"],'
-        '"opposingEvidenceIds":["反对或反例证据编号"]}],'
-        '"causes":[{"code":"RC01","description":"不超过160字",'
-        '"riskCodes":["RK01"],"evidenceIds":["输入中的证据编号"]}],'
-        '"advice":[{"code":"AC01","action":"不超过64字",'
-        '"riskCodes":["RK01"],"causeCodes":["RC01"],"evidenceIds":["输入中的证据编号"]}]}。'
-        "每个 risk 的 code 必须来自 ruleOutcomes。只有 ruleStatus=triggered 且 classification=confirmed 时 include 才能为 true；"
-        "structural、insufficient、not_applicable 必须 include=false。数值规则未命中的风险不得被模型改判为成立。"
-        "必须对 ruleOutcomes 中的每一条风险恰好返回一次判断，不得遗漏或重复；覆盖不足视为模型分析未完成。"
-        "成立的风险至少引用一条支持证据；opposingEvidenceIds 记录与该判断相反或限制结论的证据，必须来自输入事实、记录或进展。"
-        "每个 cause 必须来自 causeCandidates，riskCodes 必须是该原因允许关联且本次包含的风险。"
-        "每个 advice 必须来自 adviceCandidates，必须绑定其允许的 causeCodes/riskCodes。"
-        "原因必须说明证据中已出现的商务、技术或流程卡点；建议必须给出可核对的对象和动作，"
-        "优先沿用候选中的作用对象、目标值、验收标准、跟踪指标和原始期限表达。"
-        "summary 只写主要经营问题、影响范围、最重要的数字和推进重点，不罗列全部风险；"
-        "不得出现 RK/RC/BR/DS/AC 编码、规则核验、阈值、口径、证据、取数、字段缺失、排查、校验等实现说明。"
-        "不得使用‘逾期未完成’表述。"
-    )
     events = []
-    key = get_default_model_key()
+    stream_error = None
+    started = time.monotonic()
     try:
-        max_tokens = int(os.environ.get("COCKPIT_OPPORTUNITY_V2_MODEL_MAX_TOKENS", "12000"))
-    except ValueError:
-        max_tokens = 12000
-    max_tokens = max(1200, min(max_tokens, 32000))
-    with request_config(thinking=False, request_timeout=max(15, min(
-            int(os.environ.get("COCKPIT_OPPORTUNITY_V2_MODEL_TIMEOUT_SECONDS", "60")), 120))):
-        for event in provider.stream_message(
-            [dict(role="user", content=json.dumps(payload, ensure_ascii=False))],
-            system_prompt, None, key, max_tokens=max_tokens, temperature=0, thinking=False,
-        ):
-            events.append(event)
+        from ..llm.context_budget import cockpit_context_limit
+        with request_config(thinking=False, request_timeout=timeout,
+                            context_limit=cockpit_context_limit(),
+                            min_output_tokens=min(max_tokens, 400)):
+            # An empty allowlist means "no tools".  ``None`` would expose every
+            # registered tool and let the model answer with a tool call
+            # instead of the JSON analysis this step expects.
+            for event in provider.stream_message(
+                    messages, system_prompt, [], key,
+                    max_tokens=max_tokens, temperature=0, thinking=False):
+                events.append(event)
+    except Exception as exc:  # noqa: BLE001 - keep a partially received answer
+        stream_error = exc
+    elapsed = time.monotonic() - started
+    text = "".join(event.get("text", "") for event in events
+                   if event.get("type") == "text_delta").strip()
+    reasoning_chars = sum(len(event.get("text") or "") for event in events
+                          if event.get("type") in {"thinking_block", "thinking_delta"})
     errors = [event.get("error", "") for event in events if event.get("type") == "error"]
+    trace = _CALL_TRACE.get()
+    if trace is not None:
+        last_end = next((event for event in reversed(events)
+                         if event.get("type") == "message_end"), {})
+        trace.append(dict(
+            step=step, route=_text(key), elapsedSeconds=round(elapsed, 1),
+            timeoutSeconds=timeout, maxTokens=max_tokens,
+            finishReason=_text(last_end.get("finish_reason")),
+            stopReason=_text(last_end.get("stop_reason")),
+            usage=dict(last_end.get("usage") or {}),
+            ended=bool(last_end), textChars=len(text), reasoningChars=reasoning_chars,
+            toolCalls=[dict(name=_text(event.get("name")),
+                            input=json.dumps(event.get("input") or {}, ensure_ascii=False,
+                                             default=str)[:200])
+                       for event in events if event.get("type") == "tool_use_end"],
+            error=(_text(errors[-1]) if errors else
+                   f"{type(stream_error).__name__}: {stream_error}" if stream_error else ""),
+            textHead=text[:600], textTail=text[-300:] if len(text) > 900 else "",
+        ))
     if errors:
+        if text:
+            raise ModelJSONOutputError(
+                f"模型流返回错误，已保留部分正文：{errors[-1]}",
+                raw_text=text, stop_reason="stream_error",
+            )
         raise RuntimeError(errors[-1])
-    text = "".join(event.get("text", "") for event in events if event.get("type") == "text_delta").strip()
-    if not text or not any(event.get("type") == "message_end" for event in events):
-        raise RuntimeError("模型未返回完整文本")
-    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
-    raw = fenced.group(1) if fenced else text[text.find("{"):text.rfind("}") + 1]
-    if not raw:
-        raise RuntimeError("模型未返回 JSON")
-    value = json.loads(raw)
-    if not isinstance(value, dict):
-        raise RuntimeError("模型 JSON 不是对象")
-    return value
+    if stream_error is not None:
+        if text:
+            raise ModelJSONOutputError(
+                f"模型流中断，已保留部分正文：{type(stream_error).__name__}: {stream_error}",
+                raw_text=text, stop_reason="stream_error",
+            ) from stream_error
+        raise stream_error
+    ends = [event for event in events if event.get("type") == "message_end"]
+    end = ends[-1] if ends else {}
+    if not text:
+        stop = str(end.get("stop_reason") or "")
+        finish = str(end.get("finish_reason") or "")
+        usage = end.get("usage") or {}
+        tool_calls = list(dict.fromkeys(
+            _text(event.get("name")) for event in events
+            if event.get("type") in {"tool_use_start", "tool_use_end"} and event.get("name")))
+        facts = [f"结束原因 {finish or stop or '无（流没有正常结束）'}",
+                 *([f"模型发起工具调用 {'、'.join(tool_calls)}"] if tool_calls else []),
+                 f"推理内容 {reasoning_chars} 字",
+                 f"输出 token {usage.get('output_tokens', '未知')} / 上限 {max_tokens}",
+                 f"输入 token {usage.get('input_tokens', '未知')}",
+                 f"耗时 {elapsed:.1f} 秒"]
+        raise ModelEmptyResponse(
+            "模型未返回正文（" + "，".join(facts) + "）",
+            stop_reason=stop, finish_reason=finish, usage=usage,
+            reasoning_chars=reasoning_chars, elapsed=elapsed,
+            max_tokens=max_tokens, timeout=timeout, tool_calls=tool_calls)
+    if not ends:
+        raise ModelJSONOutputError(
+            "模型流缺少结束事件，已保留部分正文",
+            raw_text=text, stop_reason="stream_error",
+        )
+    return text, str(end.get("stop_reason") or ""), end.get("usage") or {}
+
+
+_MODEL_KEY_ENV = "COCKPIT_OPPORTUNITY_V2_MODEL_KEY"
+_MODEL_TIMEOUT_ENV = "COCKPIT_OPPORTUNITY_V2_MODEL_TIMEOUT_SECONDS"
+_DEFAULT_MODEL_TIMEOUT_SECONDS = 180
+_MAX_MODEL_TIMEOUT_SECONDS = 180
+
+
+def _model_candidate_keys():
+    """Use only the deployment-configured model, with an optional env override.
+
+    The model id lives in ``TEAM_MODEL`` / the provider configuration, never in
+    this module.  ``COCKPIT_OPPORTUNITY_V2_MODEL_KEY`` can pin a registry key
+    or a model id when the configured route cannot disable thinking.
+    """
+    from ..llm.registry import ensure_team_model, get_default_model_key, get_model
+
+    explicit = os.environ.get(_MODEL_KEY_ENV, "").strip()
+    if explicit:
+        return [explicit] if get_model(explicit) else [ensure_team_model(explicit)]
+    return [get_default_model_key()]
+
+
+def _model_route_name(key):
+    try:
+        from ..llm.registry import get_model
+        return _text((get_model(key) or {}).get("model_id")) or _text(key)
+    except Exception:  # noqa: BLE001 - context is best effort
+        return _text(key)
+
+
+def _annotate_model_error(exc, key, messages, started, timeout, max_tokens):
+    """Attach the call context an operator needs to read a model failure."""
+    exc.model_route = _model_route_name(key)
+    exc.input_chars = sum(len(_text(message.get("content"))) for message in messages)
+    exc.elapsed = round(time.monotonic() - started, 1)
+    exc.timeout = timeout
+    exc.max_tokens = max_tokens
 
 
 def _model_numbers(value):
@@ -2416,6 +4048,8 @@ def _allowed_model_numbers(payload):
         variants = {value}
         for digits in (0, 1, 2, 3):
             variants.add(round(value, digits))
+            # Half-up as people write it: float round(12.35, 1) gives 12.3.
+            variants.add(float(Decimal(token).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)))
         if abs(value) <= 1:
             for digits in (0, 1, 2):
                 variants.add(round(value * 100, digits))
@@ -2432,427 +4066,112 @@ def _model_items(value):
     return []
 
 
-def _model_text_valid(text, limit, allowed_numbers):
-    return (bool(text) and len(text) <= limit and "逾期未完成" not in text
-            and _model_numbers(text) <= allowed_numbers)
-
-
-_SUMMARY_FORBIDDEN = re.compile(
-    r"(?i)\b(?:RK|RC|BR|DS|AC)[-_]?\d+\b|规则核验|阈值|口径|证据|取数|字段|缺失|"
-    r"未返回|排查|校验|V2|模型|fallback|SQL"
-)
-
-
-def _model_summary_valid(text, limit, allowed_numbers):
-    """Business summary, not a rule/implementation report."""
-    return (_model_text_valid(text, limit, allowed_numbers)
-            and not _SUMMARY_FORBIDDEN.search(text))
-
-
-def apply_text_interpretation(evaluated, interpreter=None):
-    """Call the model once to generate the card's analysis text, then validate it.
-
-    The deterministic result remains a complete fallback. Model text replaces
-    it only when its codes, numbers, evidence ids and ontology relations pass
-    program validation. Every call is recorded, including when no model item
-    is accepted.
-    """
-    if interpreter is None:
-        return dict(status="skipped", error="", modelCalls=0)
-    samples = evaluated.get("textSamples") or []
-    triggered_risks = [dict(risk) for risk in evaluated.get("risks") or [] if risk.get("code")]
-    risk_candidates = [dict(risk) for risk in evaluated.get("riskCandidates") or []
-                       if risk.get("code")]
-    if not risk_candidates:
-        risk_candidates = [dict(risk, ruleStatus="triggered", observed=[], missingEvidence=[])
-                           for risk in triggered_risks]
-    cause_candidates = [dict(item) for item in evaluated.get("causeCandidates") or []
-                        if item.get("code")]
-    advice_candidates = [dict(item) for item in evaluated.get("adviceCandidates") or []
-                         if item.get("code")]
-    result = evaluated.get("result") or {}
-    if not cause_candidates:
-        cause_candidates = [dict(
-            code=cause.get("causeCode"), title=cause.get("title"),
-            description=cause.get("description"), kind=cause.get("kind"),
-            status=cause.get("status"), stage=cause.get("stage"),
-            evidenceIds=cause.get("evidenceIds") or [],
-            riskCodes=cause.get("riskCodes") or cause.get("linkedRiskCodes") or [],
-        ) for cause in evaluated.get("causes") or [] if cause.get("causeCode")]
-    if not advice_candidates:
-        advice_candidates = [dict(
-            code=item.get("adviceCode"), name=item.get("adviceCode"),
-            measure=item.get("detail") or "", ownerRole=item.get("ownerRole") or "待确认",
-            action=item.get("action") or "",
-            actionType=item.get("actionType") or "investigation",
-            governance=bool(item.get("governance")),
-            deadline=item.get("deadline") or "",
-            deadlineType=item.get("deadlineType") or "days",
-            deadlineDays=item.get("deadlineDays") or 30,
-            object=item.get("object") or "",
-            targetValue=item.get("targetValue") or "",
-            tracking=item.get("tracking") or "",
-            priority=item.get("priority") or "",
-            acceptance=item.get("acceptance") or "",
-            causeCodes=[], riskCodes=item.get("riskCodes") or item.get("linkedRiskCodes") or [],
-            evidenceIds=item.get("evidenceIds") or [],
-        ) for item in result.get("recommendations") or [] if item.get("adviceCode")]
-    evidence_bundle = evaluated.get("evidence") or {}
-    facts = [dict(id=item.get("id"), label=item.get("label"), value=item.get("value"),
-                  unit=item.get("unit"), definition=item.get("definition"))
-             for item in evidence_bundle.get("facts") or [] if item.get("id")][:40]
-    records = [dict(id=item.get("id"), customer=item.get("customer"), department=item.get("department"),
-                    product=item.get("product"), status=item.get("status"), amount=item.get("amount"),
-                    quantity=item.get("quantity"), value=item.get("value"), name=item.get("name"))
-               for item in evidence_bundle.get("records") or [] if item.get("id")][:30]
-    payload = dict(
-        ruleOutcomes=[dict(code=risk.get("code"), name=risk.get("name"), rule=risk.get("rule") or "",
-                           condition=risk.get("condition") or "", ruleStatus=risk.get("ruleStatus"),
-                           level=risk.get("level") or "", title=risk.get("title") or "",
-                           description=risk.get("description") or "",
-                           metricCodes=risk.get("metricCodes") or [], impact=risk.get("impact") or {},
-                           observed=risk.get("observed") or [],
-                           missingEvidence=risk.get("missingEvidence") or [],
-                           evidenceIds=risk.get("evidenceIds") or []) for risk in risk_candidates],
-        causeCandidates=[dict(code=item.get("code"), title=item.get("title") or "",
-                              description=item.get("description") or "", kind=item.get("kind") or "",
-                              status=item.get("status") or "", stage=item.get("stage") or "",
-                              riskCodes=item.get("riskCodes") or [],
-                              evidenceIds=item.get("evidenceIds") or [],
-                              missingEvidence=item.get("missingEvidence") or []) for item in cause_candidates],
-        adviceCandidates=[dict(code=item.get("code"), name=item.get("name") or "",
-                               action=item.get("action") or item.get("name") or "",
-                               measure=item.get("measure") or "", object=item.get("object") or "",
-                               ownerRole=item.get("ownerRole") or "", deadline=item.get("deadline") or "",
-                               targetValue=item.get("targetValue") or "", tracking=item.get("tracking") or "",
-                               priority=item.get("priority") or "",
-                               acceptance=item.get("acceptance") or "",
-                               causeCodes=item.get("causeCodes") or [], riskCodes=item.get("riskCodes") or [],
-                               evidenceIds=item.get("evidenceIds") or []) for item in advice_candidates],
-        fallbackSummary=result.get("businessSummary") or result.get("summary") or "",
-        facts=facts,
-        records=records,
-        progressSamples=samples[:6],
+def _model_error_context(exc, answer=None):
+    """Facts about a failed model step; ``answer`` supplies them after a rejection."""
+    trace = list(getattr(exc, "call_trace", None) or getattr(answer, "call_trace", None) or [])
+    request = dict(getattr(exc, "request_info", None) or getattr(answer, "request_info", None) or {})
+    return dict(
+        modelCallTrace=trace, modelRequest=request,
+        rejectionReasons=dict(getattr(exc, "reasons", None) or {}),
+        modelRoute=(_text(getattr(exc, "model_route", ""))
+                    or (_model_route_name(trace[-1]["route"]) if trace else "")),
+        modelInputChars=getattr(exc, "input_chars", None) or request.get("inputChars"),
+        modelElapsedSeconds=getattr(exc, "elapsed", None),
+        modelTimeoutSeconds=getattr(exc, "timeout", None),
+        modelMaxTokens=getattr(exc, "max_tokens", None),
+        modelFinishReason=_text(getattr(exc, "finish_reason", "")),
+        modelReasoningChars=getattr(exc, "reasoning_chars", None),
+        modelToolCalls=list(getattr(exc, "tool_calls", None) or []),
+        modelUsage=dict(getattr(exc, "usage", None) or {}),
+        modelErrorType=type(exc).__name__,
     )
-    allowed_numbers = _allowed_model_numbers(payload)
-    try:
-        value = interpreter(payload)
-        if not isinstance(value, dict):
-            raise ValueError("模型结果不是对象")
-        risk_by_code = {risk["code"]: risk for risk in risk_candidates}
-        triggered_by_code = {risk["code"]: risk for risk in triggered_risks}
-        cause_by_code = {item["code"]: item for item in cause_candidates}
-        advice_by_code = {item["code"]: item for item in advice_candidates}
-        sample_evidence = {_text(item.get("evidenceId")) for item in samples if item.get("evidenceId")}
-        fact_evidence = {_text(item.get("id")) for item in facts if item.get("id")}
-        record_evidence = {_text(item.get("id")) for item in records if item.get("id")}
-        risk_evidence = {code: set(item.get("evidenceIds") or [])
-                         for code, item in risk_by_code.items()}
-        cause_evidence = {code: set(item.get("evidenceIds") or [])
-                          for code, item in cause_by_code.items()}
-        advice_evidence = {code: set(item.get("evidenceIds") or [])
-                           for code, item in advice_by_code.items()}
-        allowed_evidence = (set().union(*risk_evidence.values(), *cause_evidence.values(),
-                                        *advice_evidence.values(), sample_evidence,
-                                        fact_evidence, record_evidence)
-                            if risk_by_code or cause_by_code or advice_by_code
-                            else sample_evidence | fact_evidence | record_evidence)
-        rejected_risks, applied_risks = [], []
-        risk_specs = {}
-        for item in _model_items(value.get("risks")):
-            code = _text(item.get("code"))
-            candidate = risk_by_code.get(code)
-            if not candidate:
-                rejected_risks.append(code or "?")
-                continue
-            include = item.get("include", False)
-            classification = _text(item.get("classification")) or "confirmed"
-            if (not isinstance(include, bool)
-                    or classification not in {"confirmed", "structural", "insufficient", "not_applicable"}):
-                rejected_risks.append(code)
-                continue
-            if include and (candidate.get("ruleStatus") != "triggered" or classification != "confirmed"):
-                # A model may explain a numeric miss or mark it insufficient,
-                # but it cannot overturn the program's deterministic threshold.
-                rejected_risks.append(code)
-                continue
-            if not include and classification == "confirmed":
-                rejected_risks.append(code)
-                continue
-            description = re.sub(r"\s+", " ", _text(item.get("description")))
-            cited = item.get("evidenceIds") or []
-            cited_ids = ([_text(entry) for entry in cited]
-                         if isinstance(cited, list) else [])
-            opposing = item.get("opposingEvidenceIds") or []
-            opposing_ids = ([_text(entry) for entry in opposing]
-                            if isinstance(opposing, list) else None)
-            if description and not _model_text_valid(description, 320, allowed_numbers):
-                rejected_risks.append(code)
-                continue
-            if (not isinstance(cited, list) or not isinstance(opposing, list)
-                    or set(cited_ids) - allowed_evidence
-                    or set(opposing_ids or []) - allowed_evidence):
-                rejected_risks.append(code)
-                continue
-            if include and (not description or not cited_ids
-                            or not (set(cited_ids) & risk_evidence.get(code, set()))):
-                rejected_risks.append(code)
-                continue
-            risk_specs[code] = dict(include=include, classification=classification,
-                                    description=description,
-                                    evidenceIds=list(dict.fromkeys(cited_ids)),
-                                    opposingEvidenceIds=list(dict.fromkeys(opposing_ids or [])))
-            applied_risks.append(code)
 
-        applied_risks = list(dict.fromkeys(applied_risks))
-        missing_risk_codes = [candidate["code"] for candidate in risk_candidates
-                              if candidate["code"] not in risk_specs]
-        risk_coverage_complete = not missing_risk_codes
 
-        excluded_codes = {code for code, spec in risk_specs.items() if not spec["include"]}
-        included_risks = [risk for risk in triggered_risks if risk["code"] not in excluded_codes]
-        for risk in included_risks:
-            spec = risk_specs.get(risk["code"]) or {}
-            if spec.get("description"):
-                risk["description"] = spec["description"]
-                risk["evidenceIds"] = spec["evidenceIds"][:20]
-            risk["classification"] = "confirmed"
-            risk["opposingEvidenceIds"] = list(spec.get("opposingEvidenceIds") or [])[:20]
-        model_excluded_risks = sorted(excluded_codes)
-        included_codes = {risk["code"] for risk in included_risks}
-        risk_id_by_code = {risk["code"]: risk["id"] for risk in included_risks}
-        risk_assessments = []
-        for candidate in risk_candidates:
-            code = candidate["code"]
-            spec = risk_specs.get(code)
-            if spec:
-                assessment_source = "model"
-                include = spec["include"]
-                classification = spec["classification"]
-                description = spec["description"]
-                evidence_ids = spec["evidenceIds"]
-                opposing_ids = spec["opposingEvidenceIds"]
-            else:
-                assessment_source = "rule_fallback"
-                fallback = _program_risk_assessment(candidate)
-                include = fallback["include"]
-                classification = fallback["classification"]
-                description = fallback["description"]
-                evidence_ids = fallback["evidenceIds"]
-                opposing_ids = fallback["opposingEvidenceIds"]
-            risk_assessments.append(dict(
-                code=code, name=candidate.get("name") or code,
-                rule=candidate.get("rule") or "", ruleStatus=candidate.get("ruleStatus") or "",
-                include=include, classification=classification,
-                title=candidate.get("title") or code,
-                description=description,
-                evidenceIds=evidence_ids[:20],
-                supportingEvidenceIds=evidence_ids[:20],
-                opposingEvidenceIds=(opposing_ids or [])[:20],
-                assessmentSource=assessment_source,
-                observed=candidate.get("observed") or [],
-                missingEvidence=candidate.get("missingEvidence") or [],
-            ))
+def _has(text, *words):
+    return any(word in text for word in words)
 
-        cause_items, applied_causes, rejected_causes = [], [], []
-        cause_fallback_used = False
-        for item in _model_items(value.get("causes")):
-            code = _text(item.get("code"))
-            candidate = cause_by_code.get(code)
-            if not candidate:
-                rejected_causes.append(code or "?")
-                continue
-            allowed_for_candidate = set(candidate.get("riskCodes") or []) & included_codes
-            requested = item.get("riskCodes")
-            selected_codes = (set(_text(value) for value in requested)
-                              if isinstance(requested, list) and requested else allowed_for_candidate)
-            description = re.sub(r"\s+", " ", _text(item.get("description")))
-            cited = item.get("evidenceIds") or []
-            allowed_for_evidence = (cause_evidence.get(code, set())
-                                    | set().union(*(risk_evidence.get(value, set())
-                                                    for value in selected_codes))
-                                    | sample_evidence)
-            if (not selected_codes or not selected_codes <= allowed_for_candidate
-                    or not isinstance(cited, list) or not cited
-                    or not _model_text_valid(description, 160, allowed_numbers)
-                    or not {_text(entry) for entry in cited} <= allowed_for_evidence):
-                rejected_causes.append(code)
-                continue
-            evidence_ids = list(dict.fromkeys(_text(entry) for entry in cited))[:20]
-            cause_items.append(dict(
-                id=f"opp-v2:cause:{code}", causeCode=code,
-                kind=candidate.get("kind") or "hypothesis",
-                status=candidate.get("status") or "hypothesis",
-                stage=candidate.get("stage") or "opportunity",
-                title=(candidate.get("title") or code)[:80],
-                description=description,
-                findingIds=[risk_id_by_code[value] for value in sorted(selected_codes)],
-                evidenceIds=evidence_ids,
-                riskCodes=sorted(selected_codes),
-                linkedRiskCodes=sorted(allowed_for_candidate),
-                missingEvidence=[],
-            ))
-            applied_causes.append(code)
-        if "causes" not in value or not cause_items:
-            cause_items = [deepcopy(item) for item in result.get("causes") or []
-                           if (set(item.get("riskCodes") or []) & included_codes)]
-            cause_items = [dict(item, findingIds=[finding_id for finding_id in item.get("findingIds") or []
-                                                  if finding_id in risk_id_by_code.values()])
-                           for item in cause_items]
-            cause_items = [item for item in cause_items if item.get("findingIds")]
-            cause_fallback_used = bool(cause_items)
 
-        selected_cause_codes = {item["causeCode"] for item in cause_items}
-        recommendations, applied_advice, rejected_advice = [], [], []
-        advice_fallback_used = False
-        for item in _model_items(value.get("advice")):
-            code = _text(item.get("code"))
-            candidate = advice_by_code.get(code)
-            if not candidate:
-                rejected_advice.append(code or "?")
-                continue
-            action = re.sub(r"\s+", " ", _text(item.get("action")))
-            requested_risks = item.get("riskCodes")
-            risk_codes = (set(_text(entry) for entry in requested_risks)
-                          if isinstance(requested_risks, list) and requested_risks else set())
-            risk_codes = risk_codes or (set(candidate.get("riskCodes") or []) & included_codes)
-            requested_causes = item.get("causeCodes")
-            cause_codes = (set(_text(entry) for entry in requested_causes)
-                           if isinstance(requested_causes, list) and requested_causes else set())
-            cause_codes &= selected_cause_codes
-            allowed_risk_codes = set(candidate.get("riskCodes") or []) & included_codes
-            allowed_cause_codes = set(candidate.get("causeCodes") or []) & selected_cause_codes
-            cited = item.get("evidenceIds") or []
-            allowed_for_evidence = (advice_evidence.get(code, set())
-                                    | set().union(*(risk_evidence.get(value, set())
-                                                    for value in risk_codes))
-                                    | set().union(*(cause_evidence.get(value, set())
-                                                    for value in cause_codes)))
-            if (not action or len(action) > 64 or "逾期未完成" in action
-                    or not _model_numbers(action) <= allowed_numbers
-                    or not risk_codes or not risk_codes <= allowed_risk_codes
-                    or (cause_codes and not cause_codes <= allowed_cause_codes)
-                    or not isinstance(cited, list) or not cited
-                    or not {_text(entry) for entry in cited} <= allowed_for_evidence):
-                rejected_advice.append(code)
-                continue
-            linked_causes = [cause for cause in cause_items if cause["causeCode"] in cause_codes]
-            recommendations.append(dict(
-                id=f"opp-v2:advice:{code}", adviceCode=code,
-                actionType=(candidate.get("actionType")
-                            or _advice_action_type(code, candidate, linked_causes)),
-                governance=bool(candidate.get("governance")) or code in _GOVERNANCE_ADVICE,
-                causeIds=[cause["id"] for cause in linked_causes],
-                evidenceIds=list(dict.fromkeys(_text(entry) for entry in cited))[:20],
-                action=action, ownerRole=(candidate.get("ownerRole") or "待确认")[:40],
-                object=(candidate.get("object") or "")[:120],
-                targetValue=(candidate.get("targetValue") or "")[:180],
-                tracking=(candidate.get("tracking") or "")[:180],
-                priority=(candidate.get("priority") or "")[:20],
-                deadline=(candidate.get("deadline") or "")[:80],
-                deadlineType=(candidate.get("deadlineType") or "days"),
-                deadlineDays=int(candidate.get("deadlineDays") or 30),
-                acceptance=(candidate.get("acceptance") or _acceptance(code))[:180],
-                detail=(candidate.get("measure") or "")[:600],
-                ownerConfirmed=False, deadlineConfirmed=False,
-                riskCodes=sorted(risk_codes), linkedRiskCodes=sorted(allowed_risk_codes),
-            ))
-            applied_advice.append(code)
-        if "advice" not in value or not recommendations:
-            recommendations = [deepcopy(item) for item in result.get("recommendations") or []
-                               if set(item.get("riskCodes") or []) & included_codes]
-            advice_fallback_used = bool(recommendations)
+def classify_model_failure(model_status):
+    """Return (category, explanation, suggestion) for a stopped model step."""
+    message = _text(model_status.get("modelErrorMessage"))
+    lowered = message.lower()
+    error = _text(model_status.get("error"))
+    error_type = _text(model_status.get("modelErrorType"))
+    stop = _text(model_status.get("modelStopReason")).lower()
+    finish = _text(model_status.get("modelFinishReason")).lower()
+    reasoning = model_status.get("modelReasoningChars") or 0
+    timeout = model_status.get("modelTimeoutSeconds")
+    if error == "MODEL_DISABLED":
+        return ("未启用模型判断", "COCKPIT_OPPORTUNITY_V2_MODEL_ENABLED 已关闭，规则无法判定的条目不会交给模型。",
+                "在 .env 中开启该开关后重新分析。")
+    if _has(lowered, "context_length", "context length", "maximum context", "too many tokens",
+            "prompt is too long", "input is too long", "token limit", "exceeds the model",
+            "error code: 413", "上下文") or (_has(lowered, "too long") and "400" in lowered):
+        return ("上下文超出模型限制", "本次发送给模型的输入超过了模型允许的上下文长度，请求被拒绝。",
+                "换用上下文更长的模型，或减少发送的事实、记录和进展样本数量。")
+    if "content_filter" in finish or _has(lowered, "content_filter", "content filter", "safety",
+                                           "sensitive", "refus", "敏感", "违规", "审核"):
+        return ("模型拒绝回答或内容被安全过滤", "模型服务因内容安全策略拦截了本次输出，没有返回正文。",
+                "联系模型服务方确认过滤规则，或换用其他模型。")
+    if _has(lowered, "error code: 401", "error code: 403", "unauthorized", "invalid api key",
+            "incorrect api key", "authentication", "permission denied", "forbidden"):
+        return ("模型服务认证失败", "模型服务拒绝了本次调用的凭据（API Key 无效、过期或无权限）。",
+                "检查 .env 中的模型 API Key 与可用模型权限。")
+    if _has(lowered, "error code: 429", "rate limit", "rate_limit", "too many requests", "quota",
+            "insufficient_quota", "insufficient balance", "余额", "额度"):
+        return ("模型服务限流或额度不足", "模型服务返回限流或额度不足，本次调用被拒绝。",
+                "稍后重试，或联系模型服务方提高并发与额度。")
+    if _has(lowered, "error code: 404", "model_not_found", "model not found", "does not exist",
+            "no such model"):
+        return ("模型不存在或名称配置错误", "模型服务找不到配置的模型名称。",
+                "核对 TEAM_MODEL 或 COCKPIT_OPPORTUNITY_V2_MODEL_KEY 中的模型名。")
+    if error_type == "ModelEmptyResponse" or "模型未返回正文" in message or "模型未返回完整文本" in message:
+        tool_calls = model_status.get("modelToolCalls") or []
+        if tool_calls or finish in {"tool_calls", "function_call"} or stop == "tool_use":
+            return ("模型没有作答，而是发起了工具调用",
+                    "模型返回的是工具调用" + (f"（{'、'.join(tool_calls)}）" if tool_calls else "")
+                    + "，没有输出分析正文；这一步不应向模型提供任何工具。",
+                    "这是程序问题而非模型故障：请升级到已修复的版本（分析请求不再附带工具）。")
+        if reasoning:
+            return ("模型只输出了推理过程，没有正文",
+                    f"模型把输出预算用在了推理上（推理内容 {reasoning} 字），没有生成答案正文。",
+                    "改用不带推理的模型路由（COCKPIT_OPPORTUNITY_V2_MODEL_KEY），或调大 "
+                    "COCKPIT_OPPORTUNITY_V2_MODEL_MAX_TOKENS。")
+        if stop in {"max_tokens", "length"} or finish == "length":
+            return ("输出预算被耗尽", "模型达到输出 token 上限仍没有生成正文。",
+                    "调大 COCKPIT_OPPORTUNITY_V2_MODEL_MAX_TOKENS，或换用不带推理的模型。")
+        if not finish and not stop:
+            return ("模型连接中途断开", "模型服务没有正常结束本次响应，也没有返回任何正文。",
+                    "检查模型网关稳定性与超时设置后重试。")
+        return ("模型返回为空", "模型正常结束了响应，但没有返回任何正文。",
+                "确认模型服务是否正常；如持续出现，换用其他模型。")
+    if _has(lowered, "timeout", "timed out", "time out", "超时", "readtimeout"):
+        return ("模型请求超时", f"在 {timeout or '设定'} 秒内没有收到模型的后续输出。",
+                "模型响应过慢或网络不稳定；可稍后重试，或换用更快的模型。")
+    if _has(lowered, "connection", "connect", "name resolution", "refused", "unreachable",
+            "ssl", "certificate", "network"):
+        return ("无法连接模型服务", "网络或证书问题导致没有连上模型服务。",
+                "检查服务器到模型地址的网络、代理与证书配置。")
+    if _has(lowered, "error code: 500", "error code: 502", "error code: 503", "error code: 504",
+            "internal server error", "bad gateway", "service unavailable", "overloaded"):
+        return ("模型服务端异常", "模型服务返回了服务端错误。", "稍后重试；持续出现时联系模型服务方。")
+    if error == "MODEL_OUTPUT_INVALID" or error_type == "ModelJSONOutputError":
+        if stop in {"max_tokens", "length"} or _has(message, "token 上限"):
+            return ("输出超过长度上限", "模型输出在达到 token 上限时被截断，JSON 不完整。",
+                    "调大 COCKPIT_OPPORTUNITY_V2_MODEL_MAX_TOKENS，或换用输出更简洁的模型。")
+        if stop == "stream_error" or _has(message, "流中断", "流返回错误", "缺少结束事件"):
+            return ("模型输出中途中断", "模型已开始输出，但连接在输出完成前断开，结果不完整。",
+                    "检查模型网关稳定性后重试。")
+        if _has(message, "总预算已用尽"):
+            return ("模型输出格式不对且没有时间修复", "模型返回的不是合法 JSON，剩余时间不够再发起修复。",
+                    "换用响应更快、格式更稳定的模型。")
+        return ("模型输出格式不对", "模型返回的内容不是要求的 JSON 格式，自动修复也没有成功。",
+                "换用格式遵循更稳定的模型；原始返回片段见诊断记录。")
+    if _has(lowered, "error code: 400", "invalid_request", "bad request", "unsupported", "invalid"):
+        return ("模型拒绝了请求参数", "模型服务认为本次请求的参数不合法。",
+                "核对模型名称与是否支持 thinking、max_tokens 等参数。")
+    return ("模型调用失败", "模型调用没有成功，未能识别具体类型。", "按诊断 ID 查看完整错误后处理。")
 
-        summary = re.sub(r"\s+", " ", _text(value.get("summary")))
-        summary_applied = _model_summary_valid(summary, 240, allowed_numbers)
-        summary_fallback_used = not summary_applied
-        if not summary_applied:
-            summary = _text(result.get("businessSummary") or result.get("summary"))
-
-        accepted_model_items = (len(applied_risks) + len(applied_causes)
-                                + len(applied_advice) + int(summary_applied))
-        if not accepted_model_items:
-            model_status, model_error = "fallback", "MODEL_OUTPUT_REJECTED"
-        elif (risk_coverage_complete and summary_applied
-              and not cause_fallback_used and not advice_fallback_used):
-            model_status, model_error = "completed", ""
-        else:
-            model_status, model_error = "partial", "MODEL_OUTPUT_PARTIAL"
-        analysis_mode = {"completed": "model", "partial": "model_partial",
-                         "fallback": "rule_fallback"}[model_status]
-
-        findings = [dict(
-            id=risk["id"], kind="risk_fact", title=(risk.get("title") or risk.get("name") or "")[:80],
-            description=(risk.get("description") or "")[:320],
-            metricCodes=(risk.get("metricCodes") or [])[:12],
-            evidenceIds=(risk.get("evidenceIds") or [])[:20],
-            riskDomain="sales", riskCode=risk["code"], riskLevel=risk.get("level") or "中",
-            riskClassification=risk.get("classification") or "confirmed",
-            riskTotalCount=len(included_risks),
-        ) for risk in included_risks]
-        dimensions = [dict(
-            id=cause["id"], stage=cause.get("stage") or "opportunity",
-            title=(cause.get("title") or "")[:32], description=(cause.get("description") or "")[:240],
-            findingIds=cause.get("findingIds") or [], evidenceIds=cause.get("evidenceIds") or [],
-            causeCode=cause.get("causeCode"), kind=cause.get("kind"), status=cause.get("status"),
-        ) for cause in cause_items][:4]
-        if not dimensions and findings:
-            dimensions = [dict(
-                id=f"dimension-{finding['riskCode']}", stage="opportunity",
-                title=finding["title"][:32], description=finding["description"][:240],
-                findingIds=[finding["id"]], evidenceIds=finding["evidenceIds"][:20],
-            ) for finding in findings][:4]
-
-        result["summary"] = summary
-        result["findings"] = findings
-        result["causes"] = cause_items
-        result["analysisDimensions"] = dimensions
-        result["recommendations"] = recommendations
-        result["riskCodes"] = [risk["code"] for risk in included_risks]
-        result["riskLevels"] = {risk["code"]: risk.get("level") or "中" for risk in included_risks}
-        result["riskTotalCount"] = len(included_risks)
-        result["riskCandidateCount"] = len(risk_candidates)
-        result["analysedRiskCount"] = len(risk_specs)
-        result["includedRiskCount"] = len(included_risks)
-        result["ruleTriggeredRiskCount"] = len(triggered_risks)
-        result["missingRiskCodes"] = missing_risk_codes
-        result["modelAssessment"] = dict(
-            status=model_status, analysisMode=analysis_mode,
-            candidateCount=len(risk_candidates), assessedRiskCount=len(risk_specs),
-            missingRiskCodes=missing_risk_codes, coverageComplete=risk_coverage_complete,
-            summaryApplied=summary_applied, summaryFallbackUsed=summary_fallback_used,
-            causeFallbackUsed=cause_fallback_used, adviceFallbackUsed=advice_fallback_used,
-        )
-        result["riskAssessments"] = deepcopy(risk_assessments)
-        result["excludedRiskCodes"] = [item["code"] for item in risk_assessments
-                                       if not item.get("include")]
-        result["modelExcludedRiskCodes"] = model_excluded_risks
-        evaluated["risks"] = included_risks
-        evaluated["riskAssessments"] = risk_assessments
-        evaluated["causes"] = cause_items
-        evaluated["recommendations"] = recommendations
-        return dict(status=model_status, error=model_error, modelCalls=1,
-                    analysisMode=analysis_mode,
-                    summaryApplied=summary_applied, appliedRisks=applied_risks,
-                    appliedCauses=applied_causes, appliedAdvice=applied_advice,
-                    excludedRisks=model_excluded_risks,
-                    modelExcludedRisks=model_excluded_risks,
-                    riskCandidateCount=len(risk_candidates),
-                    analysedRiskCount=len(risk_specs),
-                    includedRiskCount=len(included_risks),
-                    missingRiskCodes=missing_risk_codes,
-                    coverageComplete=risk_coverage_complete,
-                    summaryFallbackUsed=summary_fallback_used,
-                    causeFallbackUsed=cause_fallback_used,
-                    adviceFallbackUsed=advice_fallback_used,
-                    riskAssessments=deepcopy(risk_assessments),
-                    rejectedRisks=rejected_risks, rejectedCauses=rejected_causes,
-                    rejectedAdvice=rejected_advice,
-                    validatedCauses=[], validatedAdvice=[],
-                    mismatchedCauses=[], mismatchedAdvice=[])
-    except Exception as exc:  # noqa: BLE001 - model analysis is optional
-        return dict(status="failed", error=type(exc).__name__, modelCalls=1,
-                    modelErrorMessage=str(exc)[:800])
 
 def _deadline_meta(value):
     text = _text(value)
@@ -2870,6 +4189,32 @@ def _advice_action_type(code, template, linked_causes):
             if any(cause.get("kind") == "verified" and cause.get("status") == "supported"
                    for cause in linked_causes or [])
             else "investigation")
+
+
+def _ontology_trace(config):
+    """Expose the full ontology set used by this card for display and audit."""
+    def entries(section, extra=()):
+        values = []
+        for code, item in (config.get(section) or {}).items():
+            name = _text((item or {}).get("name")) or _text((item or {}).get("title")) or code
+            value = dict(code=code, name=name)
+            for key in extra:
+                value[key] = _text((item or {}).get(key))
+            values.append(value)
+        return values
+
+    return dict(
+        ontology=_text(config.get("ontology")),
+        version=_text(config.get("version")),
+        digest=config_digest()[:12],
+        links=deepcopy(config.get("links") or {}),
+        metrics=entries("metrics", ("definition", "node", "stage", "category", "unit",
+                                    "resultColumns", "sqlStatus")),
+        risks=entries("risks", ("category",)),
+        causes=entries("causes"),
+        advice=entries("advice"),
+        rules=entries("rules", ("description", "trigger", "result")),
+    )
 
 
 def _acceptance(code, template=None):
@@ -2916,7 +4261,9 @@ def _missing_supplement_fields(data):
             missing.append("B02.energy")
     elif status in {"failed", "truncated"} and not aggregate_ready:
         missing.extend(("B02.amount", "B02.energy"))
-    if not data.get("accounts") and (data.get("queryStatus") or {}).get("客户") in {"failed", "truncated"}:
+    if ((data.get("strategicScope") or {}).get("available") is True
+            and not data.get("accounts")
+            and (data.get("queryStatus") or {}).get("客户") in {"failed", "truncated"}):
         missing.append("R09.count")
     return missing
 
@@ -2993,173 +4340,28 @@ def default_ap_supplement(data):
     return result
 
 
-def _empty_collected(period, measured, error):
-    return dict(
-        period=str(period), measurementDate=measured.isoformat(),
-        targets=dict(amount=None, energy=None, rows=0, amountCells=0, energyCells=0,
-                     byProduct={}, byAccount={}),
-        productTypes={}, opportunities=[], allOpportunities=[], accounts=[],
-        bids=[], progress={}, departments={},
-        errors=[dict(stage="database", code=type(error).__name__)],
-        queryStatus={"database": "failed", "商机预测": "failed", "客户": "failed"},
-        schema="", fetchedAt=time.time(), durationSeconds=0.0,
-    )
+def build_card(period, database=None, measurement_date=None, config=None, judge=None,
+               supplement=None, progress=None, diagnostic_reporter=None, semantic=None, summarize_groups=None):
+    """Build one complete ``opportunity-risk`` publication payload.
 
-
-def _merge_previous_card(evaluated, previous):
-    """Retain prior risk conclusions that this round did not explicitly clear.
-
-    A partial database/AP round can judge only a subset of risks.  Replacing
-    the whole card would silently erase still-valid prior conclusions, so each
-    unjudged or evidence-insufficient risk keeps its last published time and
-    source.  A model judgment of ``not_applicable`` is treated as an explicit
-    resolution and removes the old item.
+    Rules first: risks, causes and advice are settled by the ontology rule
+    functions; only an item a rule cannot settle is sent to the model, one
+    item per call (``judge``).  A failed model call skips that item.  A failed
+    database read fails the card: nothing stands in for missing data.
     """
-    if not isinstance(previous, dict) or not isinstance(previous.get("result"), dict):
-        return []
-    previous_result = previous.get("result") or {}
-    previous_risks = [dict(item) for item in previous.get("risks") or []
-                      if isinstance(item, dict)]
-    if not previous_risks:
-        previous_risks = [dict(item, riskCode=item.get("riskCode"))
-                          for item in previous_result.get("findings") or []
-                          if isinstance(item, dict) and item.get("riskCode")]
-    if not previous_risks:
-        return []
-    included = {risk.get("code") for risk in evaluated.get("risks") or []}
-    assessments = {item.get("code"): item for item in evaluated.get("riskAssessments") or []}
-    retained = []
-    for risk in previous_risks:
-        code = _text(risk.get("code") or risk.get("riskCode"))
-        if not code or code in included:
-            continue
-        assessment = assessments.get(code)
-        if assessment is None:
-            reason = "本轮未覆盖该风险"
-        elif assessment.get("assessmentSource") == "rule_fallback":
-            reason = "本轮模型未给出该风险判断"
-        elif assessment.get("classification") == "insufficient":
-            reason = "本轮证据不足以重新判定"
-        elif assessment.get("classification") == "structural":
-            reason = "本轮仅判定为结构表现，未确认解除"
-        elif assessment.get("classification") == "not_applicable":
-            continue
-        else:
-            continue
-        retained.append((code, risk, reason))
-    if not retained:
-        return []
+    from .opportunity_judgement import control_risk_rows, judge_card, link_queries
 
-    result = evaluated.get("result") or {}
-    findings = list(result.get("findings") or [])
-    causes = list(result.get("causes") or [])
-    recommendations = list(result.get("recommendations") or [])
-    current_evidence = evaluated.get("evidence") or {}
-    previous_evidence = previous.get("evidence") or {}
-    referenced = set()
-    retention_rows = []
-    retained_codes = []
-    for code, risk, reason in retained:
-        retained_codes.append(code)
-        carried = deepcopy(risk)
-        carried.update(retained=True, retainedFrom=previous.get("updatedAt"),
-                       retentionReason=reason,
-                       retentionSource="previous published analysis")
-        evaluated.setdefault("risks", []).append(carried)
-        referenced.update(_text(value) for value in carried.get("evidenceIds") or [] if value)
-        previous_findings = [dict(item) for item in previous_result.get("findings") or []
-                             if isinstance(item, dict) and item.get("riskCode") == code]
-        for finding in previous_findings:
-            finding.update(retained=True, retainedFrom=previous.get("updatedAt"),
-                           retentionReason=reason)
-            referenced.update(_text(value) for value in finding.get("evidenceIds") or [] if value)
-            if not any(item.get("id") == finding.get("id") for item in findings):
-                findings.append(finding)
-        for cause in previous_result.get("causes") or []:
-            if not isinstance(cause, dict) or code not in (cause.get("riskCodes") or []):
-                continue
-            carried_cause = deepcopy(cause)
-            carried_cause.update(retained=True, retainedFrom=previous.get("updatedAt"),
-                                 retentionReason=reason)
-            referenced.update(_text(value) for value in carried_cause.get("evidenceIds") or [] if value)
-            if not any(item.get("id") == carried_cause.get("id") for item in causes):
-                causes.append(carried_cause)
-        for recommendation in previous_result.get("recommendations") or []:
-            if (not isinstance(recommendation, dict)
-                    or code not in (recommendation.get("riskCodes") or [])):
-                continue
-            carried_advice = deepcopy(recommendation)
-            carried_advice.update(retained=True, retainedFrom=previous.get("updatedAt"),
-                                  retentionReason=reason)
-            referenced.update(_text(value) for value in carried_advice.get("evidenceIds") or [] if value)
-            if not any(item.get("id") == carried_advice.get("id") for item in recommendations):
-                recommendations.append(carried_advice)
-        retention_rows.append(dict(riskCode=code, reason=reason,
-                                   retainedFrom=previous.get("updatedAt"),
-                                   source="previous published analysis"))
-
-    for key in ("facts", "records", "evidence"):
-        existing = {str(item.get("id")) for item in current_evidence.get(key) or []
-                    if isinstance(item, dict) and item.get("id")}
-        for item in previous_evidence.get(key) or []:
-            if not isinstance(item, dict) or not item.get("id"):
-                continue
-            if str(item.get("id")) not in referenced or str(item.get("id")) in existing:
-                continue
-            current_evidence.setdefault(key, []).append(deepcopy(item))
-            existing.add(str(item.get("id")))
-    counts = current_evidence.get("counts") or {}
-    if counts:
-        ids = {str(item.get("id")) for key in ("facts", "records", "evidence")
-               for item in current_evidence.get(key) or []
-               if isinstance(item, dict) and item.get("id")}
-        counts.update(
-            facts=len(current_evidence.get("facts") or []),
-            records=len(current_evidence.get("records") or []),
-            referenced=len(current_evidence.get("evidence") or []),
-            distinct=len(ids),
-        )
-
-    total = len(evaluated.get("risks") or [])
-    for finding in findings:
-        finding["riskTotalCount"] = total
-    result["findings"] = findings
-    result["causes"] = causes[:6]
-    result["recommendations"] = recommendations[:6]
-    result["analysisDimensions"] = (list(result.get("analysisDimensions") or [])
-                                    + [dict(
-                                        id=cause.get("id"), stage=cause.get("stage") or "opportunity",
-                                        title=(cause.get("title") or "")[:32],
-                                        description=(cause.get("description") or "")[:240],
-                                        findingIds=cause.get("findingIds") or [],
-                                        evidenceIds=cause.get("evidenceIds") or [],
-                                        causeCode=cause.get("causeCode"), kind=cause.get("kind"),
-                                        status=cause.get("status"), retained=True,
-                                    ) for cause in causes if cause.get("retained")])[:4]
-    result["riskTotalCount"] = total
-    result["includedRiskCount"] = total
-    result["riskCodes"] = [risk.get("code") for risk in evaluated.get("risks") or []]
-    result["riskLevels"] = {risk.get("code"): risk.get("level") or "中"
-                            for risk in evaluated.get("risks") or []}
-    result["retainedRiskCodes"] = retained_codes
-    result["retention"] = retention_rows
-    result["excludedRiskCodes"] = [code for code in result.get("excludedRiskCodes") or []
-                                   if code not in retained_codes]
-    result["dataDiagnostics"] = list(dict.fromkeys((result.get("dataDiagnostics") or []) + [
-        f"本轮保留上一版风险：{'、'.join(retained_codes)}；保留项沿用上次发布时间和来源。"
-    ]))[:12]
-    return retention_rows
-
-
-def build_card(period, database=None, measurement_date=None, config=None, text_interpreter=None,
-               supplement=None, progress=None, previous=None, diagnostic_reporter=None):
-    """Build one complete ``opportunity-risk`` publication payload."""
     _report_progress(progress, "ontology", message="读取本体与规则配置")
     config = config or load_config()
     started = time.monotonic()
     measured = _measurement_context(period, measurement_date)
-    collected_error = None
-    _report_progress(progress, "fetching", message="查询数据库", completed=0, total=9)
+    strategic_ok, _ = _strategic_scope(config)
+    has_stage_bands = all(code in (config.get("metrics") or {}) for code in STAGE_BAND_CODES)
+    extra = len(_ontology_specs(config, measured.year, measured)) or int(
+        bool(_annual_coverage_sql(config, measured.year, measured)))
+    has_team_gap = "RC04" in (config.get("causes") or {})
+    _report_progress(progress, "fetching", message="查询数据库", completed=0,
+                     total=8 + int(has_team_gap) + int(strategic_ok) + int(has_stage_bands) + extra)
     try:
         data = collect(period, measured, database=database, config=config, progress=progress,
                        diagnostic_reporter=diagnostic_reporter)
@@ -3175,10 +4377,7 @@ def build_card(period, database=None, measurement_date=None, config=None, text_i
                 ))
             except Exception:  # noqa: BLE001 - diagnostics cannot fail the card
                 pass
-        if supplement is None:
-            raise
-        collected_error = exc
-        data = _empty_collected(period, measured, exc)
+        raise
     missing = _missing_supplement_fields(data)
     supplement_errors = []
     if supplement is not None and missing:
@@ -3192,73 +4391,61 @@ def build_card(period, database=None, measurement_date=None, config=None, text_i
             data["supplement"] = {key: value for key, value in supplied.items() if key != "errors"}
             supplement_errors.extend(supplied.get("errors") or [])
     missing = _missing_supplement_fields(data)
-    if collected_error is not None:
-        supplied_groups = data.get("supplement") or {}
-        if not (isinstance(supplied_groups.get("B01"), dict)
-                and isinstance(supplied_groups.get("B02"), dict)):
-            raise collected_error
-    _report_progress(progress, "rules", message="计算指标并判断风险规则")
+    _report_progress(progress, "rules", message="规则函数判定风险与根因")
     evaluated = evaluate(data, config, measured)
-    _report_progress(progress, "analysing", message="模型分析风险、原因与建议")
-    model_status = apply_text_interpretation(evaluated, text_interpreter)
-    if (text_interpreter is not None
-            and model_status.get("status") in {"failed", "fallback"}):
-        failure = OpportunityV2ModelUnavailable(
-            "模型分析未通过校验，保留上一版业务分析",
-            status=model_status.get("status"),
-            error=model_status.get("error") or "",
-            missing=model_status.get("missingRiskCodes") or [],
-        )
-        failure.diagnostic_message = json.dumps(
-            dict(modelStatus=model_status.get("status"), modelError=model_status.get("error"),
-                 modelErrorMessage=model_status.get("modelErrorMessage") or "",
-                 missingRiskCodes=model_status.get("missingRiskCodes") or [],
-                 rejectedRisks=model_status.get("rejectedRisks") or [],
-                 rejectedCauses=model_status.get("rejectedCauses") or [],
-                 rejectedAdvice=model_status.get("rejectedAdvice") or [],
-                 analysedRiskCount=model_status.get("analysedRiskCount"),
-                 riskCandidateCount=model_status.get("riskCandidateCount")),
-            ensure_ascii=False,
-        )
-        if diagnostic_reporter is not None:
-            try:
-                diagnostic_reporter(dict(
-                    phase="model", query="opportunity_v2_model",
-                    code=failure.code, upstreamCode="",
-                    message=failure.diagnostic_message,
-                    durationSeconds=round(time.monotonic() - started, 3),
-                ))
-            except Exception:  # noqa: BLE001 - diagnostics cannot fail the card
-                pass
-        raise failure
-    retention = _merge_previous_card(evaluated, previous)
+    _report_progress(progress, "analysing", message="逐条判定规则无法确定的风险与根因")
+    judged = judge_card(evaluated, config, judge=judge, progress=progress)
+    # Once every risk is settled the model words all risk rows as one set;
+    # numbers must match the rule-written rows or the row is kept as is.
+    semantic_report = control_risk_rows(judged["findings"], config, semantic, progress=progress)
+    groups = {}
+    for finding in judged["findings"]:
+        category = finding.get("riskCategory") or "未分类"
+        groups.setdefault(category, []).append(finding)
+    summaries = {}
+    if groups and summarize_groups is not None:
+        _report_progress(progress, "summarising", message="模型总结各风险分类")
+        summaries = summarize_groups(groups) or {}
+    judged["findings"] = [finding for findings in groups.values() for finding in findings]
+    judged["riskCodes"] = [finding["riskCode"] for finding in judged["findings"]]
+    judged["riskGroups"] = []
+    for category, findings in groups.items():
+        summary, source = summaries.get(category, ""), "model"
+        if not summary and summarize_groups is not None:
+            # A group whose model summary failed validation still gets one:
+            # the rule-written list of its own risks, never a missing line.
+            from .section_summary import risk_group_fallback
+            summary, source = risk_group_fallback(findings), "rule"
+        group = dict(category=category, findingIds=[finding["id"] for finding in findings], summary=summary)
+        if summary:
+            group["summarySource"] = source
+        judged["riskGroups"].append(group)
     fetched_at = time.time()
     result = evaluated["result"]
+    result.update(judged)
+    result["semanticControl"] = semantic_report
+    link_queries(result, config)
+    result["businessSummary"] = judged["summary"]
     result["cardContract"] = "cockpit-cards-v1"
     result["engine"] = "opportunity-v3-rules"
-    if model_status.get("status") == "partial":
-        result["dataDiagnostics"] = list(dict.fromkeys((result.get("dataDiagnostics") or []) + [
-            f"模型分析部分采用：已逐项判断 {model_status.get('analysedRiskCount', 0)}/"
-            f"{model_status.get('riskCandidateCount', 0)} 个本体候选风险，"
-            "未覆盖或未通过校验的摘要、原因和建议由规则模板补充。"
-        ]))[:12]
-    if collected_error is not None:
-        result["dataDiagnostics"] = list(dict.fromkeys((result.get("dataDiagnostics") or []) + [
-            "数据库核心取数未完成，卡片仅保留 AP 可补充的聚合指标；项目、客户和投标明细未参与判定。"
-        ]))[:12]
+    result["analysisAssembly"] = dict(
+        cardWriter="rules", modelContract="item-judgement-v1",
+        modelCalls=judged["ontologyJudgement"]["modelCalls"],
+        modelFailures=len(judged["ontologyJudgement"]["failures"]),
+    )
+    diagnostics = list(result.get("dataDiagnostics") or [])
+    diagnostics += ["模型判断失败已跳过：" + item for item in judged["ontologyJudgement"]["failures"]]
+    diagnostics += ["风险行语义控制：" + item for item in semantic_report.get("issues") or []]
     if data.get("supplement"):
-        result["dataDiagnostics"] = list(dict.fromkeys((result.get("dataDiagnostics") or []) + [
-            "部分目标/预测指标来自 AP 补充，已在对应指标来源中标明；明细级风险不据 AP 聚合值推导。"
-        ]))[:12]
+        diagnostics.append("部分目标/预测指标来自 AP 补充，已在对应指标来源中标明；明细级风险不据 AP 聚合值推导。")
     if supplement_errors:
-        result["dataDiagnostics"] = list(dict.fromkeys((result.get("dataDiagnostics") or []) + [
-            "AP 补充未全部成功：" + "、".join(sorted(set(supplement_errors))[:4])
-        ]))[:12]
-    _report_progress(progress, "publishing", message="校验并发布卡片")
+        diagnostics.append("AP 补充未全部成功：" + "、".join(sorted(set(supplement_errors))[:4]))
+    result["dataDiagnostics"] = list(dict.fromkeys(diagnostics))[:20]
+    _report_progress(progress, "publishing", message="发布卡片")
+    skipped = bool(judged["ontologyJudgement"]["failures"])
     item = dict(
         id=uuid.uuid4().hex,
-        status="limited" if (data.get("errors") or missing or retention
-                              or model_status.get("status") == "partial") else "completed",
+        status="limited" if (data.get("errors") or missing or skipped) else "completed",
         context=dict(
             stage="opportunity", slotId=SLOT_ID, period=str(period), id=1,
             dataFingerprint=hashlib.sha256(json.dumps(dict(
@@ -3271,28 +4458,19 @@ def build_card(period, database=None, measurement_date=None, config=None, text_i
         result=result,
         evidence=evaluated["evidence"],
         metrics=evaluated["metrics"],
-        risks=evaluated["risks"],
+        risks=[risk for risk in evaluated["risks"] if risk.get("code") in result["riskCodes"]],
         execution=dict(
             engine="opportunity-v3-rules", durationSeconds=round(time.monotonic() - started, 3),
             queryDurationSeconds=data.get("durationSeconds"), fetchedAt=fetched_at,
             source="customer PostgreSQL", measurementDate=measured.isoformat(),
             rulesVersion=config.get("version"), configDigest=config_digest(),
-            riskCount=len(evaluated["risks"]), errorCount=len(data.get("errors") or []),
+            riskCount=len(result["riskCodes"]), errorCount=len(data.get("errors") or []),
             queryTimeoutMs=data.get("queryTimeoutMs"),
             fetchBudgetSeconds=data.get("fetchBudgetSeconds"),
             queryDiagnostics=data.get("queryDiagnostics") or [],
             evidenceCounts=evaluated["evidence"].get("counts") or {},
-            retainedRiskCodes=result.get("retainedRiskCodes") or [],
-            retention=retention,
-            modelStatus=dict(
-                status=model_status.get("status"), analysisMode=model_status.get("analysisMode"),
-                error=model_status.get("error"),
-                riskCandidateCount=model_status.get("riskCandidateCount"),
-                analysedRiskCount=model_status.get("analysedRiskCount"),
-                includedRiskCount=model_status.get("includedRiskCount"),
-                missingRiskCodes=model_status.get("missingRiskCodes") or [],
-                coverageComplete=model_status.get("coverageComplete"),
-            ),
+            modelCalls=judged["ontologyJudgement"]["modelCalls"],
+            modelFailures=judged["ontologyJudgement"]["failures"],
             supplementMissing=missing,
             supplementErrors=sorted(set(supplement_errors))[:8],
         ),
@@ -3304,5 +4482,5 @@ def build_card(period, database=None, measurement_date=None, config=None, text_i
 __all__ = [
     "SLOT_ID", "RULES_VERSION", "OpportunityV2Unavailable", "OpportunityV2ModelUnavailable", "load_config",
     "config_version", "config_digest", "collect", "evaluate", "build_card",
-    "apply_text_interpretation", "default_text_interpreter", "default_ap_supplement",
+    "default_ap_supplement",
 ]

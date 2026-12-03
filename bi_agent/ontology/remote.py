@@ -149,6 +149,7 @@ class RemoteOntologyClient:
         # An empty repository id is allowed so the catalog can choose one at
         # startup: deployments must not need ONTOLOGY_REPOSITORY_ID pre-set.
         self._dialects: dict[str, str] = {}
+        self._meta_elements_cache: Optional[tuple[float, list[dict[str, Any]]]] = None
 
     @classmethod
     def from_env(cls) -> "RemoteOntologyClient":
@@ -233,6 +234,23 @@ class RemoteOntologyClient:
             + (str(first_error) if first_error else "全部返回 404"),
             status=404,
         )
+
+    def list_meta_elements(self, *, enabled: bool = True) -> list[dict[str, Any]]:
+        """Element types exposed by the platform meta-model.
+
+        ``GET /manual/modeling/meta-elements`` returns
+        ``{code,label,name,pgTableName,graphObjectType}``; the app uses it to
+        discover new ontology types instead of only the hard-coded candidates.
+        """
+        now = time.monotonic()
+        if self._meta_elements_cache and now - self._meta_elements_cache[0] <= self.cache_ttl:
+            return self._meta_elements_cache[1]
+        payload = self._request("GET", "/manual/modeling/meta-elements",
+                                query={"enabled": "true"} if enabled else None)
+        data = payload.get("data")
+        items = [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+        self._meta_elements_cache = (now, items)
+        return items
 
     def _request(
         self,

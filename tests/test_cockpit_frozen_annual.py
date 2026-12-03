@@ -5,7 +5,15 @@ from copy import deepcopy
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import pytest
+
 from bi_agent.cockpit.frozen import FrozenAnnualStore, FrozenAnnualService, FrozenCockpitSurface, STAGES
+
+
+@pytest.fixture(autouse=True)
+def _business_year_2026(monkeypatch):
+    # The fixtures below are 2026 releases; the configured year must match.
+    monkeypatch.setenv('COCKPIT_BUSINESS_YEAR', '2026')
 
 
 def fixture(tmp_path):
@@ -104,17 +112,15 @@ def test_manual_refresh_uses_public_query_data_envelope(tmp_path, monkeypatch):
     assert captured['query'](1,'analysis',{'analysisConfig':{}})==expected
 
 
-def test_priority_incremental_publication_and_failure_isolation(tmp_path):
+def test_card_refresh_runs_only_its_own_stage_and_later_cards_queue_behind(tmp_path):
     store,_,body=fixture(tmp_path)
-    entered=threading.Event();release=threading.Event();second=threading.Event();finish_second=threading.Event();done=threading.Event()
+    entered=threading.Event();release=threading.Event();done=threading.Event()
     calls=[]
     class Runner:
         def run_stage(self,period,stage):
             calls.append(stage)
             if len(calls)==1:
                 entered.set();assert release.wait(5)
-            if len(calls)==2:
-                second.set();assert finish_second.wait(5)
             if stage=='order':raise RuntimeError('stage source unavailable')
             item=deepcopy(body['items'][stage]);item['updatedAt']=2
             return item
@@ -123,40 +129,49 @@ def test_priority_incremental_publication_and_failure_isolation(tmp_path):
     store.finish=finished
     service=FrozenAnnualService(store,Runner())
     client=TestClient(FrozenCockpitSurface(FastAPI(),service))
-    r=client.post('/api/cockpit/publications/refresh',json={'manual':True,'slotId':'shipment-risk-summary','page':'analysis','visibleSlots':['opportunity-risk']})
+    refresh=lambda slot,**extra:client.post('/api/cockpit/publications/refresh',json={'manual':True,'slotId':slot,'page':'analysis',**extra})
+    # Visible cards and the rest of the page are not pulled into the round.
+    r=refresh('shipment-risk-summary',visibleSlots=['opportunity-risk','quote-summary'])
     assert r.status_code==200 and entered.wait(2)
-    assert calls==['shipment']
-    # Reprioritize an existing job; never start a competing model execution.
-    response=client.post('/api/cockpit/publications/priority',json={'slotId':'quote-summary','page':'operations'})
+    assert calls==['shipment'] and store.job()['pendingStages']==[]
+    # Two more cards join at the back, in click order; repeats do not duplicate.
+    assert refresh('order-risk-summary').json()['queued'] is False
+    assert refresh('bid-summary').status_code==200
+    assert refresh('order-risk-summary').status_code==200
+    assert store.job()['pendingStages']==['order','bid']
+    # Scrolling (visibility priority) never reorders or drops queued cards.
+    response=client.post('/api/cockpit/publications/priority',json={'page':'operations','visibleSlots':['quote-summary']})
     assert response.status_code==200
-    release.set();assert second.wait(2)
+    assert store.job()['pendingStages']==['order','bid']
+    release.set();assert done.wait(5)
+    assert calls==['shipment','order','bid']
     current=store.read()
-    assert current['items']['shipment']['updatedAt']==2
-    assert current['items']['quotation']['updatedAt']==1
-    assert calls==['shipment','quotation']
-    assert service.envelope(1)['readyCount']==15
-    finish_second.set();assert done.wait(3)
-    current=store.read()
-    assert current['items']['order']['updatedAt']==1
-    assert current['items']['bid']['updatedAt']==2
-    assert len(calls)==len(set(calls))==6
+    assert current['items']['shipment']['updatedAt']==2 and current['items']['bid']['updatedAt']==2
+    # Untouched cards keep their content; the failed card is cleared.
+    assert current['items']['quotation']['updatedAt']==1 and current['items']['opportunity']['updatedAt']==1
+    assert 'order' not in current['items']
     assert store.job()['status']=='partial'
     work=store.job()['stageProgress']
+    assert set(work)=={'shipment','order','bid'}
     assert work['shipment']['status']=='completed'
     assert work['shipment']['finishedAt']>=work['shipment']['startedAt']
-    assert work['order']['status']=='failed'
+    assert work['order']['status']=='failed' and work['bid']['status']=='completed'
     failure=store.job()['failedStages'][0]
     assert failure['stage']=='order' and failure['code']=='RuntimeError'
+    # Without a tailored explanation the dialog shows the redacted error itself.
+    assert work['order']['error']==failure['message']==(
+        '原因：后台分析未完成\n错误类型：RuntimeError\n错误信息：stage source unavailable\n'
+        '结果：本轮未发布，卡片已清空，请稍后重试。')
     from bi_agent.cockpit.store import Store
     assert Store(store.path.parent/'history.sqlite3').list_diagnostics()[0]['diagnosticId']==failure['diagnosticId']
 
 
-def test_manual_card_refresh_requeues_a_completed_stage_in_the_running_round(tmp_path):
+def test_manual_card_refresh_joins_the_running_round_at_the_back(tmp_path):
     store,_,_=fixture(tmp_path)
     service=FrozenAnnualService(store,lambda period:None)
     assert store.claim()
     service.pending=['shipment','combined']
-    service.completed=['opportunity']
+    service.completed=['opportunity','opportunity-risk']
     service.active='shipment'
     service.phase='analysing'
     service._progress()
@@ -166,17 +181,18 @@ def test_manual_card_refresh_requeues_a_completed_stage_in_the_running_round(tmp
         'manual':True,'slotId':'opportunity-risk','page':'analysis'}).json()
 
     assert response['queued'] is False and response['status']=='running'
-    assert service.pending[0]=='opportunity-risk'
+    # Already-queued cards keep their place; a finished card can run again.
+    assert service.pending==['shipment','combined','opportunity-risk']
     assert 'opportunity' in service.completed
     assert 'opportunity-risk' not in service.completed
-    assert response['manualUpdate']['pendingStages'][0]=='opportunity-risk'
+    assert response['manualUpdate']['pendingStages']==['shipment','combined','opportunity-risk']
     assert response['manualUpdate']['activeStage']=='shipment'
 
     service.active='opportunity-risk'
     service.pending=['shipment']
     service._progress()
     service.refresh('opportunity-risk','analysis')
-    assert service.pending.count('opportunity-risk')==0
+    assert service.pending==['shipment']
 
 
 def test_frozen_card_analysis_can_generate_a_task_draft(tmp_path):
@@ -214,7 +230,7 @@ def test_frozen_card_analysis_can_generate_a_task_draft(tmp_path):
         set_external_analysis_lookup(None)
 
 
-def test_independent_combined_failure_does_not_retry_or_block_other_stages(tmp_path):
+def test_failed_card_refresh_touches_no_other_card(tmp_path):
     store,_,body=fixture(tmp_path);calls=[];done=threading.Event()
     class Runner:
         def run_stage(self,period,stage):
@@ -226,11 +242,14 @@ def test_independent_combined_failure_does_not_retry_or_block_other_stages(tmp_p
     store.finish=finished
     service=FrozenAnnualService(store,Runner())
     service.refresh('sales-shipment-issues','analysis')
-    assert done.wait(3)
-    assert calls[0]=='combined' and calls.count('combined')==1
-    assert store.job()['status']=='partial'
-    assert store.read()['items']['combined']['updatedAt']==1
-    assert store.read()['items']['opportunity']['updatedAt']==3
+    assert done.wait(10)
+    assert calls==['combined']
+    assert store.job()['status']=='failed'
+    assert 'combined' not in store.read()['items']
+    assert store.read()['items']['opportunity']['updatedAt']==1
+    envelope=service.envelope(1)
+    assert envelope['slots']['sales-shipment-issues']['status']=='missing'
+    assert envelope['slots']['order-risk-summary']['status']=='ready'
 
 
 def test_visibility_updates_and_page_reads_cannot_start_analysis(tmp_path):
@@ -243,13 +262,13 @@ def test_visibility_updates_and_page_reads_cannot_start_analysis(tmp_path):
     assert calls==[] and store.job()['status']=='idle'
 
 
-def test_combined_priority_can_overtake_other_stage_tasks(tmp_path):
+def test_visibility_priority_leaves_the_queue_untouched(tmp_path):
     store,_,_=fixture(tmp_path);service=FrozenAnnualService(store,lambda p:None)
     store.claim()
     service.pending=['opportunity','order','combined']
     service.prioritize('sales-shipment-issues','analysis')
-    assert service.pending==['combined','opportunity','order']
-    assert service.store.job()['pendingStages']==service.pending
+    service.prioritize(None,'analysis',['opportunity-risk'])
+    assert service.pending==['opportunity','order','combined']
     client=TestClient(FrozenCockpitSurface(FastAPI(),service))
     assert client.post('/api/cockpit/publications/priority',json={'visibleSlots':[{}]}).status_code==422
 
@@ -323,17 +342,11 @@ def test_full_evidence_pages_reuse_the_canvas_renderer_and_escape_records(tmp_pa
     assert client.get(path.replace('analysisId=shipment','analysisId=outdated')).status_code==409
 
 
-def test_combined_can_run_first_without_other_successes_and_empty_result_retains_old(tmp_path):
+def test_stage_without_evidence_clears_only_its_own_card(tmp_path):
     store,_,body=fixture(tmp_path);calls=[];done=threading.Event()
     class Runner:
         def run_slot(self,period,stage):
-            if stage!='opportunity-risk':
-                return self.run_stage(period,stage)
-            calls.append(stage)
-            item=deepcopy(body['items']['opportunity'])
-            item.update(id=stage,updatedAt=10)
-            item['context']=dict(item['context'],slotId=stage)
-            return item
+            return self.run_stage(period,stage)
         def run_stage(self,period,stage):
             calls.append(stage)
             item=deepcopy(body['items'][stage]);item['updatedAt']=10
@@ -343,14 +356,28 @@ def test_combined_can_run_first_without_other_successes_and_empty_result_retains
     def finish(*args):original(*args);done.set()
     store.finish=finish
     service=FrozenAnnualService(store,Runner())
-    service.refresh('sales-shipment-issues','analysis')
+    service.refresh('quote-summary','operations')
     assert done.wait(3)
-    assert calls[0]=='combined' and calls.count('combined')==1
-    assert store.read()['items']['combined']['updatedAt']==10
-    assert store.read()['items']['quotation']['updatedAt']==1
+    assert calls==['quotation']
+    assert 'quotation' not in store.read()['items']
+    assert store.read()['items']['combined']['updatedAt']==1
     assert 'quotation' not in store.job()['completedStages']
     assert store.job()['failedStages'][0]['stage']=='quotation'
     assert store.job()['heartbeatAt']>0
+
+
+def test_page_wide_refresh_without_a_card_still_covers_every_stage(tmp_path):
+    store,_,body=fixture(tmp_path);calls=[];done=threading.Event()
+    class Runner:
+        def run_stage(self,period,stage):
+            calls.append(stage)
+            item=deepcopy(body['items'][stage]);item['updatedAt']=7;return item
+    original=store.finish
+    def finish(*args):original(*args);done.set()
+    store.finish=finish
+    FrozenAnnualService(store,Runner()).refresh()
+    assert done.wait(5)
+    assert set(calls)==set(STAGES) and len(calls)==len(STAGES)
 
 
 def test_full_evidence_is_read_on_demand_and_old_analysis_is_not_mislabelled(tmp_path):
@@ -468,3 +495,103 @@ def test_independent_card_refresh_targets_only_its_own_slot(tmp_path):
     page_order=service.priority_order(None,'analysis')
     assert 'opportunity-risk' in page_order
     assert 'opportunity' in page_order
+
+
+def test_stage_failure_message_prefers_public_reason_and_redacts_raw_errors():
+    from bi_agent.cockpit.frozen import stage_failure_message
+    from bi_agent.cockpit.opportunity_v2 import OpportunityV2ModelUnavailable
+    exc=OpportunityV2ModelUnavailable('模型分析未完成，本轮不发布商机卡片')
+    exc.public_message='模型调用中断：模型未返回完整文本。'
+    assert stage_failure_message(exc)=='模型调用中断：模型未返回完整文本\n结果：本轮未发布，卡片已清空，请稍后重试。'
+    generic=stage_failure_message(RuntimeError('db password=hunter2 connect failed'))
+    assert generic.splitlines()[:2]==['原因：后台分析未完成','错误类型：RuntimeError']
+    assert 'connect failed' in generic and 'hunter2' not in generic
+
+
+def test_unseeded_store_opens_empty_and_publishes_stages_one_by_one(tmp_path):
+    (tmp_path/'seeded').mkdir();seeded,_,body=fixture(tmp_path/'seeded')
+    store=FrozenAnnualStore(tmp_path/'release.db',tmp_path/'absent.json')
+    release=store.read()
+    assert release['items']=={} and len(release['period'])==4
+    service=FrozenAnnualService(store,lambda period:None)
+    envelope=service.envelope(1)
+    assert (envelope['readyCount'],envelope['missingCount'])==(0,envelope['expectedCount'])
+    assert all(slot['status']=='missing' and slot['payload'] is None for slot in envelope['slots'].values())
+    manifest,groups=service.compact_publications(1)
+    assert manifest['stageVersions']=={} and groups=={}
+    client=TestClient(FrozenCockpitSurface(FastAPI(),service))
+    assert client.get('/api/cockpit/ai-publications/stages/order',params={'id':1}).status_code==404
+    item=deepcopy(body['items']['order']);item['context']['period']=release['period']
+    store.publish_stage('order',item)
+    envelope=service.envelope(1)
+    ready={sid for sid,slot in envelope['slots'].items() if slot['status']=='ready'}
+    assert ready and all(envelope['slots'][sid]['stage']=='order' for sid in ready)
+    assert envelope['readyCount']==len(ready)
+    assert client.get('/api/cockpit/ai-publications/stages/order',params={'id':1}).status_code==200
+    # A restart keeps the partial release instead of resetting it.
+    assert FrozenAnnualStore(store.path,None).read()['items'].keys()=={'order'}
+
+
+def test_delivered_seed_must_still_cover_every_stage(tmp_path):
+    _,seed,body=fixture(tmp_path)
+    body['items'].pop('order')
+    partial=tmp_path/'partial.json';partial.write_text(json.dumps(body))
+    import pytest
+    with pytest.raises(ValueError):
+        FrozenAnnualStore(tmp_path/'other.db',partial)
+
+
+def test_failed_stage_publishes_expandable_details(tmp_path):
+    store,_,body=fixture(tmp_path);done=threading.Event()
+    class Runner:
+        def run_stage(self,period,stage):
+            if stage=='order':
+                failure=RuntimeError('order source password=hunter2 unavailable')
+                failure.public_message='原因：订单接收环节分析没有产出可发布的卡片'
+                failure.public_details=[dict(title='调用过程',lines=['第 1 次 · 生成分析'])]
+                raise failure
+            return deepcopy(body['items'][stage])
+    original=store.finish
+    def finished(*args):original(*args);done.set()
+    store.finish=finished
+    FrozenAnnualService(store,Runner()).refresh()
+    assert done.wait(5)
+    work=store.job()['stageProgress']['order']
+    titles=[section['title'] for section in work['errorDetails']]
+    assert titles==['调用过程','程序异常']
+    program='\n'.join(work['errorDetails'][-1]['lines'])
+    assert '异常类型：RuntimeError' in program and '失败阶段：stage_execution' in program
+    assert '出错位置：' in program and 'run_stage' in program
+    assert 'hunter2' not in program
+
+
+def test_store_follows_the_configured_business_year_without_deleting_history(tmp_path, monkeypatch):
+    import sqlite3
+    store,seed,body=fixture(tmp_path)
+    old_version=store.read()['version']
+    assert store.read()['period']=='2026'
+    # A data directory created under 2026 now runs with the 2025 business year.
+    monkeypatch.setenv('COCKPIT_BUSINESS_YEAR','2025')
+    reopened=FrozenAnnualStore(store.path,seed)
+    current=reopened.read()
+    assert current['period']=='2025' and current['items']=={}
+    assert '2026 切换为 2025' in current['basis']
+    with sqlite3.connect(store.path) as db:
+        versions={row[0] for row in db.execute('SELECT version FROM annual_releases')}
+    assert old_version in versions  # the 2026 release is kept
+    # Refresh rounds analyse the configured year.
+    assert FrozenAnnualService(reopened,lambda p:None).envelope(1)['requestedPeriod']=='2025'
+    # Reopening with the same year changes nothing.
+    again=FrozenAnnualStore(store.path,seed).read()
+    assert again['version']==current['version']
+
+
+def test_year_switch_uses_the_delivered_seed_when_it_matches(tmp_path, monkeypatch):
+    store,seed,body=fixture(tmp_path)
+    for item in body['items'].values():
+        item['context']['period']='2025'
+    body['period']='2025'
+    seed_2025=tmp_path/'seed-2025.json';seed_2025.write_text(json.dumps(body))
+    monkeypatch.setenv('COCKPIT_BUSINESS_YEAR','2025')
+    current=FrozenAnnualStore(store.path,seed_2025).read()
+    assert current['period']=='2025' and set(current['items'])==set(STAGES)

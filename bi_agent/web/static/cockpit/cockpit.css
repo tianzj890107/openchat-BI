@@ -13,6 +13,9 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 
 .cockpit-board{width:100%;min-width:0;padding:16px 20px 32px;box-sizing:border-box}
 .cockpit-board>.pro-bi-dashboard{width:100%;min-width:0}
+.cockpit-today{display:inline-flex;flex:0 0 auto;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--cockpit-divider,#dee0e3);border-radius:6px;background:var(--cockpit-surface,#fff);font-size:13px;line-height:20px;white-space:nowrap}
+.cockpit-today__label{color:var(--cockpit-text-help,#8f959e)}
+.cockpit-today__value{color:var(--cockpit-text,#1f2329);font-weight:600;font-variant-numeric:tabular-nums}
 .cockpit-board .pro-bi-dashboard-grid{min-width:0}
 .cockpit-board .pro-bi-comp-wrap--in-card-contain:has(> .pro-bi-comp-wrap__body > .pro-bi-in-card-insight-zone) > .pro-bi-comp-wrap__body > .pro-bi-comp-wrap__content{flex:0 0 auto;min-height:clamp(112px,46%,260px)}
 .cockpit-board .pro-bi-comp-wrap--in-card-contain > .pro-bi-comp-wrap__body > .pro-bi-in-card-insight-zone{flex:1 1 0;min-height:0}
@@ -30,12 +33,20 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 .stage-risk-analysis__card--suggest{border-left:3px solid var(--cockpit-primary)}
 .stage-risk-analysis__head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
 .stage-risk-analysis__title{min-width:0;font-size:14px;font-weight:600;line-height:22px}
+.stage-risk-analysis__risk-group{margin:14px 0 0;font-size:13px;font-weight:600;line-height:22px}
+.stage-risk-analysis__risk-group-summary{margin:3px 0;font-size:13px;line-height:22px}
+.stage-risk-analysis__risk-group--strong{margin:16px 0 6px;padding:4px 10px;border-left:4px solid var(--cockpit-primary,#165dff);border-radius:2px;background:var(--cockpit-primary-10,rgba(22,93,255,.08));color:var(--cockpit-text);font-size:15px;font-weight:700;line-height:24px}
+.stage-risk-analysis__stage-lines{margin-top:8px}
+.stage-risk-analysis__stage-line{margin:6px 0;font-size:13.5px;line-height:22px;overflow-wrap:anywhere}
+.stage-risk-analysis__stage-line b{color:var(--cockpit-primary,#165dff);font-weight:700}
+.stage-risk-analysis__metric-details{margin:6px 0;padding-inline-start:20px}
 .stage-risk-analysis__head .stage-risk-analysis__title{flex:1 1 auto}
 .stage-risk-analysis__mark--risk{color:var(--cockpit-error)}
 .stage-risk-analysis__mark--cause{color:var(--cockpit-warning)}
 .stage-risk-analysis__mark--suggest{color:var(--cockpit-primary)}
 .stage-risk-analysis__aside{flex:none;max-width:48%;color:var(--cockpit-text-help);font-size:12px;font-weight:400;line-height:20px;text-align:right}
 .stage-risk-analysis__summary{margin-top:8px;color:var(--cockpit-text);font-size:13px;line-height:22px;overflow-wrap:anywhere}
+.stage-risk-analysis__overall{padding:8px 12px;border-radius:6px;background:var(--cockpit-primary-10,rgba(22,93,255,.08));color:var(--cockpit-text);font-size:13px;line-height:22px;overflow-wrap:anywhere}
 .stage-risk-analysis__num{color:var(--cockpit-primary);font-weight:600}
 .stage-risk-analysis__facts{display:flex;flex-wrap:wrap;gap:2px 24px;margin-top:8px}
 .stage-risk-analysis__fact{display:inline-flex;align-items:baseline;gap:4px;min-width:0;color:var(--cockpit-text-secondary);font-size:13px;line-height:22px}
@@ -48,7 +59,11 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 .stage-risk-analysis__tag--cause{background:var(--cockpit-warning-bg);color:var(--cockpit-warning)}
 .stage-risk-analysis__cause-text{min-width:0;flex:1;font-size:13px;line-height:22px}
 .stage-risk-analysis__cause-text b{font-weight:600}
-.stage-risk-analysis__cause-meta{margin-left:6px;color:var(--cockpit-text-help);font-size:12px;white-space:nowrap}
+.stage-risk-analysis__deep{margin-left:8px;padding:0 8px;height:22px;line-height:20px;border:1px solid var(--cockpit-primary);border-radius:11px;background:transparent;color:var(--cockpit-primary);font-size:12px;cursor:pointer;white-space:nowrap;vertical-align:baseline}
+.stage-risk-analysis__deep:hover:not(:disabled){background:var(--cockpit-primary);color:var(--cockpit-surface)}
+.stage-risk-analysis__deep:disabled{opacity:.5;cursor:default}
+.stage-risk-analysis__deep-error{margin:4px 0;color:var(--cockpit-error);font-size:12px}
+.stage-risk-analysis__cause-meta{display:block;margin-top:2px;color:var(--cockpit-text-help);font-size:12px;white-space:normal}
 .stage-risk-analysis__index{flex:none;width:16px;color:var(--cockpit-text-help);line-height:22px}
 .stage-risk-analysis__action-text{min-width:0;flex:1;line-height:22px;overflow-wrap:break-word}
 .stage-risk-analysis__owner{flex:none;color:var(--cockpit-primary);line-height:22px;white-space:nowrap}
@@ -58,6 +73,30 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 .stage-risk-analysis__foot summary{width:max-content;max-width:100%;color:var(--cockpit-primary);cursor:pointer}
 .stage-risk-analysis__foot[open] summary{margin-bottom:4px}
 .stage-risk-analysis__acceptance,.stage-risk-analysis__detail,.stage-risk-analysis__evidence{overflow-wrap:anywhere}
+.stage-risk-analysis__ontology{margin-top:4px;line-height:20px;overflow-wrap:anywhere}
+.stage-risk-analysis__trace{margin-top:4px}
+.stage-risk-analysis__risk-causes{margin-top:4px}
+.stage-risk-analysis__risk-causes-summary{width:max-content;max-width:100%;color:var(--cockpit-primary);cursor:pointer;font-size:12px;line-height:20px}
+.stage-risk-analysis__risk-causes[open]>.stage-risk-analysis__risk-causes-summary{margin-bottom:4px}
+.stage-risk-analysis__risk-cause{margin:0 0 6px;padding:6px 0 0 12px;border-left:2px solid var(--cockpit-warning)}
+.stage-risk-analysis__trace-summary{width:max-content;max-width:100%;color:var(--cockpit-primary);cursor:pointer;font-size:12px;line-height:20px}
+.stage-risk-analysis__trace-body{margin:4px 0 0 8px;padding-left:10px;border-left:2px solid var(--cockpit-background);color:var(--cockpit-text-help);font-size:12px;line-height:20px}
+.stage-risk-analysis__trace-title{margin-top:6px;color:var(--cockpit-primary);font-weight:600}
+.stage-risk-analysis__trace-line{overflow-wrap:anywhere}
+.stage-risk-analysis__trace-query{margin-top:4px}
+.stage-risk-analysis__trace-query summary{width:max-content;max-width:100%;color:var(--cockpit-primary);cursor:pointer}
+.stage-risk-analysis__trace-query pre{margin:4px 0 0;padding:8px;border-radius:4px;background:var(--cockpit-background);font-size:11px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.stage-risk-analysis__trace-params{overflow-wrap:anywhere}
+.stage-risk-analysis__trace-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 2px;font-size:11px;color:var(--cockpit-text-help)}
+.stage-risk-analysis__trace-note{margin-top:6px;font-size:11px;line-height:1.6;color:var(--cockpit-text-help)}
+.stage-risk-analysis__trace-note--error{color:var(--cockpit-error)}
+.stage-risk-analysis__trace-sample{margin-top:8px}
+.stage-risk-analysis__trace-sample-head{margin-bottom:4px;font-size:11px;color:var(--cockpit-text-help)}
+.stage-risk-analysis__trace-table-wrap{max-height:280px;overflow:auto;border:1px solid var(--cockpit-divider);border-radius:4px;background:var(--cockpit-surface)}
+.stage-risk-analysis__trace-table{border-collapse:collapse;width:100%;font-size:11px;white-space:nowrap}
+.stage-risk-analysis__trace-table th{position:sticky;top:0;z-index:1;padding:4px 8px;background:var(--cockpit-background);text-align:left;font-weight:600;color:var(--cockpit-text);border-bottom:1px solid var(--cockpit-divider)}
+.stage-risk-analysis__trace-table td{padding:3px 8px;border-bottom:1px solid var(--cockpit-divider);color:var(--cockpit-text)}
+.stage-risk-analysis__trace-table tr:last-child td{border-bottom:none}
 .stage-risk-analysis__detail{margin-top:2px;color:var(--cockpit-text-help)}
 
 .cockpit-insight{margin:0;padding:14px 16px 12px;border:1px solid var(--pro-border-color-light,var(--cockpit-divider));border-radius:8px;background:var(--cockpit-surface);color:var(--pro-text-color-primary,var(--cockpit-text-secondary));box-sizing:border-box}
@@ -136,3 +175,56 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 .cockpit-board .pro-bi-kpi-card__unit { line-height: 1.1; }
 .stage-risk-analysis__facts-fold { margin-top: 8px; color: var(--cockpit-text-help); font-size: 12px; }
 .stage-risk-analysis__facts-fold summary { width: max-content; max-width: 100%; color: var(--cockpit-primary); cursor: pointer; }
+.cockpit-dialog-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.45)}
+.cockpit-dialog{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:20px 24px;border-radius:8px;background:var(--cockpit-surface);color:var(--cockpit-text);box-shadow:0 8px 24px rgba(0,0,0,.2)}
+.cockpit-dialog__title{margin:0 0 12px;font-size:16px;line-height:24px;color:var(--cockpit-error)}
+.cockpit-dialog__list{margin:0;padding:0;list-style:none}
+.cockpit-dialog__item{padding:10px 12px;border:1px solid var(--cockpit-divider);border-radius:6px;background:var(--cockpit-error-bg)}
+.cockpit-dialog__item+.cockpit-dialog__item{margin-top:8px}
+.cockpit-dialog__item p{margin:4px 0;font-size:13px;line-height:20px;overflow-wrap:anywhere;white-space:pre-line}
+.cockpit-dialog__item small{color:var(--cockpit-text-help);font-size:12px;overflow-wrap:anywhere}
+.cockpit-dialog__actions{display:flex;justify-content:flex-end;margin-top:16px}
+.cockpit-dialog__close{padding:4px 16px;border:0;border-radius:4px;background:var(--cockpit-primary);color:#fff;font-size:13px;line-height:22px;cursor:pointer}
+.cockpit-dialog__close:focus-visible{outline:2px solid var(--cockpit-primary-40);outline-offset:2px}
+.cockpit-dialog{width:min(720px,100%)}
+.cockpit-dialog__details{margin:6px 0}
+.cockpit-dialog__details summary{cursor:pointer;color:var(--cockpit-primary);font-size:13px;line-height:22px}
+.cockpit-dialog__section{margin-top:8px;padding:8px 10px;border-radius:4px;background:var(--cockpit-surface)}
+.cockpit-dialog__section h3{margin:0 0 4px;font-size:13px;line-height:20px;color:var(--cockpit-text)}
+.cockpit-dialog__section ul{margin:0;padding-left:18px}
+.cockpit-dialog__section li{font-size:12px;line-height:19px;color:var(--cockpit-text-secondary);overflow-wrap:anywhere;user-select:text}
+.cockpit-dialog__actions{align-items:center;gap:8px}
+.cockpit-dialog__copy{padding:4px 12px;border:1px solid var(--cockpit-input-border);border-radius:4px;background:var(--cockpit-surface);color:var(--cockpit-primary);font-size:13px;line-height:20px;cursor:pointer}
+.cockpit-dialog__copy:focus-visible{outline:2px solid var(--cockpit-primary-40);outline-offset:2px}
+.cockpit-dialog__copied{color:var(--cockpit-text-help);font-size:12px}
+.stage-risk-analysis__judgement{margin-top:8px;padding-top:8px;border-top:1px dashed var(--cockpit-divider)}
+.stage-risk-analysis__judgement-head{font-weight:600;color:var(--cockpit-text)}
+.stage-risk-analysis__judgement-group{margin-top:6px}
+.stage-risk-analysis__judgement-title{color:var(--cockpit-text-secondary);font-weight:600}
+.stage-risk-analysis__judgement-row{padding:2px 0 2px 8px;border-left:2px solid var(--cockpit-divider);overflow-wrap:anywhere}
+.stage-risk-analysis__judgement-row--hit{border-left-color:var(--cockpit-error)}
+.stage-risk-analysis__judgement-row--error{border-left-color:var(--cockpit-warning)}
+.stage-risk-analysis__judgement-row--miss,.stage-risk-analysis__judgement-row--none{color:var(--cockpit-text-help)}
+.stage-risk-analysis__judgement-status{display:inline-block;margin-right:6px;font-weight:600}
+.stage-risk-analysis__decided{margin-left:4px;color:var(--cockpit-text-help);font-size:12px;font-weight:400}
+.stage-risk-analysis__judgement>summary{font-weight:600;color:var(--cockpit-text)}
+
+/* 储小策智能助手: bottom-right entry; the conversation docks on the left of the 360 看板.
+ * board: the conversation and its own 看板 cover the cockpit (返回主页 brings the board back);
+ * home: the conversation stays on the left and the cockpit board moves right of it. */
+:root{--cockpit-assistant-w:420px}
+.cockpit-assistant-fab{position:fixed;right:24px;bottom:24px;z-index:1002;display:inline-flex;align-items:center;gap:10px;height:46px;padding:5px 18px 5px 6px;border:1px solid #4c9dff;border-radius:26px;background:linear-gradient(100deg,#0877ed,#1676e6);color:#fff;font-size:14px;font-weight:600;line-height:1;white-space:nowrap;box-shadow:0 3px 10px rgba(22,118,230,.17);cursor:pointer}
+.cockpit-assistant-fab__icon{display:flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:#fff;color:#4d86b8;font-size:13px;font-weight:700;box-shadow:0 1px 3px rgba(0,76,144,.13)}
+.cockpit-assistant-fab:hover,.cockpit-assistant-fab.is-open{background:linear-gradient(100deg,#066bdb,#0c65cf);border-color:#1676e6;box-shadow:0 4px 14px rgba(22,118,230,.26)}
+.cockpit-assistant-fab:focus-visible{outline:2px solid var(--cockpit-primary);outline-offset:3px}
+.cockpit-assistant{position:fixed;top:0;bottom:0;left:0;z-index:1001;box-sizing:border-box;width:var(--cockpit-assistant-w);background:var(--cockpit-surface,#fff);box-shadow:4px 0 16px rgba(0,0,0,.06);overflow:hidden}
+.cockpit-assistant[hidden]{display:none}
+.cockpit-assistant[data-view="board"]{right:0;width:auto;box-shadow:none}
+.cockpit-assistant__frame{display:block;width:100%;height:100%;border:0}
+html.cockpit-assistant-docked body{padding-left:var(--cockpit-assistant-w)}
+html[data-cockpit-assistant="board"] body{overflow:hidden}
+@media (max-width:900px){
+  .cockpit-assistant-fab{right:16px;bottom:16px}
+  html.cockpit-assistant-docked body{padding-left:0}
+  .cockpit-assistant[data-view="home"]{width:100vw}
+}

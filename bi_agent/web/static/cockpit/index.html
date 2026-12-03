@@ -6,6 +6,8 @@
   <meta name="app-root" content="@@APP_ROOT_PATH@@">
   <meta name="cockpit-page" content="@@COCKPIT_PAGE@@">
   <meta name="cockpit-version" content="@@COCKPIT_VERSION@@">
+  <meta name="cockpit-business-period" content="@@COCKPIT_BUSINESS_PERIOD@@">
+  <meta name="cockpit-snapshot-date" content="@@COCKPIT_SNAPSHOT_DATE@@">
   <meta name="cockpit-assets" content="@@APP_ROOT_PATH@@/static/cockpit">
   <meta name="cockpit-api-base" content="@@APP_ROOT_PATH@@/api/cockpit">
   <title>储能经营风险驾驶舱</title>
@@ -17,6 +19,7 @@
   <link rel="modulepreload" href="@@APP_ROOT_PATH@@/static/cockpit/page-client.js?v=@@COCKPIT_VERSION@@">
   <link rel="modulepreload" href="@@APP_ROOT_PATH@@/static/cockpit/publication-client.js?v=@@COCKPIT_VERSION@@">
   <link rel="modulepreload" href="@@APP_ROOT_PATH@@/static/cockpit/ai-publication-client.js?v=@@COCKPIT_VERSION@@">
+  <script type="module" src="@@APP_ROOT_PATH@@/static/cockpit/assistant.js?v=@@COCKPIT_VERSION@@"></script>
 </head>
 <body>
   <div id="cockpit-boot" class="cockpit-loading" role="status" aria-busy="true" aria-label="正在加载经营看板">
@@ -67,9 +70,43 @@
             <cockpit-insight :insight="insight" :page="page" :slot-props="slotProps"></cockpit-insight>
           </template>
         </component>
+        <teleport v-if="todayTarget" :to="todayTarget">
+          <div class="cockpit-today" role="note" aria-label="当前日期">
+            <span class="cockpit-today__label">当前日期</span>
+            <time class="cockpit-today__value" :datetime="snapshotDateIso">{{snapshotDateLabel}}</time>
+          </div>
+        </teleport>
       </div>
 
     </main>
+    <div v-if="failureDialog.open" class="cockpit-dialog-backdrop" @click.self="closeFailureDialog">
+      <section class="cockpit-dialog" role="alertdialog" aria-modal="true"
+               aria-labelledby="cockpit-failure-title" aria-describedby="cockpit-failure-body"
+               @keydown.esc="closeFailureDialog">
+        <h2 id="cockpit-failure-title" class="cockpit-dialog__title">AI 分析未完成</h2>
+        <ul id="cockpit-failure-body" class="cockpit-dialog__list">
+          <li v-for="item in failureDialog.items" :key="item.key" class="cockpit-dialog__item">
+            <strong>{{item.stage}}</strong>
+            <p>{{item.message}}</p>
+            <details v-if="item.details && item.details.length" class="cockpit-dialog__details">
+              <summary>详细信息</summary>
+              <div v-for="section in item.details" :key="section.title" class="cockpit-dialog__section">
+                <h3>{{section.title}}</h3>
+                <ul>
+                  <li v-for="(line, index) in section.lines" :key="index">{{line}}</li>
+                </ul>
+              </div>
+            </details>
+            <small v-if="item.diagnosticId">诊断ID：{{item.diagnosticId}}</small>
+          </li>
+        </ul>
+        <div class="cockpit-dialog__actions">
+          <span v-if="failureDialog.copied" class="cockpit-dialog__copied" role="status">{{failureDialog.copied}}</span>
+          <button type="button" class="cockpit-dialog__copy" @click="copyFailureDialog">复制全部</button>
+          <button id="cockpit-failure-close" type="button" class="cockpit-dialog__close" @click="closeFailureDialog">知道了</button>
+        </div>
+      </section>
+    </div>
   </div>
   <noscript>驾驶舱需要启用 JavaScript。</noscript>
   <script src="@@APP_ROOT_PATH@@/static/cockpit/vendor/vue.global.prod.js?v=3.5.25"></script>
