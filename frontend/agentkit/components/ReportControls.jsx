@@ -194,7 +194,7 @@ export default function ReportControls({context, busy, onUpload, onWithDb, onCle
           trigger.current?.focus();
         }
       }}>
-      <input type="file" ref={fileInput} hidden multiple accept=".pdf,.docx" onChange={upload} />
+      <input type="file" ref={fileInput} hidden multiple accept=".pdf,.docx,.md,.markdown" onChange={upload} />
       <button type="button" className="ak-ghost" ref={trigger} aria-label="添加附件" aria-expanded={menuOpen}
         title="添加附件" disabled={busy} onClick={() => setMenuOpen(!menuOpen)}>
         <Plus size={18} aria-hidden="true" />

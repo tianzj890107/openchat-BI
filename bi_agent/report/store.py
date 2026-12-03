@@ -39,7 +39,7 @@ from ..paths import UPLOADED_REPORTS_DIR, project_path
 from .parser import ParseResult, parse_report
 
 
-ALLOWED_EXT = {".pdf", ".docx"}
+ALLOWED_EXT = {".pdf", ".docx", ".md", ".markdown"}
 # Hard cap to keep accidental 500MB uploads from taking the server down.
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024   # 50 MB
 REPORT_ID_RE = re.compile(r"^[0-9a-f]{8,64}$", re.IGNORECASE)
@@ -83,7 +83,7 @@ class ReportStore:
             )
         ext = os.path.splitext(filename)[1].lower()
         if ext not in ALLOWED_EXT:
-            raise ValueError(f"不支持的文件类型: {ext}  (仅支持 .pdf / .docx)")
+            raise ValueError(f"不支持的文件类型: {ext}  (仅支持 .pdf / .docx / .md / .markdown)")
 
         rid = self._new_id()
         file_path = self.root / f"{rid}{ext}"

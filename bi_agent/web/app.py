@@ -4125,14 +4125,14 @@ def _set_report_context(
 
 @app.post("/api/report/upload")
 async def report_upload(file: UploadFile = File(...)) -> JSONResponse:
-    """Receive one PDF/Word file, parse it, stash it in the report store."""
+    """Receive one PDF/Word/Markdown file, parse it, stash it in the report store."""
     store = _require_report_store()
     filename = file.filename or ""
     if not filename:
         raise HTTPException(400, "missing filename")
     ext = os.path.splitext(filename)[1].lower()
-    if ext not in {".pdf", ".docx"}:
-        raise HTTPException(400, f"不支持的文件类型: {ext}  (仅支持 .pdf / .docx)")
+    if ext not in {".pdf", ".docx", ".md", ".markdown"}:
+        raise HTTPException(400, f"不支持的文件类型: {ext}  (仅支持 .pdf / .docx / .md / .markdown)")
     avail = parser_availability()
     if ext == ".pdf" and not avail.get("pdf"):
         raise HTTPException(500, "服务器未安装 pymupdf,无法解析 PDF。请 `pip install pymupdf`")
