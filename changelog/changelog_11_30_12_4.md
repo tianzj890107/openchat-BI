@@ -45,3 +45,13 @@
 - pdt 元素类型实测 16 个：新增 `risk`、`issue`、`action`、`goal`，以及 `physical_table`、`field`、`status`、
   `demension_derived_rule`（平台拼写）；`business_rule` 的 `graphObjectType` 为 `BusinessRule`。
 - 验证：新增风险策略 5 项；策略/路由回归 250 项通过。
+
+### 2026-12-03 合并 master：保留 AgentKit 分析工作台并叠加储小策助手
+
+- 将 `gitlab/master` 合入 `feature/chuxiaoce-agentkit-ui`，解决 12 个冲突：AgentKit 源码以 master 的
+  分析工作台修复为基础，叠加储小策助手模式（宿主握手、只读 Composer、360 证据表格、assistant fetch）；
+  `app.py` 保留 master 的 `/workbench-agentkit`、legacy、报表接口，同时补回 360 交接/聊天/澄清、
+  360 历史与元素类型接口；`remote.py` 保留 master 的路由发现并补回平台类型目录；会话恢复 G360 SOP 映射。
+- 前端拆成两个独立构建：`workbench-agentkit.js/css` 供 `/workbench-agentkit` 分析页，
+  `workbench-assistant.js/css` 供 `/workbench?a360=assistant` 储小策页，互不覆盖。
+- 验证：Node 223 项、合并后相关 Python 79 项通过；MR !56 冲突已清零。
