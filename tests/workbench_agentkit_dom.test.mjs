@@ -179,6 +179,9 @@ test('sending a question streams the answer instead of blanking the page', async
   const {window, calls} = await boot({
     chatFrames: [
       {type: 'text_delta', turn_id: 't1', text: '结论：'},
+      {type: 'render_enforce', turn_id: 't1', message: '强制纪律检查 · 渲染工具未调用'},
+      {type: 'tool_result', id: 'repair-table', name: 'TableGenerate', turn_id: 't1',
+        table: {title: '补做的明细', columns: ['客户'], rows: [['示例客户']]}},
       {type: 'text_delta', turn_id: 't1', text: 'PACK 未签单涉及 12 家客户。'},
       {type: 'done', turn_id: 't1', stop_reason: 'end'},
     ],
@@ -190,7 +193,11 @@ test('sending a question streams the answer instead of blanking the page', async
   assert.deepEqual(window.__agentkitErrors || [], [], 'no runtime error after send');
   assert.ok(document.querySelector('.ak-shell'), 'workbench stays mounted after send');
   assert.match(document.body.textContent, /PACK 未签单涉及 12 家客户/, 'streamed answer is visible');
-  assert.ok(calls.some((call) => call.url.includes('api/chat')), 'chat request issued');
+  assert.equal(calls.filter((call) => call.url === '/api/chat').length, 1);
+  assert.equal(document.querySelectorAll('.ak-user').length, 1);
+  assert.equal(document.querySelectorAll('.ak-turn-results').length, 1);
+  assert.match(document.querySelector('.ak-board table').textContent, /示例客户/);
+  assert.doesNotMatch(document.body.textContent, /强制纪律检查/);
   // The finished turn is persisted with its structured turns.
   const saveCall = calls.find((call) => call.url.includes('api/conversations/save'));
   assert.ok(saveCall, 'conversation saved after the turn');
@@ -657,8 +664,9 @@ test('legacy assets appear in the new history, and a board question locates the 
     endpoints: {
       '/api/conversations/conv-1/assets': () => ({body: {
         chat_html: '<div class="msg-user" data-turn="3"><p class="msg-body">旧问题</p></div>' +
+          '<div class="msg-user" data-turn="4"><p class="msg-body">⚠️ <strong>强制纪律检查 · 渲染工具未调用</strong><br>请补表格</p></div>' +
           '<div class="msg-assistant"><div class="msg-body">旧结论<script>throw 1</script></div></div>',
-        dashboard_html: '<div class="dash-card dash-table" data-turn="3"><span class="dash-title">旧明细</span>' +
+        dashboard_html: '<div class="dash-card dash-table" data-turn="4"><span class="dash-title">旧明细</span>' +
           '<table><thead><tr><th>地区</th></tr></thead><tbody><tr><td>华东</td></tr></tbody></table></div>',
         sop_steps: [{content: '核对数据口径', status: 'completed'}],
       }}),
@@ -669,6 +677,7 @@ test('legacy assets appear in the new history, and a board question locates the 
     const {document} = window;
     document.querySelector('.ak-session').click();
     await new Promise((done) => setTimeout(done, 120));
+    assert.deepEqual([...document.querySelectorAll('.ak-user')].map((node) => node.textContent.trim()), ['旧问题']);
     assert.match(document.querySelector('.ak-assistant').textContent, /旧结论/);
     assert.doesNotMatch(document.querySelector('.ak-assistant').textContent, /throw 1/);
     assert.match(document.querySelector('.ak-board table').textContent, /华东/);

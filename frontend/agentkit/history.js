@@ -1,4 +1,4 @@
-import {hydrateTurns, turnsFromSnapshot} from "./state.js";
+import {hydrateTurns, isInternalUserPrompt, turnsFromSnapshot} from "./state.js";
 
 const escapeMarkdown = (value) => value.replace(/([\\`*_[\]<>])/g, "\\$1");
 
@@ -51,16 +51,21 @@ export function restoreTurns(snapshot, messages, assets = {}) {
   const structured = turnsFromSnapshot(snapshot);
   const chat = documentFrom(assets.chat_html);
   const board = documentFrom(assets.dashboard_html);
-  const questions = [...chat.querySelectorAll(".msg-user")];
   // Old snapshots may contain a richer transcript than the model context, or
   // no model context at all. Read only the contents of recognized elements.
   const transcript = [];
+  const tags = new Map();
+  let questionIndex = 0;
   let current;
   for (const bubble of chat.querySelectorAll(".msg-user,.msg-assistant")) {
     const body = text(bubble.querySelector(".msg-body"));
     if (bubble.classList.contains("msg-user")) {
-      current = {user: body, answers: []};
-      transcript.push(current);
+      questionIndex += 1;
+      if (!isInternalUserPrompt(body)) {
+        current = {user: body, answers: []};
+        transcript.push(current);
+      }
+      tags.set(bubble.dataset.turn || String(questionIndex), transcript.length - 1);
     } else if (current && body) {
       current.answers.push(escapeMarkdown(body));
     }
@@ -86,7 +91,6 @@ export function restoreTurns(snapshot, messages, assets = {}) {
       fallback[index].user === user || fallback[index].user.endsWith(`\n${user}`));
     if (prefixMatches) turns = [...structured, ...fallback.slice(structured.length)];
   }
-  const tags = new Map(questions.map((question, index) => [question.dataset.turn || String(index + 1), index]));
   const indexOf = (node) => {
     const holder = node.closest("[data-turn]");
     const tag = holder?.dataset.turn;

@@ -87,10 +87,13 @@ class ActivateTests(unittest.TestCase):
     def test_activate_restores_into_the_requested_session_and_returns_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = ConversationStore(tmp)
+            question = {"role": "user", "content": [{"type": "text", "text": "⚠️ 哪些客户需要关注？"}]}
+            reminder = {"role": "user", "content": "⚠️ **强制纪律检查 · 渲染工具未调用**\n\n请补表格", "internal": True}
+            old_reminder = {"role": "user", "content": "⚠️ **渲染规则提醒**\n\n请补表格"}
             summary = store.save(
                 mode="data",
                 title="PACK 未签单商机",
-                messages=[{"role": "user", "content": [{"type": "text", "text": "hi"}]}],
+                messages=[question, reminder, old_reminder],
                 agentkit=AGENTKIT_SNAPSHOT,
             )
             cid = summary["id"]
@@ -101,15 +104,37 @@ class ActivateTests(unittest.TestCase):
                  mock.patch.object(web_app, "_ensure_session", return_value=session), \
                  mock.patch.object(web_app, "_history_ontology_entities", return_value=[]):
                 response = client.post(f"/api/conversations/{cid}/activate?session_id=agentkit-restore-1")
+                preview_response = client.get(f"/api/conversations/{cid}/preview")
             self.assertEqual(response.status_code, 200)
             payload = response.json()
             self.assertEqual(payload.get("session_id"), "agentkit-restore-1")
-            self.assertTrue(session.messages, "stored messages restored into that session")
-            self.assertTrue(payload.get("messages"), "activate returns the stored messages")
+            self.assertEqual(session.messages, [question, reminder, old_reminder])
+            self.assertEqual(payload["messages"], [question])
             self.assertEqual(payload["agentkit"]["turns"][0]["id"], "turn-1")
 
             record = store.get(cid)
+            self.assertEqual(record["messages"], [question, reminder, old_reminder])
             self.assertEqual(record["agentkit"]["turns"][0]["id"], "turn-1")
+            self.assertEqual(preview_response.status_code, 200)
+            preview = preview_response.json()
+            self.assertEqual(preview["turn_count"], 1)
+            self.assertEqual(preview["preview"], [{"role": "user", "text": question["content"][0]["text"]}])
+
+    def test_render_enforcement_is_private_on_the_web_stream(self) -> None:
+        question = {"role": "user", "content": "查客户"}
+        events = [
+            {"type": "user_message", "text": "查客户"},
+            {"type": "render_enforce", "message": "后台补表格"},
+            {"type": "llm_request", "messages_snapshot": [
+                question, {"role": "user", "content": "后台补表格", "internal": True},
+            ]},
+            {"type": "tool_result", "name": "TableGenerate"},
+            {"type": "done"},
+        ]
+        public = list(web_app._annotate_events(events, turn_id="test-turn", generation=1))
+        self.assertEqual([event["type"] for event in public], ["user_message", "llm_request", "tool_result", "done"])
+        self.assertEqual(public[1]["messages_snapshot"], [question])
+        self.assertTrue(all(event["turn_id"] == "test-turn" for event in public))
 
 
 if __name__ == "__main__":

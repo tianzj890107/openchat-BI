@@ -122,6 +122,13 @@ export function buildHandoffUrl(card = {}, basePath = "") {
 }
 
 
+export function isInternalUserPrompt(text, message) {
+  if (message?.internal || message?.is_internal || message?.hidden || message?.is_hidden
+      || message?.metadata?.internal) return true;
+  // Older records may have lost the internal flag during serialization.
+  return /^⚠\uFE0F?\s*(?:\*\*)?(?:强制纪律检查\s*·\s*渲染工具未调用|渲染规则提醒)(?:\*\*)?\s/.test(text.trim());
+}
+
 /**
  * Rebuild display turns from a stored conversation record (history restore).
  * A second assistant message in the same stored turn is appended to the same
@@ -167,7 +174,7 @@ export function hydrateTurns(messages) {
           if (block.is_error) tool.errorCode = 'TOOL_FAILED';
         }
       }
-      if (text) {
+      if (message?.role === 'user' && text && !isInternalUserPrompt(text, message)) {
         turns.push({
           id: `history-${turns.length}`,
           user: text,
@@ -255,7 +262,7 @@ export function turnsFromSnapshot(snapshot) {
   if (!snapshot || !Array.isArray(snapshot.turns)) return null;
   const usable = snapshot.turns.filter((turn) => turn && typeof turn === 'object' && turn.user);
   if (!usable.length) return null;
-  return usable.map((turn, index) => ({
+  const normalized = usable.map((turn, index) => ({
     id: String(turn.id || `restored-${index}`),
     user: String(turn.user || ''),
     attachments: Array.isArray(turn.attachments) ? turn.attachments.filter((name) => typeof name === 'string') : [],
@@ -273,6 +280,26 @@ export function turnsFromSnapshot(snapshot) {
         : [],
     },
   }));
+  const turns = [];
+  for (const [index, turn] of normalized.entries()) {
+    if (!isInternalUserPrompt(turn.user, usable[index])) {
+      turns.push(turn);
+      continue;
+    }
+    // A previously rendered reminder may already have been saved as a turn.
+    // Keep the results of its continuation under the preceding real question.
+    const previous = turns.at(-1);
+    if (!previous) continue;
+    previous.status = turn.status;
+    previous.sop = turn.sop || previous.sop;
+    previous.assistant.text = [previous.assistant.text, turn.assistant.text].filter(Boolean).join('\n');
+    previous.assistant.thinking = [previous.assistant.thinking, turn.assistant.thinking].filter(Boolean).join('\n');
+    previous.assistant.tools = [...previous.assistant.tools, ...turn.assistant.tools];
+    for (const field of ['sections', 'delivery', 'warnings', 'resolvedChoices']) {
+      previous[field] = [...previous[field], ...turn[field]];
+    }
+  }
+  return turns.length ? turns : null;
 }
 
 /**

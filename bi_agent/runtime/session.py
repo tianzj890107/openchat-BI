@@ -2438,9 +2438,11 @@ class AgentSession:
         return "error", text_buffer, tool_uses, usage, thinking_blocks
 
     def _snapshot_messages(self) -> list[dict[str, Any]]:
-        """Return a lightweight JSON-safe view of the current message list."""
+        """Return a lightweight JSON-safe view for browser diagnostics."""
         out: list[dict[str, Any]] = []
         for msg in self.messages:
+            if msg.get("role") == "user" and msg.get("internal"):
+                continue
             role = msg.get("role")
             content = msg.get("content")
             if isinstance(content, str):

@@ -78,7 +78,7 @@ from ..tools.sql_tools import (
     DorisConn,
     DorisHttpConn,
 )
-from .conversations import ConversationStore, bounded_agentkit, sanitize_source_config
+from .conversations import ConversationStore, bounded_agentkit, is_internal_user_message, sanitize_source_config
 from ..runtime.session import TurnContext, AgentSession as WebSession
 
 
@@ -1870,7 +1870,7 @@ _TURN_EVENT_TYPES = {
     "text_delta", "thinking_delta", "tool_result", "tool_start", "tool_use",
     "tool_input", "status", "done", "error", "answer_blocked",
     "session_superseded", "claim_context", "answer_validation",
-    "render_enforce", "user_choice_resolved", "user_choice_requested",
+    "user_choice_resolved", "user_choice_requested",
     "awaiting_user_choice", "action_repair", "delivery_incomplete",
     "action_recommendations", "sop_progress", "recovery_state",
     "cognitive_policy",
@@ -2003,7 +2003,7 @@ def _annotate_events(
     turn_id: str,
     generation: int,
 ) -> Any:
-    """Pure passthrough that stamps ``turn_id`` on user-visible events and
+    """Project browser events with ``turn_id`` and stamp
     ``generation`` on ``done`` (so the browser can stamp history saves).
 
     Release of the slot/admission ticket lives in ``_run_turn_stream``'s
@@ -2011,9 +2011,15 @@ def _annotate_events(
     (GeneratorExit) would double-decrement the admission counters.
     """
     for evt in events:
+        if isinstance(evt, dict) and evt.get("type") == "render_enforce":
+            continue
         if isinstance(evt, dict) and evt.get("type") in _TURN_EVENT_TYPES:
             evt = dict(evt)
             evt["turn_id"] = turn_id
+            if evt.get("type") == "llm_request" and isinstance(evt.get("messages_snapshot"), list):
+                evt["messages_snapshot"] = [
+                    message for message in evt["messages_snapshot"] if not is_internal_user_message(message)
+                ]
             if evt.get("type") == "done":
                 evt["generation"] = generation
         yield evt
@@ -3363,7 +3369,9 @@ def activate_conversation(cid: str, session_id: str = "", unified: bool = False)
     payload["session_id"] = key
     # One round trip restores both the text history and the AgentKit snapshot
     # (boards/evidence/hits), so the client needs no second record fetch.
-    payload["messages"] = rec.get("messages") or []
+    payload["messages"] = [
+        message for message in rec.get("messages") or [] if not is_internal_user_message(message)
+    ]
     payload["agentkit"] = rec.get("agentkit") or {}
     if unified and payload["runtime_mode"] == "report":
         payload["report_context"] = _report_status_payload(key)

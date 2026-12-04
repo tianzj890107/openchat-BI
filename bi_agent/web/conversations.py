@@ -123,6 +123,9 @@ _INTERNAL_USER_PREFIXES = (
     "强制纪律检查",
     "现在立刻补做",
 )
+_LEGACY_RENDER_REMINDER = re.compile(
+    r"^⚠\ufe0f?\s*(?:\*\*)?(?:强制纪律检查\s*·\s*渲染工具未调用|渲染规则提醒)(?:\*\*)?\s"
+)
 
 
 def sanitize_source_config(config: Optional[dict[str, Any]]) -> dict[str, str]:
@@ -172,6 +175,16 @@ def _text_content(content: Any) -> str:
     return " ".join(parts)
 
 
+def is_internal_user_message(message: Any) -> bool:
+    if not isinstance(message, dict) or message.get("role") != "user":
+        return False
+    metadata = message.get("metadata")
+    if (any(message.get(key) for key in ("internal", "is_internal", "hidden", "is_hidden"))
+            or (isinstance(metadata, dict) and metadata.get("internal"))):
+        return True
+    return bool(_LEGACY_RENDER_REMINDER.match(_text_content(message.get("content")).strip()))
+
+
 def first_user_question(messages: list[Any]) -> str:
     """Return the first real user question, normalized for a history title.
 
@@ -181,10 +194,7 @@ def first_user_question(messages: list[Any]) -> str:
     for message in messages or []:
         if not isinstance(message, dict) or message.get("role") != "user":
             continue
-        if (message.get("internal") or message.get("is_internal") or
-                message.get("hidden") or message.get("is_hidden")):
-            continue
-        if message.get("metadata", {}).get("internal") if isinstance(message.get("metadata"), dict) else False:
+        if is_internal_user_message(message):
             continue
         text = re.sub(r"\s+", " ", _text_content(message.get("content"))).strip()
         if not text or text.startswith(_INTERNAL_USER_PREFIXES):
@@ -408,12 +418,12 @@ class ConversationStore:
 
     @classmethod
     def _turn_count(cls, messages: list[Any]) -> int:
-        """Count user turns, excluding tool-result protocol messages."""
+        """Count visible user turns, excluding protocol messages."""
         count = 0
         for message in messages or []:
             if not isinstance(message, dict) or message.get("role") != "user":
                 continue
-            if cls._content_text(message.get("content")):
+            if not is_internal_user_message(message) and cls._content_text(message.get("content")):
                 count += 1
         return count
 
@@ -423,6 +433,8 @@ class ConversationStore:
         result: list[dict[str, str]] = []
         for message in messages or []:
             if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
+                continue
+            if is_internal_user_message(message):
                 continue
             text = cls._content_text(message.get("content"))
             if not text:
@@ -440,11 +452,12 @@ class ConversationStore:
         messages = rec.get("messages") if isinstance(rec.get("messages"), list) else []
         first_question = record_first_user_question(rec)
         title = first_question or "未命名对话"
+        contains_internal = any(is_internal_user_message(message) for message in messages)
         turn_count = rec.get("turn_count")
-        if not isinstance(turn_count, int):
+        if contains_internal or not isinstance(turn_count, int):
             turn_count = cls._turn_count(messages)
         preview = rec.get("preview")
-        if not isinstance(preview, list):
+        if contains_internal or not isinstance(preview, list):
             preview = cls._preview(messages)
         return {
             "id": rec.get("id"),

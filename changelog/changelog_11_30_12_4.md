@@ -71,3 +71,9 @@
 - 修复：`Dockerfile` 增加 `ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/`（可被各环境覆盖）、
   `PIP_DEFAULT_TIMEOUT=120`，并把安装改为 `--retries 20 --timeout 120 --prefer-binary`。
 - 镜像/运行逻辑不变；仅构建网络策略调整。
+
+### 2026-12-04 渲染补救留在原分析回合
+
+- 取数后需要补做结构化表格或图表时，补救提示只进入模型上下文，实时网页与历史预览均不显示为用户问题。AgentKit 和储小策的历史恢复将旧记录中误分轮的答复与结果合回原问题，保留原历史文件。
+- 更新共享历史投影、网页事件过滤及两个工作台的构建产物，增加实时发送、消息恢复、旧 HTML 与后端投影回归。规格见 [AgentKit 工作台](../docs/specs/workbench-agentkit-ontology-consumption.md)。
+- 验证前端 86 项、后端 32 项通过。现有 PDF 上传用例在定向环境缺少 PyMuPDF 时跳过。
