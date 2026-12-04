@@ -166,6 +166,37 @@ class RemoteOntologyClient:
             timeout=max(1.0, min(timeout, 120.0)),
         )
 
+    def relation_graph(self, codes: list[str], *, limit: int = 3000) -> list[dict[str, Any]]:
+        """Read relations among the given element codes through the platform API.
+
+        Uses the platform's opencypher meta query (same contract the backend
+        documented), never a self-built SQL statement.
+        """
+        wanted = [str(code).strip() for code in codes if str(code).strip()]
+        if not wanted:
+            return []
+        script = (
+            "MATCH (s)-[r]->(t) WHERE s.code IN $codes OR t.code IN $codes "
+            "RETURN s.code AS sourceCode, type(r) AS relationType, "
+            "properties(r) AS relationProperties, t.code AS targetCode LIMIT " + str(int(limit))
+        )
+        payload = self._request("POST", "/api/v1/analysis/meta/query", body={
+            "analysisConfig": {
+                "language": "opencypher",
+                "sql": script,
+                "paramsList": [{"codes": wanted}],
+            },
+            "commonConfig": {},
+        })
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            return []
+        result = data.get("result") if isinstance(data.get("result"), dict) else {}
+        rows = result.get("rows")
+        if not isinstance(rows, list):
+            rows = data.get("rows")
+        return [row for row in rows or [] if isinstance(row, dict)]
+
     def discover_repository(
         self, catalog: Optional[list[dict[str, Any]]] = None,
     ) -> Optional[dict[str, Any]]:
@@ -621,15 +652,10 @@ class RemoteOntologyClient:
 
     def data_query(self, analysis_config: dict[str, Any], common_config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Execute a semantic metric/dimension query through the MAL API."""
-        payload = self._request_fallback("data", [
-            ("POST", "/api/v1/analysis/data/query", {
-                "body": {"analysisConfig": analysis_config, "commonConfig": common_config or {}},
-            }),
-            ("POST", "/agent/doris/query", {
-                "body": {"sql": analysis_config.get("sql", ""),
-                         "analysisConfig": analysis_config},
-            }),
-        ])
+        payload = self._request(
+            "POST", "/api/v1/analysis/data/query",
+            body={"analysisConfig": analysis_config, "commonConfig": common_config or {}},
+        )
         return payload.get("data") or {}
 
     def repository_info(self) -> dict[str, Any]:
