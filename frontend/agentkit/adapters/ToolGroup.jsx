@@ -79,7 +79,7 @@ function ToolValue({label, value}) {
 
 function ToolItem({tool, active, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
-  const preview = toolPreview(tool.name, tool.input);
+  const preview = toolPreview(tool.name, tool.input, tool.output);
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
   const state = failed ? "失败" : tool.status === "running" ? (active ? "执行中…" : "未完成") : "已完成";
   const hitsLabel = hits.length ? `命中 ${hits.length} 个本体` : "";

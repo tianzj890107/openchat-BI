@@ -113,5 +113,7 @@
   指标编码、维度等）；`Ontology-FactQuery` 只展示 `query_description/description/purpose/question`
   等人工描述，**不把 SQL 放到标题行**，SQL 仍在展开详情里。
 - `ToolGroup.jsx` 标题行改为“工具名 + 简介 + 状态/耗时”，简介单行省略；新增 `.ak-tool-preview` 样式。
+- 指标模式优先从工具结果的 `scope.metrics[].display_name` / `semantic.metric_names` 读取中文名；
+  拿不到名称时不显示 `B01/B02` 这类编码，关系查询显示“关系查询”。
 - 重新构建 `workbench-agentkit.*` / `workbench-assistant.*`。
 - 测试：简介生成 3 项（含 FactQuery 不显示 SQL、空参数/字符串入参）；DOM 3 项通过。
