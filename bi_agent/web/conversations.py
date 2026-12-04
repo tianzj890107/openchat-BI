@@ -971,6 +971,11 @@ class ConversationStore:
         entries = self._index()
         entries[str(cid)] = self._metadata(rec)
         self._write_index(entries)
+        try:
+            from . import conversation_pg
+            conversation_pg.upsert("workbench", str(cid), rec, title=str(rec.get("title") or ""))
+        except Exception:
+            pass
         return self._summary(entries[str(cid)])
 
     def list(self, mode: Optional[str] = None) -> list[dict[str, Any]]:
@@ -1046,6 +1051,11 @@ class ConversationStore:
             except Exception:
                 # The snapshot is already out of the active surface; a failed
                 # index refresh must not report the delete as failed.
+                pass
+            try:
+                from . import conversation_pg
+                conversation_pg.delete("workbench", str(cid))
+            except Exception:
                 pass
             return True
 

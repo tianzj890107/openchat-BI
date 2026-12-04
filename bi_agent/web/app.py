@@ -691,6 +691,20 @@ def configure(
     # Report store (PDF/Word uploads for the report-analysis mode)
     STATE.report_store = ReportStore(cwd)
 
+    # Conversation history: files are the fast path; when the PG mirror is
+    # configured, restore any PG-only records into the dataset before opening
+    # the store, so a fresh container/deployment keeps the history.
+    try:
+        from . import conversation_pg
+        pg_config = conversation_pg.config()
+        if pg_config is not None:
+            conversation_pg.ensure_table(pg_config)
+            restored = conversation_pg.restore(cwd)
+            if any(restored.values()):
+                print(f"[bi-agent-web] conversation PG restore: {restored}")
+    except Exception as exc:  # the mirror must never block startup
+        print(f"[bi-agent-web] warning: conversation PG mirror unavailable: {exc}")
+
     # Conversation store (restorable history for the sidebar 「最近」list)
     STATE.conversation_store = ConversationStore(cwd)
     migrated_titles = STATE.conversation_store.last_title_migrations
@@ -3646,6 +3660,11 @@ def save_analysis360_history(req: Analysis360HistoryRequest) -> JSONResponse:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+    try:
+        from . import conversation_pg
+        conversation_pg.upsert("analysis360", req.session_id, value, title=value["title"])
+    except Exception:
+        pass
     return JSONResponse({"ok": True, "id": req.session_id})
 
 

@@ -88,3 +88,21 @@
   `/api/v1/analysis/data/query`；失败时如实返回平台错误。
 - Agent 提示与技能工具说明同步标注远程模式限制。
 - 验证：新增 4 项 API/守卫测试；关系、策略、入口等 182 项回归通过。
+
+### 2026-12-04 会话历史增加 PostgreSQL 镜像（ded_public）
+
+- 新增 `bi_agent/web/conversation_pg.py`：`CONVERSATION_STORE=postgres` 时把会话快照 upsert 到
+  `ywln_gov.ded_public.bi_agent_conversations`（`kind/id/title/payload jsonb/updated_at`），
+  并在启动时把 PG-only 记录还原到 `dataset/conversations` 与 `dataset/analysis360-history`。
+- 文件仍是运行时主存储；PG 不可用只告警，不影响聊天。连接参数优先 `CONVERSATION_PG_*`，
+  缺省复用 `PROCESS360_PG_*`（181:32444 / ywln_gov / ded_public）。
+- 已在 181 的 `ywln_gov.ded_public` 实际建表并完成 insert/select/delete 验证；pdt 部署时需在
+  运行环境设置 `CONVERSATION_STORE=postgres`（以及 PROCESS360 凭据）。
+- 测试：镜像配置、upsert SQL、启动恢复（保留较新的本地文件）、文件存储保存触发镜像 4 项通过。
+
+### 2026-12-04 放开远程模式 SQL 查询
+
+- 撤销远程模式下对 `Ontology-FactQuery` / `ListTables` / `DescribeTable` 的拒绝执行：SQL 工具恢复可用，
+  `RemoteOntologyClient.data_query` 恢复 `/agent/doris/query` 的 404 回退。
+- 关系查询继续使用平台 opencypher API（不回退）；Agent 提示中的“禁止手写 SQL”限制移除。
+- 测试：关系查询与 SQL 恢复 4 项、会话 PG 镜像 4 项通过。

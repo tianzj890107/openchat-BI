@@ -42,28 +42,24 @@ def test_relation_tool_renders_cypher_rows(monkeypatch):
     assert "关系数: 1" in text
 
 
-def test_remote_mode_rejects_fact_query_sql():
+def test_remote_mode_allows_fact_query_sql_again():
     client = make_client()
     executors = build_source_executors(OntologyStore(), "dataset/databases/placeholder.db", remote_ontology=client)
     message = executors["Ontology-FactQuery"]({"sql": "SELECT 1"}, ".")
-    assert "禁止手写 SQL" in message
-    assert "Ontology-MetricQuery" in message
-    assert "ListTables" not in message  # different tool has its own refusal
+    assert "禁止手写 SQL" not in message
 
 
-def test_remote_data_query_does_not_fall_back_to_raw_sql(monkeypatch):
+def test_remote_data_query_can_fall_back_to_the_legacy_sql_route(monkeypatch):
     client = make_client()
     paths = []
 
     def fake_request(method, path, **kwargs):
         paths.append(path)
-        raise OntologyApiError("HTTP 500 from /api/v1/analysis/data/query", status=500)
+        if path == "/api/v1/analysis/data/query":
+            raise OntologyApiError("HTTP 404 from new route", status=404)
+        return {"data": {"result": {"rows": [{"x": 1}]}}}
 
     monkeypatch.setattr(client, "_request", fake_request)
-    try:
-        client.data_query({"indicators": [{"identifierCode": "B02"}], "dimensions": []})
-    except OntologyApiError:
-        pass
-    else:
-        raise AssertionError("data_query must surface the platform error")
-    assert paths == ["/api/v1/analysis/data/query"]
+    data = client.data_query({"indicators": [{"identifierCode": "B02"}], "dimensions": []})
+    assert paths == ["/api/v1/analysis/data/query", "/agent/doris/query"]
+    assert data["result"]["rows"] == [{"x": 1}]
