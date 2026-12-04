@@ -37,3 +37,5 @@ Fuxi 连接器使用 `transport: http`，URL 指向 `/api/mcp`，headers 留空�
 8. 风险/任务令：只有用户点击卡片后才调用对应工具。风险卡使用 `RiskItemCreate`，处置卡
    使用 `TaskOrderCreate`。主服务按服务端身份和接收人映射调用，不采用调用方改写的
    标题/正文；手机号只在服务端映射中配置，技能和模型不得猜测；空接收人会被拒绝。
+
+- 远程本体平台模式禁止手写 SQL 或直连数据库：`Ontology-FactQuery` / `ListTables` / `DescribeTable` 会被拒绝，改用 `Ontology-MetricQuery` / `Ontology-RelationQuery` / `Ontology-SemanticQuery` 平台 API。

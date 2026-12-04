@@ -45,6 +45,18 @@ def _limited_executor(executor: Executor, limiter) -> Executor:
     return wrapped
 
 
+def _remote_sql_blocked(name: str) -> Executor:
+    """Remote ontology mode never authors SQL; only platform APIs are allowed."""
+
+    def run(params: dict[str, Any], cwd: str) -> str:
+        return (
+            f"{name}: 远程本体平台模式禁止手写 SQL 或直连数据库，"
+            "请使用 Ontology-MetricQuery、Ontology-RelationQuery 等平台 API。"
+        )
+
+    return run
+
+
 def build_source_executors(
     store: OntologyStore,
     db_path: str | Path,
@@ -66,10 +78,16 @@ def build_source_executors(
         schema["name"]: make_executor(store)
         for schema, make_executor in graph_tools.SPECS
     })
-    executors.update({
-        schema["name"]: _limited_executor(make_executor(backend), get_doris_limiter())
-        for schema, make_executor in sql_tools.SPECS
-    })
+    if remote_ontology is not None:
+        executors.update({
+            schema["name"]: _remote_sql_blocked(schema["name"])
+            for schema, _ in sql_tools.SPECS
+        })
+    else:
+        executors.update({
+            schema["name"]: _limited_executor(make_executor(backend), get_doris_limiter())
+            for schema, make_executor in sql_tools.SPECS
+        })
     if remote_ontology is not None:
         executors.update({
             schema["name"]: _limited_executor(executor, get_ontology_limiter())
@@ -100,9 +118,14 @@ def register_all(
     for schema, make_executor in graph_tools.SPECS:
         register_tool(schema, make_executor(store))
         registered.append(schema["name"])
-    for schema, make_executor in sql_tools.SPECS:
-        register_tool(schema, _limited_executor(make_executor(sql_backend), get_doris_limiter()))
-        registered.append(schema["name"])
+    if remote_ontology is not None:
+        for schema, _ in sql_tools.SPECS:
+            register_tool(schema, _remote_sql_blocked(schema["name"]))
+            registered.append(schema["name"])
+    else:
+        for schema, make_executor in sql_tools.SPECS:
+            register_tool(schema, _limited_executor(make_executor(sql_backend), get_doris_limiter()))
+            registered.append(schema["name"])
     for schema, make_executor in chart_tools.SPECS:
         register_tool(schema, make_executor())
         registered.append(schema["name"])

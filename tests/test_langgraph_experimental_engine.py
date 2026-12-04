@@ -273,6 +273,12 @@ class LangGraphParityTests(LangGraphExperimentalEngineTests):
 
         self.assertTrue(any(e["type"] == "render_enforce" for e in legacy_events))
         self.assertTrue(any(e["type"] == "render_enforce" for e in graph_events))
+        for session, events in ((legacy, legacy_events), (graph, graph_events)):
+            self.assertEqual(sum(event["type"] == "user_message" for event in events), 1)
+            self.assertTrue(any(message.get("internal") for message in session.messages))
+            for event in events:
+                if event["type"] == "llm_request":
+                    self.assertNotIn("强制纪律检查", str(event["messages_snapshot"]))
         self.assertEqual(
             [e["type"] for e in graph_events],
             [e["type"] for e in legacy_events],

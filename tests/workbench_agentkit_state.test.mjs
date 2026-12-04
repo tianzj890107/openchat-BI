@@ -221,6 +221,32 @@ test('hydrateTurns restores a stored conversation for the transcript', () => {
   assert.equal(turns[0].assistant.tools[0].status, 'done');
 });
 
+test('model-only reminders do not split restored questions from their results', () => {
+  const reminder = '⚠️ **强制纪律检查 · 渲染工具未调用**\n\n请调用 TableGenerate。';
+  const turns = hydrateTurns([
+    {role: 'user', content: '⚠️ 哪些客户需要关注？'},
+    {role: 'assistant', content: '分析中'},
+    {role: 'user', content: '后台修正事实', internal: true},
+    {role: 'user', content: reminder},
+    {role: 'assistant', content: [{type: 'tool_use', id: 'table', name: 'TableGenerate'}]},
+    {role: 'user', content: [{type: 'tool_result', tool_use_id: 'table', content: '客户明细'}]},
+    {role: 'assistant', content: '分析完成'},
+    {role: 'user', content: '下一条真实追问'},
+  ]);
+  assert.deepEqual(turns.map((turn) => turn.user), ['⚠️ 哪些客户需要关注？', '下一条真实追问']);
+  assert.equal(turns[0].assistant.text, '分析中\n分析完成');
+  assert.equal(turns[0].assistant.tools[0].output, '客户明细');
+
+  const restored = turnsFromSnapshot({turns: [
+    {id: 'turn-1', user: turns[0].user, assistant: {text: '分析中'}},
+    {id: 'turn-2', user: reminder, assistant: {text: '分析完成', tools: turns[0].assistant.tools}},
+  ]});
+  assert.equal(restored.length, 1);
+  assert.equal(restored[0].id, 'turn-1');
+  assert.equal(restored[0].assistant.text, '分析中\n分析完成');
+  assert.equal(restored[0].assistant.tools[0].output, '客户明细');
+});
+
 test('scopeFromHandoff sends only a usable card scope', () => {
   const handoff = parseHandoff('?source=v61-cockpit&anchor=PACK_OPP_COVERAGE&period=2026Q3'
     + '&filters=customer%3D%E5%AE%81%E5%BE%B7%E6%97%B6%E4%BB%A3&evidence=ev-11&handoff=h-7');

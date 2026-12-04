@@ -34,7 +34,7 @@ METRIC_DATA_QUERY_SCHEMA: dict[str, Any] = {
     "name": "Ontology-MetricQuery",
     "description": (
         "通过远程 analysis/data/query 按本体指标和维度进行聚合计算。"
-        "远程模式下应优先于手写 SQL；只有接口不支持或失败时才回退 Ontology-FactQuery。"
+        "远程模式只允许平台 API：禁止手写 SQL 或回退 Ontology-FactQuery；指标接口失败时如实报告平台错误。"
     ),
     "input_schema": {
         "type": "object",
@@ -928,16 +928,27 @@ def _make_metric(client: RemoteOntologyClient) -> Executor:
 
 
 def _make_related(client: RemoteOntologyClient) -> Executor:
-    retriever = RemoteGraphRetriever(client)
-
     def run(params: dict[str, Any], cwd: str) -> str:
         entity = str(params.get("entity") or "").strip()
         if not entity:
             return "Ontology-RelationQuery: empty entity."
         try:
-            return retriever.relation_bundle(_code_type(entity), entity, depth=2)
+            rows = client.relation_graph([entity])
         except (OntologyApiError, ValueError) as exc:
             return f"Ontology-RelationQuery remote error: {exc}"
+        lines = [f"# 本体关系 · {entity}", f"- 关系数: {len(rows)}"]
+        for row in rows[:300]:
+            source = row.get("sourceCode") or "?"
+            target = row.get("targetCode") or "?"
+            kind = row.get("relationType") or "RELATED"
+            props = row.get("relationProperties")
+            if isinstance(props, dict):
+                props = ", ".join(f"{key}={value}" for key, value in list(props.items())[:5])
+            detail = f"（{props}）" if props else ""
+            lines.append(f"- {source} -[{kind}]-> {target}{detail}")
+        if not rows:
+            lines.append("- 未返回关系；请确认编码存在且关系已导入平台。")
+        return "\n".join(lines)
     return run
 
 
@@ -1111,7 +1122,7 @@ def _make_metric_data_query(client: RemoteOntologyClient) -> Executor:
             return (
                 "Ontology-MetricQuery remote error (recent endpoint failure): "
                 + cached_failure[1]
-                + "\n请直接回退 Ontology-FactQuery，稍后再重试语义查询。"
+                + "\n请使用平台指标/关系接口重试，不要手写 SQL。"
             )
         try:
             data = client.data_query(analysis, common)
@@ -1146,7 +1157,7 @@ def _make_metric_data_query(client: RemoteOntologyClient) -> Executor:
                 client._data_query_failure = (now, message)
             return (
                 "Ontology-MetricQuery remote error: " + message
-                + "\n可在确认指标口径与物理映射后回退 Ontology-FactQuery。"
+                + "\n请先通过平台接口确认指标口径，不要手写 SQL。"
             )
     return run
 
