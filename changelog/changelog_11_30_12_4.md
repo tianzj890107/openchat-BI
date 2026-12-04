@@ -99,3 +99,10 @@
 - 已在 181 的 `ywln_gov.ded_public` 实际建表并完成 insert/select/delete 验证；pdt 部署时需在
   运行环境设置 `CONVERSATION_STORE=postgres`（以及 PROCESS360 凭据）。
 - 测试：镜像配置、upsert SQL、启动恢复（保留较新的本地文件）、文件存储保存触发镜像 4 项通过。
+
+### 2026-12-04 放开远程模式 SQL 查询
+
+- 撤销远程模式下对 `Ontology-FactQuery` / `ListTables` / `DescribeTable` 的拒绝执行：SQL 工具恢复可用，
+  `RemoteOntologyClient.data_query` 恢复 `/agent/doris/query` 的 404 回退。
+- 关系查询继续使用平台 opencypher API（不回退）；Agent 提示中的“禁止手写 SQL”限制移除。
+- 测试：关系查询与 SQL 恢复 4 项、会话 PG 镜像 4 项通过。

@@ -652,10 +652,15 @@ class RemoteOntologyClient:
 
     def data_query(self, analysis_config: dict[str, Any], common_config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Execute a semantic metric/dimension query through the MAL API."""
-        payload = self._request(
-            "POST", "/api/v1/analysis/data/query",
-            body={"analysisConfig": analysis_config, "commonConfig": common_config or {}},
-        )
+        payload = self._request_fallback("data", [
+            ("POST", "/api/v1/analysis/data/query", {
+                "body": {"analysisConfig": analysis_config, "commonConfig": common_config or {}},
+            }),
+            ("POST", "/agent/doris/query", {
+                "body": {"sql": analysis_config.get("sql", ""),
+                         "analysisConfig": analysis_config},
+            }),
+        ])
         return payload.get("data") or {}
 
     def repository_info(self) -> dict[str, Any]:
