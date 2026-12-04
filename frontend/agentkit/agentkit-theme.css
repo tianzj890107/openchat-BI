@@ -1629,3 +1629,21 @@
 .ak-assistant-info header { display: flex; align-items: center; justify-content: space-between; }
 .ak-assistant-info h2 { font-size: 15px; margin: 0; }
 .ak-assistant-info p { color: var(--ak-muted, #6b7280); font-size: 13px; margin: 10px 0 0; }
+
+/* 工具调用标题行：工具名后跟一行可读简介（SQL 只在展开详情里） */
+.ak-tool-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ak-tool-name { flex: none; }
+.ak-tool-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ak-text-muted);
+  font-weight: 400;
+}
+.ak-tool-state { flex: none; margin-left: auto; }

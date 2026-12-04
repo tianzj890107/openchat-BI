@@ -106,3 +106,12 @@
   `RemoteOntologyClient.data_query` 恢复 `/agent/doris/query` 的 404 回退。
 - 关系查询继续使用平台 opencypher API（不回退）；Agent 提示中的“禁止手写 SQL”限制移除。
 - 测试：关系查询与 SQL 恢复 4 项、会话 PG 镜像 4 项通过。
+
+### 2026-12-04 工具调用标题行恢复“工具名 + 一行简介”
+
+- `frontend/agentkit/toolPreview.js`：按工具名/入参生成可读简介（query/term/metric/entity/table、
+  指标编码、维度等）；`Ontology-FactQuery` 只展示 `query_description/description/purpose/question`
+  等人工描述，**不把 SQL 放到标题行**，SQL 仍在展开详情里。
+- `ToolGroup.jsx` 标题行改为“工具名 + 简介 + 状态/耗时”，简介单行省略；新增 `.ak-tool-preview` 样式。
+- 重新构建 `workbench-agentkit.*` / `workbench-assistant.*`。
+- 测试：简介生成 3 项（含 FactQuery 不显示 SQL、空参数/字符串入参）；DOM 3 项通过。

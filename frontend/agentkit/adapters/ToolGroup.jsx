@@ -3,6 +3,7 @@ import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@radix-ui/rea
 import {ChevronDownIcon, LoaderIcon} from "lucide-react";
 import {useScrollLock} from "@assistant-ui/react";
 import {toolOntologyHits} from "../results.js";
+import {toolPreview} from "../toolPreview.js";
 
 // Adapted from AgentKit `tool-group.aui.tsx`
 // (agentkit-ui/src/components/assistant-ui/elements/tool-group.aui.tsx at the
@@ -78,6 +79,7 @@ function ToolValue({label, value}) {
 
 function ToolItem({tool, active, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
+  const preview = toolPreview(tool.name, tool.input);
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
   const state = failed ? "失败" : tool.status === "running" ? (active ? "执行中…" : "未完成") : "已完成";
   const hitsLabel = hits.length ? `命中 ${hits.length} 个本体` : "";
@@ -89,6 +91,7 @@ function ToolItem({tool, active, onOpenOntology}) {
       <details>
         <summary className="ak-tool-summary">
           <strong className="ak-tool-name">{tool.name}</strong>
+          {preview ? <span className="ak-tool-preview" title={preview}>{preview}</span> : null}
           <span className="ak-tool-state">{summary}</span>
         </summary>
         <div className="ak-tool-detail">
