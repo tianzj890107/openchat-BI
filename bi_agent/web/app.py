@@ -1567,6 +1567,13 @@ def workbench_agentkit() -> HTMLResponse:
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
+@app.get("/api/ontology/last-errors")
+def ontology_last_errors() -> JSONResponse:
+    """Diagnostics: recent failed calls to the remote ontology platform."""
+    from ..ontology.remote import recent_errors
+    return JSONResponse({"errors": recent_errors()})
+
+
 @app.get("/api/ontology/element-types")
 def ontology_element_types() -> JSONResponse:
     """Read the platform meta-model's element types (verification aid)."""
