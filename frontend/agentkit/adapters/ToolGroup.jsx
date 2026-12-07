@@ -1,7 +1,6 @@
-import React, {useCallback, useRef, useState} from "react";
-import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@radix-ui/react-collapsible";
+import React from "react";
+import {Collapsible, CollapsibleContent} from "@radix-ui/react-collapsible";
 import {ChevronDownIcon, LoaderIcon} from "lucide-react";
-import {useScrollLock} from "@assistant-ui/react";
 import {toolOntologyHits} from "../results.js";
 import {toolPreview} from "../toolPreview.js";
 
@@ -15,30 +14,11 @@ import {toolGroupCountLabel} from "../upstream/agentkit-ui/src/components/assist
 
 const ANIMATION_DURATION = 200;
 
-export function ToolGroupRoot({open, defaultOpen = false, onOpenChange, children, ...props}) {
-  const ref = useRef(null);
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
-  const lockScroll = useScrollLock(ref, ANIMATION_DURATION);
-  const isControlled = open !== undefined;
-  const isOpen = isControlled ? open : uncontrolledOpen;
-
-  const handleOpenChange = useCallback(
-    (next) => {
-      lockScroll();
-      if (!isControlled) setUncontrolledOpen(next);
-      onOpenChange?.(next);
-    },
-    [lockScroll, isControlled, onOpenChange],
-  );
-
+export function ToolGroupRoot({open, children, ...props}) {
   return (
     <Collapsible
-      ref={ref}
       data-slot="tool-group-root"
-      open={isOpen}
-      onOpenChange={handleOpenChange}
-      className="ak-tools"
-      style={{"--animation-duration": `${ANIMATION_DURATION}ms`}}
+      open={open}
       {...props}
     >
       {children}
@@ -58,17 +38,18 @@ export function ActivityLabel({children, active = false}) {
   );
 }
 
-export function ToolGroupTrigger({count, active = false, children, slot = "tool-group-trigger"}) {
+export function ToolGroupTrigger({count, active = false, children, slot = "tool-group-trigger", open, controls, onClick}) {
   return (
-    <CollapsibleTrigger data-slot={slot} className="ak-tools-trigger">
+    <button type="button" data-slot={slot} className="ak-tools ak-tools-trigger" aria-expanded={open}
+      aria-controls={controls} onClick={onClick} style={{"--animation-duration": `${ANIMATION_DURATION}ms`}}>
       <ActivityLabel active={active}>{children ?? toolGroupCountLabel(count)}</ActivityLabel>
-    </CollapsibleTrigger>
+    </button>
   );
 }
 
-export function ToolGroupContent({children}) {
+export function ToolGroupContent({children, id}) {
   return (
-    <CollapsibleContent data-slot="tool-group-content" className="ak-tools-content">
+    <CollapsibleContent id={id} data-slot="tool-group-content" className="ak-tools-content">
       {children}
     </CollapsibleContent>
   );
@@ -85,13 +66,41 @@ function ToolValue({label, value}) {
   );
 }
 
-function ToolItem({tool, active, onOpenOntology}) {
+const toolActivities = {
+  "Ontology-SemanticQuery": "我先查找与问题相关的本体和业务口径。",
+  "Ontology-TermDisambiguate": "我先确认问题里的业务术语指什么。",
+  "Ontology-EntityDescribe": "我查看这个本体的定义和属性。",
+  "Ontology-RelationQuery": "我查询这些本体之间的关系。",
+  "Ontology-GraphContext": "我查看这个本体的关联上下文。",
+  "Ontology-GraphExpand": "我沿着本体的上下游关系继续查找。",
+  "Ontology-FactQuery": "我按已确认的口径查询业务明细。",
+  "Ontology-MetricQuery": "我按已确认的口径查询指标数据。",
+  MetricCalculation: "我确认指标的计算口径并查询结果。",
+  ListBusinessObjects: "我查看这个分析范围内有哪些业务对象。",
+  ListTables: "我查看哪些数据可用于这次分析。",
+  DescribeTable: "我核对取数所需的字段和口径。",
+  TableGenerate: "我把查询结果整理成表格，方便核对。",
+  ChartGenerate: "我用图表展示数据的变化或差异。",
+  ChartGenerateMultiDim: "我把结果整理成可按多个维度查看的图表。",
+  AskUser: "我先请你确认会影响结果的条件。",
+  G360ResolveScope: "我先确认这次分析的业务范围。",
+  G360GetSubgraph: "我查找分析范围内的相关本体。",
+  G360ExecuteQuery: "我按已登记的口径查询业务数据。",
+  G360DrillRelation: "我沿着关联对象查看明细。",
+  G360EvaluateAndRecord: "我核对查到的数据能支持哪些结论。",
+  G360DraftAndRecheck: "我用核实过的证据整理建议和复检计划。",
+};
+
+function ToolItem({tool, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
   const preview = toolPreview(tool.name, tool.input, tool.output);
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
+  const narration = typeof tool.progress === "string" ? tool.progress.trim() : "";
+  const progress = narration.match(/^[^\n。！？]+[。！？]?/)?.[0] || toolActivities[tool.name] || "我继续处理这一步分析。";
   return (
-    <li className="ak-tool" data-status={failed ? "error" : tool.status} data-slot="tool-group-item">
-      <details>
+    <li data-status={failed ? "error" : tool.status} data-slot="tool-group-item">
+      <p className="ak-tool-progress">{progress}</p>
+      <details className="ak-tool">
         <summary className="ak-tool-summary">
           <strong className="ak-tool-name">{tool.name}</strong>
           {preview ? <span className="ak-tool-preview" title={preview}>{preview}</span> : null}
@@ -121,16 +130,14 @@ function ToolItem({tool, active, onOpenOntology}) {
   );
 }
 
-export default function ToolGroup({tools, active, onOpenOntology}) {
-  const running = active && tools.some((tool) => tool.status === "running");
+export default function ToolGroup({tools, open, id, onOpenOntology}) {
   return (
-    <ToolGroupRoot defaultOpen={running}>
-      <ToolGroupTrigger count={tools.length} active={running} />
-      <ToolGroupContent>
+    <ToolGroupRoot open={open}>
+      <ToolGroupContent id={id}>
         {tools.length ? (
           <ol className="ak-tool-list">
             {tools.map((tool) => (
-              <ToolItem key={tool.id} tool={tool} active={active} onOpenOntology={onOpenOntology} />
+              <ToolItem key={tool.id} tool={tool} onOpenOntology={onOpenOntology} />
             ))}
           </ol>
         ) : <p className="ak-tools-empty">本轮暂无工具调用。</p>}

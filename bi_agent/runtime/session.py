@@ -1278,7 +1278,7 @@ class AgentSession:
             # interstitial text (never a claim-validated narrative), so release
             # it right away, before the tool results are emitted.
             if defer_text and tool_uses and text_buffer:
-                yield {"type": "text_delta", "text": text_buffer}
+                yield {"type": "text_delta", "text": text_buffer, "iteration": iteration}
 
             # Step 05 (根因分析) is never entered just because a data query ran:
             # L1/L2 取数与异常定位 must not fabricate root-cause work.  The
@@ -2356,7 +2356,7 @@ class AgentSession:
                     if etype == "text_delta":
                         text_buffer += event["text"]
                         if not defer_text:
-                            yield {"type": "text_delta", "text": event["text"]}
+                            yield {"type": "text_delta", "text": event["text"], "iteration": iteration}
                     elif etype == "thinking_delta":
                         # Surface the streaming reasoning trace to the
                         # inspector only when this request actually ran with
@@ -2375,7 +2375,7 @@ class AgentSession:
                             blk["signature"] = sig
                         thinking_blocks.append(blk)
                     elif etype == "tool_use_start":
-                        yield {"type": "tool_start", "id": event["id"], "name": event["name"]}
+                        yield {"type": "tool_start", "id": event["id"], "name": event["name"], "iteration": iteration}
                     elif etype == "tool_use_end":
                         tu = {
                             "type": "tool_use",

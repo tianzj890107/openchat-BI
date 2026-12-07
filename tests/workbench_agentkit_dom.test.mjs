@@ -605,7 +605,9 @@ test('each question shows its SOP above the session hits and tools', async () =>
     chatDelay: 140,
     chatFrames: [
       {type: 'sop_progress', step: 1, detail: '识别经营问题'},
-      {type: 'tool_start', id: 't', name: 'Ontology-SemanticQuery'},
+      {type: 'text_delta', iteration: 0, text: '我先查找这个问题对应的本体口径。'},
+      {type: 'tool_start', id: 't', name: 'Ontology-SemanticQuery', iteration: 0},
+      {type: 'llm_response', iteration: 0, tool_uses: [{id: 't'}]},
       {type: 'sop_progress', step: 3, detail: '规划校验'},
       {type: 'tool_result', id: 't', name: 'Ontology-SemanticQuery', output: '已有证据',
         ontology_entities: [{code: 'M_COVERAGE', kind: 'indicator', name: '覆盖率', repository_id: 'repo-a'}]},
@@ -619,21 +621,30 @@ test('each question shows its SOP above the session hits and tools', async () =>
   assert.ok(sop, 'the SOP is inside the question');
   const hits = sop.nextElementSibling;
   assert.match(hits.textContent, /命中本体/);
-  assert.equal(hits.nextElementSibling.dataset.slot, 'tool-group-root');
-  const trigger = await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'));
+  const trigger = hits.nextElementSibling;
+  assert.equal(trigger.dataset.slot, 'tool-group-trigger');
+  assert.equal(trigger.closest('.ak-turn-activity'), sop.closest('.ak-turn-activity'));
+  assert.equal(trigger.parentElement.className, 'ak-activity-header');
+  assert.ok(await waitFor(() => sop.textContent.includes('意图识别 · 识别经营问题')));
+  assert.equal(sop.querySelector('button').getAttribute('aria-expanded'), 'false');
   assert.ok(trigger);
   if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
   assert.equal(await waitFor(() => trigger.getAttribute('aria-expanded') === 'true'), true);
+  assert.ok(await waitFor(() => document.querySelector('.ak-tool-progress')?.textContent.includes('我先查找这个问题对应的本体口径。')));
+  assert.equal(document.querySelector('.ak-tool-value'), null, 'narration is displayed before the tool result');
   assert.equal(document.querySelector('.ak-answer--muted'), null);
   assert.ok(await waitFor(() => document.querySelector('.ak-send')));
   const finished = document.querySelector('[data-slot="tool-group-trigger"]');
   assert.equal(finished.getAttribute('aria-expanded'), 'false');
   finished.click();
   assert.ok(await waitFor(() => document.querySelector('[data-slot="tool-group-item"]')));
+  assert.equal(document.querySelectorAll('.ak-turn .ak-tool-progress').length, 1);
+  assert.equal(document.querySelector('.ak-turn').textContent.split('我先查找这个问题对应的本体口径。').length, 2);
   assert.match(sop.textContent, /2\/2/);
   sop.querySelector('button').click();
-  assert.ok(await waitFor(() => sop.querySelector('.ak-sop-steps')));
-  assert.match(sop.textContent, /本轮无需执行.*本体模型匹配/s);
+  const sopSteps = document.getElementById(sop.querySelector('button').getAttribute('aria-controls'));
+  assert.ok(await waitFor(() => sopSteps.querySelector('.ak-sop-steps')));
+  assert.match(sopSteps.textContent, /本轮无需执行.*本体模型匹配/s);
   assert.match(hits.textContent, /命中 1 个本体/);
   hits.querySelector('button').click();
   const graph = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
@@ -682,9 +693,11 @@ test('historical questions keep their own SOP and open the same conversation ont
     const hits = turn.querySelector('[data-agentkit-hits]');
     const tools = hits.nextElementSibling;
     assert.equal(sop.nextElementSibling, hits);
-    assert.ok([sop, hits, tools].every((item) => item.querySelector('button.ak-tools-trigger')));
-    sop.querySelector('button').click();
-    assert.ok(await waitFor(() => sop.querySelector('.ak-sop-steps')));
+    assert.ok([sop.querySelector('button'), hits.querySelector('button'), tools].every((item) => item.matches('button.ak-tools-trigger')));
+    const sopButton = sop.querySelector('button');
+    sopButton.click();
+    const sopSteps = document.getElementById(sopButton.getAttribute('aria-controls'));
+    assert.ok(await waitFor(() => sopSteps.querySelector('.ak-sop-steps')));
     assert.match(hits.textContent, /命中 2 个本体/);
   }
   assert.match(first.textContent, /查找覆盖率口径/);
