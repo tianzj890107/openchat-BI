@@ -20,6 +20,17 @@ function parseJson(value, fallback = null) {
   try { return JSON.parse(value); } catch { return fallback; }
 }
 
+export function legacyOntologyHits(ontologyHtml) {
+  return [...documentFrom(ontologyHtml).querySelectorAll(".entity-card[data-code]")].map((card) => ({
+    code: card.dataset.code,
+    kind: card.dataset.kind || [...card.classList].find((kind) => kind !== "entity-card"),
+    name: card.dataset.name || text(card.querySelector(".entity-name")),
+    display: text(card.querySelector(".entity-body")),
+    repository_id: card.dataset.repositoryId || "",
+    source: card.dataset.source || "",
+  }));
+}
+
 function legacyTool(card, id) {
   const tool = {id, name: "历史结果", status: "done"};
   if (card.dataset.chartJson) {
@@ -142,6 +153,7 @@ export function restoreTurns(snapshot, messages, assets = {}) {
         code: chip.dataset.code, kind: match?.dataset.kind || [...chip.classList].find((kind) => kind !== "chip"),
         name: match?.dataset.name || text(chip.querySelector(".chip-name")),
         repository_id: match?.dataset.repositoryId || "",
+        source: match?.dataset.source || "",
       };
     });
     if (existing) {

@@ -1,7 +1,8 @@
 import React, {useLayoutEffect, useRef, useState} from "react";
 
 import MarkdownText from "../adapters/MarkdownText.jsx";
-import ToolGroup from "../adapters/ToolGroup.jsx";
+import ToolGroup, {ActivityLabel} from "../adapters/ToolGroup.jsx";
+import SopBar from "./SopBar.jsx";
 
 function Clarification({choice, onChoose, onStop}) {
   const [selected, setSelected] = useState(() => (choice.picked || []).map((item) => item.id));
@@ -62,7 +63,7 @@ function stageNote(turn) {
   return "";
 }
 
-function Turn({turn, error, onRetry, onOpenOntology}) {
+function Turn({turn, error, onRetry, onOpenOntology, hitCount, onOpenHits}) {
   const {text, tools} = turn.assistant;
   const thinking = String(turn.assistant.thinking || "").trim();
   const hasAnswer = Boolean(text.trim());
@@ -91,27 +92,29 @@ function Turn({turn, error, onRetry, onOpenOntology}) {
         </div>
       ) : null}
       {(turn.warnings || []).map((warning, index) => <p key={index} className="ak-progress ak-progress--warn">{warning}</p>)}
-      {hasAnswer || tools.length || showError ? (
-        <div className="ak-assistant">
-          {hasAnswer ? <MarkdownText text={text} /> : null}
-          {tools.length ? (
-            <ToolGroup key={active ? "active" : "settled"} active={active}
-              tools={tools} onOpenOntology={onOpenOntology} />
-          ) : null}
-          {showError ? (
-            <div className="ak-inline-error" role="alert">
-              <span>{error || "本轮分析失败"}</span>
-              <button type="button" className="ak-link" onClick={onRetry}>重试本轮</button>
-            </div>
-          ) : null}
+      <div className="ak-assistant">
+        <SopBar sop={turn.sop} status={turn.status} />
+        <div className="ak-tools" data-agentkit-hits>
+          <button type="button" className="ak-tools-trigger" aria-haspopup="dialog" onClick={onOpenHits}>
+            <ActivityLabel>命中本体 <span className="ak-activity-count">命中 {hitCount} 个本体</span></ActivityLabel>
+          </button>
         </div>
-      ) : null}
+        <ToolGroup key={active && tools.length ? "active" : "settled"} active={active}
+          tools={tools} onOpenOntology={onOpenOntology} />
+        {hasAnswer ? <MarkdownText text={text} /> : null}
+        {showError ? (
+          <div className="ak-inline-error" role="alert">
+            <span>{error || "本轮分析失败"}</span>
+            <button type="button" className="ak-link" onClick={onRetry}>重试本轮</button>
+          </div>
+        ) : null}
+      </div>
     </article>
   );
 }
 
 export default function Thread({turns, status, error, pendingChoice, onChoose, onStop, onRetry, onOpenOntology,
-  jump, onPrefill, mode, name, welcome}) {
+  hitCount, onOpenHits, jump, onPrefill, mode, name, welcome}) {
   const transcriptRef = useRef(null);
   const followLatest = useRef(true);
   useLayoutEffect(() => {
@@ -157,7 +160,8 @@ export default function Thread({turns, status, error, pendingChoice, onChoose, o
   return (
     <div className="ak-transcript" ref={transcriptRef} onScroll={trackScroll} aria-live="polite">
       {turns.map((turn) => (
-        <Turn key={turn.id} turn={turn} error={error} onRetry={onRetry} onOpenOntology={onOpenOntology} />
+        <Turn key={turn.id} turn={turn} error={error} onRetry={onRetry} onOpenOntology={onOpenOntology}
+          hitCount={hitCount} onOpenHits={onOpenHits} />
       ))}
 
       {pendingChoice ? <Clarification key={pendingChoice.toolUseId || pendingChoice.question} choice={pendingChoice}

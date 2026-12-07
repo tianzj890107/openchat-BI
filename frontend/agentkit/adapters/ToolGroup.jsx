@@ -46,14 +46,22 @@ export function ToolGroupRoot({open, defaultOpen = false, onOpenChange, children
   );
 }
 
-export function ToolGroupTrigger({count, active = false}) {
+export function ActivityLabel({children, active = false}) {
   return (
-    <CollapsibleTrigger data-slot="tool-group-trigger" className="ak-tools-trigger">
+    <>
       {active ? <LoaderIcon data-slot="tool-group-trigger-loader" className="ak-tools-spinner" /> : null}
       <span data-slot="tool-group-trigger-label" className="ak-tools-label">
-        {toolGroupCountLabel(count)}
+        {children}
       </span>
       <ChevronDownIcon data-slot="tool-group-trigger-chevron" className="ak-tools-chevron" />
+    </>
+  );
+}
+
+export function ToolGroupTrigger({count, active = false, children, slot = "tool-group-trigger"}) {
+  return (
+    <CollapsibleTrigger data-slot={slot} className="ak-tools-trigger">
+      <ActivityLabel active={active}>{children ?? toolGroupCountLabel(count)}</ActivityLabel>
     </CollapsibleTrigger>
   );
 }
@@ -126,11 +134,13 @@ export default function ToolGroup({tools, active, onOpenOntology}) {
     <ToolGroupRoot defaultOpen={running}>
       <ToolGroupTrigger count={tools.length} active={running} />
       <ToolGroupContent>
-        <ol className="ak-tool-list">
-          {tools.map((tool) => (
-            <ToolItem key={tool.id} tool={tool} active={active} onOpenOntology={onOpenOntology} />
-          ))}
-        </ol>
+        {tools.length ? (
+          <ol className="ak-tool-list">
+            {tools.map((tool) => (
+              <ToolItem key={tool.id} tool={tool} active={active} onOpenOntology={onOpenOntology} />
+            ))}
+          </ol>
+        ) : <p className="ak-tools-empty">本轮暂无工具调用。</p>}
       </ToolGroupContent>
     </ToolGroupRoot>
   );
