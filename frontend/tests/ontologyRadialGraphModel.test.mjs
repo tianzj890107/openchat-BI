@@ -1,9 +1,38 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRadialGraph, NODE_STYLE } from "../src/ontologyGraphModel.js";
+import { anchorSubgraph, ANCHOR_SUBGRAPH_COLORS, buildGraph, buildRadialGraph, NODE_STYLE } from "../src/ontologyGraphModel.js";
 
 const node = (id, extra = {}) => ({ id, ...extra });
 const link = (source, target, extra = {}) => ({ source, target, ...extra });
+
+test("anchored graph layouts reuse the old palette without recoloring the conversation overview", () => {
+  const data = {nodes: [node("a", {type: "attribute", focus: true}), node("b", {type: "LogicalEntity"})]};
+  const cluster = buildGraph(data, ANCHOR_SUBGRAPH_COLORS);
+  const radial = buildRadialGraph(data, ANCHOR_SUBGRAPH_COLORS);
+  assert.equal(cluster.getNodeAttribute("a", "color"), "#64748b");
+  assert.equal(cluster.getNodeAttribute("b", "color"), "#0f766e");
+  assert.equal(radial.nodes[0].itemStyle.color, "#64748b");
+  assert.equal(buildGraph(data).getNodeAttribute("a", "color"), NODE_STYLE.BusinessAttribute[1]);
+});
+
+test("a dense anchor graph folds leaf attributes and keeps the selected and connecting attributes", () => {
+  const leaves = Array.from({length: 14}, (_, index) => node(`a${index}`, {type: "attribute"}));
+  const connector = node("bridge", {type: "BusinessAttribute"});
+  const data = {
+    focus: {code: "a0"},
+    nodes: [node("bo", {type: "BusinessObject", anchor: true}), node("metric", {type: "Indicator"}), connector, ...leaves],
+    links: [link("bo", "bridge"), link("bridge", "metric"), ...leaves.map(({id}) => link("bo", id)),
+      link("a0", "metric", {synthetic: true, relationType: "RELATED_NEIGHBOR"})],
+  };
+  const compact = anchorSubgraph(data);
+  assert.equal(compact.collapsibleCount, 13);
+  assert.deepEqual(compact.nodes.map(({id}) => id), ["bo", "metric", "bridge", "a0"]);
+  assert.equal(compact.links.length, 3);
+  const full = anchorSubgraph(data, true);
+  assert.equal(full.nodes.length, data.nodes.length);
+  assert.equal(full.links.some(({synthetic}) => synthetic), false);
+  assert.equal(anchorSubgraph({nodes: leaves.slice(0, 4)}).nodes.length, 4);
+});
 
 test("explicit anchor node enters distance:0 as the only center node", () => {
   const data = {

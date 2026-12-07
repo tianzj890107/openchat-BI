@@ -1136,6 +1136,16 @@
   gap: 8px;
 }
 
+.ak-graph-layout {
+  min-height: 30px;
+  padding: 3px 6px;
+  border: 1px solid var(--ak-border);
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-panel);
+  color: var(--ak-text);
+  font: inherit;
+}
+
 /* Icon-only header actions (重置视图 / 关闭): square hit area, no text padding. */
 .ak-shell .ak-graph-icon {
   display: inline-flex;

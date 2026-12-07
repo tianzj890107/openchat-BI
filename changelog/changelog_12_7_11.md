@@ -31,3 +31,7 @@
 ## 会话列表归档
 
 - 2026-12-07，智能分析和储小策智能助手的会话列表增加悬浮归档图标和二次确认。成功后从活跃列表移除，失败可重试。归档保留原会话和分析结果，在本地快照和已启用的 PostgreSQL 镜像上记录 `archived_at`，重启后仍保持归档。移除用户侧的会话删除、彻底删除和清空回收站接口。涉及 `frontend/agentkit`、`bi_agent/web/conversations.py`、`bi_agent/web/conversation_pg.py` 及两套会话入口。
+
+## 单本体子图恢复旧版配色与布局
+
+- 2026-12-07，AgentKit 的锚点子图恢复旧版配色及关系聚类、语义环形两种布局。大量末端属性默认收起，可按需展开，锚点、选中本体及桥接属性继续显示。展开属性与切换布局复用当前数据，关系扩散仍调用原子图接口。涉及 `OntologyGraph.jsx`、`ontologyGraphModel.js` 和两套 AgentKit 静态资源。

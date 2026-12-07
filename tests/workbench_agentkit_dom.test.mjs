@@ -457,6 +457,50 @@ test('tool details own their evidence and single-anchor subgraph actions', async
   })));
 });
 
+test('single-anchor graphs restore the radial layout and unfold dense attributes without another subgraph request', async () => {
+  const anchor = {code: 'BO_CUSTOMER', kind: 'BusinessObject', name: '客户'};
+  const attributes = Array.from({length: 14}, (_, index) => ({id: `AT${index}`, type: 'BusinessAttribute', name: `属性 ${index}`}));
+  const {window, calls} = await boot({
+    activatePayload: {session_id: 'anchor-layout-test', agentkit: {version: 1, turns: [{
+      id: 'first', user: '查看客户本体', status: 'done', assistant: {text: '已找到客户本体', tools: [
+        {id: 'lookup', name: 'Ontology-SemanticQuery', status: 'done', entities: [anchor]},
+      ]},
+    }]}},
+    endpoints: {'/api/ontology/subgraph': () => ({body: {
+      nodes: [{id: anchor.code, name: anchor.name, type: anchor.kind, anchor: true}, ...attributes],
+      links: attributes.map(({id}) => ({source: anchor.code, target: id})),
+    }})},
+  });
+  let radial;
+  let disposed = 0;
+  const handlers = new Map();
+  window.echarts = {init: () => ({
+    setOption(option) { radial = option; }, resize() {}, on(event, handler) { handlers.set(event, handler); },
+    dispose() { disposed += 1; },
+  })};
+  const {document} = window;
+  document.querySelector('.ak-session').click();
+  (await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'))).click();
+  (await waitFor(() => document.querySelector('[data-ontology-code]'))).click();
+  const graph = await waitFor(() => document.querySelector('[aria-label="本体子图"]'));
+  assert.ok(await waitFor(() => graph.textContent.includes('显示 1 个节点、0 条关系')));
+  const layout = graph.querySelector('[aria-label="子图布局"]');
+  assert.equal(layout.value, 'cluster');
+  layout.value = 'radial';
+  layout.dispatchEvent(new window.Event('change', {bubbles: true}));
+  assert.ok(await waitFor(() => radial?.series[0].data.some(({id}) => id === anchor.code)));
+  assert.ok(!radial.series[0].data.some(({id}) => id === 'AT0'));
+  findButton(graph, '显示 14 个末端属性').click();
+  assert.ok(await waitFor(() => radial?.series[0].data.some(({id}) => id === 'AT0')));
+  assert.equal(radial.series[0].data.find(({id}) => id === 'AT0').itemStyle.color, '#64748b');
+  handlers.get('click')({dataType: 'node', data: {id: 'AT0'}});
+  assert.ok(await waitFor(() => graph.querySelector('.ak-graph-detail')?.textContent.includes('属性 0')));
+  assert.equal(calls.filter(({url}) => url === '/api/ontology/subgraph').length, 1);
+  graph.querySelector('[aria-label="关闭"]').click();
+  assert.ok(await waitFor(() => disposed === 2));
+  window.close();
+});
+
 test('workbench settings save paired sources and models and keep history on its own source', async () => {
   const pairs = [
     {name: '样例库 A', value: 'repo:a', databaseValue: 'db:a', dorisDatabase: 'schema_a'},

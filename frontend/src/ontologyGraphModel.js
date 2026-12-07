@@ -6,12 +6,48 @@ import { ONTOLOGY_TYPES, canonicalOntologyType } from "./ontologyTypes.js";
 
 export const NODE_STYLE = Object.fromEntries(ONTOLOGY_TYPES.map(([type, , nodeType, color, size]) => [type, [nodeType, color, size]]));
 
-export function buildGraph(data) {
+// The anchored view uses the original analytics workbench palette.
+export const ANCHOR_SUBGRAPH_COLORS = {
+  BusinessAttribute: "#64748b",
+  LogicalEntity: "#0f766e",
+  Indicator: "#7c3aed",
+  BusinessRule: "#c2410c",
+  Term: "#0891b2",
+  Dimension: "#db2777",
+  PhysicalTable: "#475569",
+};
+
+export function anchorSubgraph(data, showAttributes = false) {
+  const {nodes, anchor, focus} = data;
+  const nodeId = (node) => node.id || node.code;
+  const neighbors = new Map(nodes.map((node) => [nodeId(node), new Set()]));
+  const links = (data.links || []).filter(({source, target, synthetic}) => !synthetic &&
+    source !== target && neighbors.has(source) && neighbors.has(target));
+  for (const {source, target} of links) {
+    neighbors.get(source).add(target);
+    neighbors.get(target).add(source);
+  }
+  const pinned = nodes.filter((node) => node.focus || node.anchor ||
+    [focus?.code, anchor?.code].includes(node.code || nodeId(node)));
+  const pinnedIds = new Set((pinned.length ? pinned : nodes.slice(0, 1)).map(nodeId));
+  const attributeLeaves = new Set(nodes.filter((node) => canonicalOntologyType(node.type) === "BusinessAttribute" &&
+    !pinnedIds.has(nodeId(node)) && neighbors.get(nodeId(node)).size <= 1).map(nodeId));
+  const collapsibleCount = attributeLeaves.size > 12 ? attributeLeaves.size : 0;
+  if (!collapsibleCount || showAttributes) return {...data, links, collapsibleCount};
+  return {
+    ...data, collapsibleCount,
+    nodes: nodes.filter((node) => !attributeLeaves.has(nodeId(node))),
+    links: links.filter(({source, target}) => !attributeLeaves.has(source) && !attributeLeaves.has(target)),
+  };
+}
+
+export function buildGraph(data, nodeColors = {}) {
   const graph = new Graph({ type: "undirected", multi: true, allowSelfLoops: false });
   (data.nodes || []).forEach((node) => {
-    const [nodeType, color, size] = NODE_STYLE[canonicalOntologyType(node.type)] || [String(node.type || "ontology"), "#64748b", 5];
+    const type = canonicalOntologyType(node.type);
+    const [nodeType, color, size] = NODE_STYLE[type] || [String(node.type || "ontology"), "#64748b", 5];
     graph.addNode(node.id || node.code, {
-      ...node, ontologyType: node.type, type: "circle", nodeType, color, size: node.focus ? size * 1.35 : size,
+      ...node, ontologyType: node.type, type: "circle", nodeType, color: nodeColors[type] || color, size: node.focus ? size * 1.35 : size,
       label: node.name || node.code, x: 0, y: 0,
       highlighted: Boolean(node.focus || node.anchor),
     });
@@ -77,7 +113,7 @@ function radialDistances(anchor, adjacency) {
   return distances;
 }
 
-export function buildRadialGraph(data) {
+export function buildRadialGraph(data, nodeColors = {}) {
   const sourceNodes = Array.isArray(data?.nodes) ? data.nodes : [];
   const sourceLinks = Array.isArray(data?.links) ? data.links : [];
   const nodes = [];
@@ -91,7 +127,7 @@ export function buildRadialGraph(data) {
     if (byId.has(id) || (raw.code && byCode.has(raw.code))) return;
     const name = raw.name || raw.code || id;
     const type = canonicalOntologyType(raw.type);
-    const color = (NODE_STYLE[type] && NODE_STYLE[type][1]) || "#64748b";
+    const color = nodeColors[type] || NODE_STYLE[type]?.[1] || "#64748b";
     const node = {
       id,
       name,
