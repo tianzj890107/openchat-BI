@@ -3,19 +3,63 @@
 Files stay the runtime source (fast, self-contained); every save is also
 upserted into a small PG table so a new container/deployment can restore the
 history before the file store starts.
+
+The pdt deployment runs from a release image whose runtime env file is owned by
+another team, so the mirror target is built in here (``DEFAULT_*``) instead of
+being injected as ``CONVERSATION_PG_*``. Environment variables still take
+precedence, and ``CONVERSATION_STORE=off`` disables the mirror everywhere.
 """
 from __future__ import annotations
 
 import json
 import logging
 import os
+import threading
+import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
 TABLE = "bi_agent_conversations"
+
+# Built-in target: the shared 181 PostgreSQL used by pdt (database ywln_gov).
+DEFAULT_HOST = "172.16.5.181"
+DEFAULT_PORT = 32444
+DEFAULT_DATABASE = "ywln_gov"
+DEFAULT_SCHEMA = "ded_public"
+DEFAULT_USER = "postgres"
+DEFAULT_PASSWORD = "postgres"
+# Short on purpose: a save must never wait seconds on an unreachable mirror.
+DEFAULT_CONNECT_TIMEOUT = 3
+
+# Only these runtime markers activate the built-in target. A customer deployment
+# points its gateways at its own hosts, so it keeps the mirror off unless its
+# owner opts in explicitly — conversations must not leak into the shared 181.
+DEFAULT_ENVIRONMENT_MARKERS = ("pdt-dev",)
+DEFAULT_ENABLED = True
+# Each of these variables is set per deployment; any marker match enables the
+# built-in target. Checked in order, first non-empty value wins nothing — it is a
+# pure "does this runtime belong to the marker environment" test.
+ENVIRONMENT_VARIABLES = (
+    "ONTOLOGY_BASE_URL",
+    "DORIS_API_URL",
+    "COCKPIT_AP_BASE_URL",
+    "TASK_ALERT_API_URL",
+)
+
+# A dead mirror must not slow every chat turn down: after one failure stop
+# attempting for a while instead of paying the connect timeout on each save.
+FAILURE_BACKOFF_SECONDS = 300
+
+_ENABLED_SWITCHES = {"postgres", "pg"}
+_DISABLED_SWITCHES = {"off", "none", "no", "false", "0", "file", "files", "local", "disabled"}
+
+_lock = threading.Lock()
+_failure_until = 0.0
+_last: dict[str, Any] = {"ok": None, "error": "", "at": 0.0}
 
 
 def _env(name: str) -> str:
@@ -41,16 +85,22 @@ class PgConfig:
     connect_timeout: int = 5
 
 
-def config() -> Optional[PgConfig]:
-    """Conversation PG, falling back to the cockpit Process360 PG credentials."""
-    enabled = _env("CONVERSATION_STORE").lower() in {"postgres", "pg"}
-    host = _pick("CONVERSATION_PG_HOST", "PROCESS360_PG_HOST", "WORKBENCH_PG_HOST")
-    if not host or (not enabled and not _env("CONVERSATION_PG_HOST")):
-        return None
+def _default_environment() -> bool:
+    if not DEFAULT_ENVIRONMENT_MARKERS:
+        return True
+    blob = " ".join(_env(name).lower() for name in ENVIRONMENT_VARIABLES)
+    return any(marker in blob for marker in DEFAULT_ENVIRONMENT_MARKERS)
+
+
+def _from_environment(host: str) -> PgConfig:
     try:
         port = int(_pick("CONVERSATION_PG_PORT", "PROCESS360_PG_PORT", "WORKBENCH_PG_PORT") or 5432)
     except ValueError:
         port = 5432
+    try:
+        timeout = int(_env("CONVERSATION_PG_CONNECT_TIMEOUT") or DEFAULT_CONNECT_TIMEOUT)
+    except ValueError:
+        timeout = DEFAULT_CONNECT_TIMEOUT
     return PgConfig(
         host=host,
         port=port,
@@ -58,8 +108,47 @@ def config() -> Optional[PgConfig]:
         user=_pick("CONVERSATION_PG_USER", "PROCESS360_PG_USER", "WORKBENCH_PG_USER"),
         password=_pick("CONVERSATION_PG_PASSWORD", "PROCESS360_PG_PASSWORD", "WORKBENCH_PG_PASSWORD"),
         schema=_pick("CONVERSATION_PG_SCHEMA", "PROCESS360_PG_SCHEMA", "WORKBENCH_PG_SCHEMA") or "ded_public",
-        connect_timeout=max(1, min(int(_env("CONVERSATION_PG_CONNECT_TIMEOUT") or 5), 30)),
+        connect_timeout=max(1, min(timeout, 30)),
     )
+
+
+def config() -> Optional[PgConfig]:
+    """Resolve the mirror target: env first, then the built-in environment default."""
+    switch = _env("CONVERSATION_STORE").lower()
+    if switch in _DISABLED_SWITCHES:
+        return None
+    explicit_host = _env("CONVERSATION_PG_HOST")
+    host = explicit_host or _pick("PROCESS360_PG_HOST", "WORKBENCH_PG_HOST")
+    if host and (switch in _ENABLED_SWITCHES or explicit_host):
+        return _from_environment(host)
+    if not DEFAULT_ENABLED or not _default_environment():
+        return None
+    return PgConfig(
+        host=DEFAULT_HOST,
+        port=DEFAULT_PORT,
+        database=DEFAULT_DATABASE,
+        user=DEFAULT_USER,
+        password=DEFAULT_PASSWORD,
+        schema=DEFAULT_SCHEMA,
+        connect_timeout=DEFAULT_CONNECT_TIMEOUT,
+    )
+
+
+def _circuit_open() -> bool:
+    with _lock:
+        return time.monotonic() < _failure_until
+
+
+def _note(ok: bool, error: str = "") -> None:
+    global _failure_until
+    with _lock:
+        _failure_until = 0.0 if ok else time.monotonic() + FAILURE_BACKOFF_SECONDS
+        _last.update(ok=ok, error="" if ok else str(error)[:300], at=time.time())
+
+
+def _skip(cfg: Optional[PgConfig]) -> bool:
+    """A configured-but-unreachable mirror is skipped, not retried per save."""
+    return cfg is None or _circuit_open()
 
 
 def _connect(cfg: PgConfig):
@@ -72,28 +161,35 @@ def _connect(cfg: PgConfig):
 
 
 def ensure_table(cfg: PgConfig) -> None:
-    with _connect(cfg) as conn:
-        with conn.cursor() as cur:
-            cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{cfg.schema}"')
-            cur.execute(
-                f'''CREATE TABLE IF NOT EXISTS "{cfg.schema}".{TABLE} (
-                    kind text NOT NULL,
-                    id text NOT NULL,
-                    title text NOT NULL DEFAULT '',
-                    payload jsonb NOT NULL,
-                    updated_at timestamptz NOT NULL DEFAULT now(),
-                    PRIMARY KEY (kind, id)
-                )'''
-            )
-            cur.execute(
-                f'CREATE INDEX IF NOT EXISTS {TABLE}_{"kind_updated"} '
-                f'ON "{cfg.schema}".{TABLE} (kind, updated_at DESC)'
-            )
+    if _skip(cfg):
+        return
+    try:
+        with _connect(cfg) as conn:
+            with conn.cursor() as cur:
+                cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{cfg.schema}"')
+                cur.execute(
+                    f'''CREATE TABLE IF NOT EXISTS "{cfg.schema}".{TABLE} (
+                        kind text NOT NULL,
+                        id text NOT NULL,
+                        title text NOT NULL DEFAULT '',
+                        payload jsonb NOT NULL,
+                        updated_at timestamptz NOT NULL DEFAULT now(),
+                        PRIMARY KEY (kind, id)
+                    )'''
+                )
+                cur.execute(
+                    f'CREATE INDEX IF NOT EXISTS {TABLE}_{"kind_updated"} '
+                    f'ON "{cfg.schema}".{TABLE} (kind, updated_at DESC)'
+                )
+        _note(True)
+    except Exception as exc:
+        _note(False, exc)
+        logger.warning("conversation PG mirror ensure_table failed: %s", exc)
 
 
 def upsert(kind: str, conversation_id: str, payload: dict[str, Any], *, title: str = "") -> bool:
     cfg = config()
-    if cfg is None or not conversation_id:
+    if _skip(cfg) or not conversation_id:
         return False
     try:
         with _connect(cfg) as conn, conn.cursor() as cur:
@@ -104,27 +200,76 @@ def upsert(kind: str, conversation_id: str, payload: dict[str, Any], *, title: s
                       title=EXCLUDED.title, payload=EXCLUDED.payload, updated_at=now()''',
                 (kind, conversation_id, title[:200], json.dumps(payload, ensure_ascii=False)),
             )
+        _note(True)
         return True
     except Exception as exc:  # never break a chat turn because the mirror is down
+        _note(False, exc)
         logger.warning("conversation PG mirror upsert failed: %s", exc)
         return False
 
 
 def delete(kind: str, conversation_id: str) -> None:
     cfg = config()
-    if cfg is None or not conversation_id:
+    if _skip(cfg) or not conversation_id:
         return
     try:
         with _connect(cfg) as conn, conn.cursor() as cur:
             cur.execute(f'DELETE FROM "{cfg.schema}".{TABLE} WHERE kind=%s AND id=%s', (kind, conversation_id))
+        _note(True)
     except Exception as exc:
+        _note(False, exc)
         logger.warning("conversation PG mirror delete failed: %s", exc)
+
+
+def count() -> Optional[int]:
+    """Rows actually stored in the mirror, or None when it is off/unreachable."""
+    cfg = config()
+    if _skip(cfg):
+        return None
+    try:
+        with _connect(cfg) as conn, conn.cursor() as cur:
+            cur.execute(f'SELECT count(*) FROM "{cfg.schema}".{TABLE}')
+            row = cur.fetchone()
+        _note(True)
+        return int(row[0]) if row else 0
+    except Exception as exc:
+        _note(False, exc)
+        logger.warning("conversation PG mirror count failed: %s", exc)
+        return None
+
+
+def status() -> dict[str, Any]:
+    """Read-only view of the mirror target and its last attempt (never the password)."""
+    cfg = config()
+    with _lock:
+        last = dict(_last)
+    open_circuit = _circuit_open()
+    when = (
+        datetime.fromtimestamp(last["at"], tz=timezone.utc).astimezone().isoformat(timespec="seconds")
+        if last["at"] else None
+    )
+    return {
+        "enabled": cfg is not None,
+        "source": "environment" if cfg is not None and _reachable_by_env() else ("builtin" if cfg else "off"),
+        "target": f"{cfg.host}:{cfg.port}/{cfg.database}" if cfg else "",
+        "schema": cfg.schema if cfg else "",
+        "table": TABLE if cfg else "",
+        "last_result": last["ok"],
+        "last_error": last["error"],
+        "last_attempt_at": when,
+        "circuit_open": open_circuit,
+        "consecutive_failure_backoff_seconds": FAILURE_BACKOFF_SECONDS if open_circuit else 0,
+    }
+
+
+def _reachable_by_env() -> bool:
+    return bool(_env("CONVERSATION_PG_HOST") or _env("PROCESS360_PG_HOST") or _env("WORKBENCH_PG_HOST"))
 
 
 def restore(cwd: str | Path) -> dict[str, int]:
     """Write PG-only records back into the file store before it is opened."""
     cfg = config()
-    if cfg is None:
+    if _skip(cfg):
         return {"workbench": 0, "analysis360": 0}
     roots = {
         "workbench": Path(cwd) / "dataset" / "conversations",
@@ -135,7 +280,9 @@ def restore(cwd: str | Path) -> dict[str, int]:
         with _connect(cfg) as conn, conn.cursor() as cur:
             cur.execute(f'SELECT kind, id, payload, updated_at FROM "{cfg.schema}".{TABLE}')
             rows = cur.fetchall()
+        _note(True)
     except Exception as exc:
+        _note(False, exc)
         logger.warning("conversation PG restore skipped: %s", exc)
         return restored
     for kind, conversation_id, payload, updated_at in rows:

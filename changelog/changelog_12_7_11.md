@@ -11,3 +11,11 @@
 ## 智能分析对话与本体命中
 
 - 2026-12-07，AgentKit 工作台和储小测智能助手在每轮问题中依次显示「分析 SOP」「命中本体」「工具调用」，共用工具分组样式。SOP 随该轮进度更新并可从历史回看。命中按钮按会话去重计数，点击直接打开带类型筛选的关系图，图中仅呈现实际命中的节点及接口返回的真实关系。主要涉及 `frontend/agentkit` 的对话及关系图组件、两套静态资源与工作台规格。
+
+## 会话历史 PostgreSQL 镜像改为代码内置（pdt 免环境变量）
+
+- 2026-12-07，`bi_agent/web/conversation_pg.py` 新增内置镜像目标（`172.16.5.181:32444/ywln_gov`、`ded_public.bi_agent_conversations`），pdt 这类无法改运行环境变量的部署无需再设置 `CONVERSATION_STORE` / `CONVERSATION_PG_*` 即可写入会话历史。
+- 内置目标只在运行时指向 `pdt-dev` 时自动启用；其它环境仍保持关闭，避免把客户环境的会话写进共享内网库。环境变量依旧优先，`CONVERSATION_STORE=off` 可整体关闭镜像。
+- 新增失败熔断：镜像不可达时记录一次失败并在 300 秒内跳过重试，避免每次保存会话都等连接超时。
+- 新增 `GET /api/conversations/mirror` 只读状态接口，返回目标库、最近一次结果与实际行数（不含口令），部署后无需登录服务器即可确认是否真的写入。
+- 验证：`tests/test_conversation_pg_mirror.py` 11 项通过；容器内加载 app 后接口返回 `enabled=true`、`rows=0`；在真实库上完成 insert→count=1→delete→count=0 的写入回读验证。
