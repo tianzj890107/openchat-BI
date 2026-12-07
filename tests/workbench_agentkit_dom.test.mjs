@@ -644,6 +644,9 @@ test('each question shows its SOP above the session hits and tools', async () =>
   sop.querySelector('button').click();
   const sopSteps = document.getElementById(sop.querySelector('button').getAttribute('aria-controls'));
   assert.ok(await waitFor(() => sopSteps.querySelector('.ak-sop-steps')));
+  assert.ok(sop.contains(sopSteps), 'expanded content belongs immediately beneath its own SOP button');
+  assert.equal(sopSteps.compareDocumentPosition(hits) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    window.Node.DOCUMENT_POSITION_FOLLOWING, 'expanded SOP is above the next heading');
   assert.match(sopSteps.textContent, /本轮无需执行.*本体模型匹配/s);
   assert.match(hits.textContent, /命中 1 个本体/);
   hits.querySelector('button').click();
@@ -658,6 +661,37 @@ test('each question shows its SOP above the session hits and tools', async () =>
   assert.equal(close.textContent.trim(), '');
   assert.ok(reset.querySelector('svg') && close.querySelector('svg'));
   assert.equal(reset.getAttribute('title'), '重置视图');
+});
+
+test('related tools share one plan paragraph per phase and collapsed previews use business text', async () => {
+  const tools = [
+    {id: 'semantic', name: 'Ontology-SemanticQuery', status: 'done', input: {query: '商机分析'},
+      progress: '我先确认商机的定义。再核对适用口径。', entities: [{code: 'BO01', kind: 'BusinessObject', name: '商机获取'}]},
+    {id: 'entity', name: 'Ontology-EntityDescribe', status: 'done', input: {entity: 'BO01'}, progress: '我再次确认定义。'},
+    {id: 'schema', name: 'DescribeTable', status: 'done', input: {table: 'ontology_opportunity_risk_dcc.opportunity'},
+      output: '# ontology_opportunity_risk_dcc.opportunity — 18 columns'},
+    {id: 'data', name: 'Ontology-FactQuery', status: 'done', input: {query_description: '查各阶段商机明细'}},
+    {id: 'table', name: 'TableGenerate', status: 'done', input: {rows: [['商机获取', 2144]], title: '商机阶段分布'}},
+    {id: 'chart', name: 'ChartGenerate', status: 'done', input: {chart_type: 'bar', title: '各阶段商机对比', series: [{data: [2144]}]}},
+  ];
+  const {window} = await boot({activatePayload: {session_id: 'phases', agentkit: {version: 1, turns: [
+    {id: 'turn', status: 'done', user: '看商机阶段分布', assistant: {text: '已整理商机情况。', tools}},
+  ]}}});
+  const {document} = window;
+  document.querySelector('.ak-session').click();
+  const trigger = await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'));
+  trigger.click();
+  const phases = await waitFor(() => document.querySelector('.ak-tool-phases'));
+  assert.deepEqual([...phases.children].map((group) => group.querySelectorAll('[data-slot="tool-group-item"]').length), [2, 2, 2]);
+  assert.deepEqual([...phases.children].map((group) => group.firstElementChild.className), Array(3).fill('ak-tool-progress'));
+  assert.match(phases.firstElementChild.textContent, /我先确认商机的定义。再核对适用口径。/);
+  assert.doesNotMatch(phases.textContent, /我再次确认定义。/);
+  const previews = [...phases.querySelectorAll('.ak-tool-preview')].map(({textContent}) => textContent);
+  assert.deepEqual(previews, ['商机分析', '商机获取', '查看数据表结构 · 18 个字段', '查各阶段商机明细', '商机阶段分布 · 1 行', '各阶段商机对比 · 柱状图']);
+  const entity = [...phases.querySelectorAll('summary')].find((summary) => summary.textContent.includes('Ontology-EntityDescribe'));
+  entity.click();
+  assert.match(entity.nextElementSibling.textContent, /"entity": "BO01"/);
+  window.close();
 });
 
 test('historical questions keep their own SOP and open the same conversation ontology graph', async () => {

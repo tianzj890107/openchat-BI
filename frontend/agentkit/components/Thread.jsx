@@ -2,7 +2,7 @@ import React, {useId, useLayoutEffect, useRef, useState} from "react";
 
 import MarkdownText from "../adapters/MarkdownText.jsx";
 import ToolGroup, {ActivityLabel, ToolGroupTrigger} from "../adapters/ToolGroup.jsx";
-import SopBar, {buildSopView, SopBarTrigger} from "./SopBar.jsx";
+import SopBar from "./SopBar.jsx";
 
 function Clarification({choice, onChoose, onStop}) {
   const [selected, setSelected] = useState(() => (choice.picked || []).map((item) => item.id));
@@ -65,7 +65,6 @@ function TurnActivity({turn, hitCount, onOpenHits, onOpenOntology}) {
   const {tools, thinking} = turn.assistant;
   const toolsOpen = toolsOverride?.active === active ? toolsOverride.open : active && tools.length > 0;
   const running = active && tools.some((tool) => tool.status === "running");
-  const sopView = buildSopView(turn.sop, turn.status);
   const toggleTools = () => {
     if (toolsOpen && header.current.getBoundingClientRect().top > frame.current.getBoundingClientRect().top + 1) {
       frame.current.scrollIntoView({block: "start"});
@@ -76,7 +75,7 @@ function TurnActivity({turn, hitCount, onOpenHits, onOpenOntology}) {
   return (
     <section className="ak-turn-activity" ref={frame}>
       <div className="ak-activity-header" ref={header}>
-        <SopBarTrigger view={sopView} status={turn.status} open={sopOpen} id={`${id}-sop`} onClick={() => setSopOpen(!sopOpen)} />
+        <SopBar sop={turn.sop} status={turn.status} open={sopOpen} id={`${id}-sop`} onClick={() => setSopOpen(!sopOpen)} />
         <div data-agentkit-hits>
           <button type="button" className="ak-tools ak-tools-trigger" aria-haspopup="dialog" onClick={onOpenHits}>
             <ActivityLabel>命中本体 <span className="ak-activity-count">命中 {hitCount} 个本体</span></ActivityLabel>
@@ -84,7 +83,6 @@ function TurnActivity({turn, hitCount, onOpenHits, onOpenOntology}) {
         </div>
         <ToolGroupTrigger count={tools.length} active={running} open={toolsOpen} controls={`${id}-tools`} onClick={toggleTools} />
       </div>
-      <SopBar view={sopView} open={sopOpen} id={`${id}-sop`} />
       {active && thinking?.trim() ? (
         <details className="ak-thinking"><summary>思考过程</summary><p>{thinking}</p></details>
       ) : null}

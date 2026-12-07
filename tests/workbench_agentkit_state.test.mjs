@@ -55,7 +55,7 @@ test('stopping while receiving a model response preserves partial final text', (
   assert.equal(state.turns[0].assistant.text, '部分回答');
 });
 
-test('separate tool announcements in one model response appear on their own rows before the result', () => {
+test('separate announcements retain their tool associations for grouping the recorded steps', () => {
   let state = streaming();
   for (const event of [
     {type: 'text_delta', iteration: 0, text: '先核对口径。'},

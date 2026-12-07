@@ -2,7 +2,7 @@ import React from "react";
 import {Collapsible, CollapsibleContent} from "@radix-ui/react-collapsible";
 import {ChevronDownIcon, LoaderIcon} from "lucide-react";
 import {toolOntologyHits} from "../results.js";
-import {toolPreview} from "../toolPreview.js";
+import {indexOntologyNames, toolPreview} from "../toolPreview.js";
 
 // Adapted from AgentKit `tool-group.aui.tsx`
 // (agentkit-ui/src/components/assistant-ui/elements/tool-group.aui.tsx at the
@@ -66,40 +66,45 @@ function ToolValue({label, value}) {
   );
 }
 
-const toolActivities = {
-  "Ontology-SemanticQuery": "我先查找与问题相关的本体和业务口径。",
-  "Ontology-TermDisambiguate": "我先确认问题里的业务术语指什么。",
-  "Ontology-EntityDescribe": "我查看这个本体的定义和属性。",
-  "Ontology-RelationQuery": "我查询这些本体之间的关系。",
-  "Ontology-GraphContext": "我查看这个本体的关联上下文。",
-  "Ontology-GraphExpand": "我沿着本体的上下游关系继续查找。",
-  "Ontology-FactQuery": "我按已确认的口径查询业务明细。",
-  "Ontology-MetricQuery": "我按已确认的口径查询指标数据。",
-  MetricCalculation: "我确认指标的计算口径并查询结果。",
-  ListBusinessObjects: "我查看这个分析范围内有哪些业务对象。",
-  ListTables: "我查看哪些数据可用于这次分析。",
-  DescribeTable: "我核对取数所需的字段和口径。",
-  TableGenerate: "我把查询结果整理成表格，方便核对。",
-  ChartGenerate: "我用图表展示数据的变化或差异。",
-  ChartGenerateMultiDim: "我把结果整理成可按多个维度查看的图表。",
-  AskUser: "我先请你确认会影响结果的条件。",
-  G360ResolveScope: "我先确认这次分析的业务范围。",
-  G360GetSubgraph: "我查找分析范围内的相关本体。",
-  G360ExecuteQuery: "我按已登记的口径查询业务数据。",
-  G360DrillRelation: "我沿着关联对象查看明细。",
-  G360EvaluateAndRecord: "我核对查到的数据能支持哪些结论。",
-  G360DraftAndRecheck: "我用核实过的证据整理建议和复检计划。",
-};
+const analysisPhases = [
+  {tools: ["AskUser", "G360ResolveScope"], description: "我先确认分析范围，明确哪些条件会影响结果。"},
+  {tools: ["Ontology-SemanticQuery", "Ontology-TermDisambiguate", "Ontology-EntityDescribe", "Ontology-RelationQuery",
+    "Ontology-GraphContext", "Ontology-GraphExpand", "ListBusinessObjects", "G360GetSubgraph"],
+    description: "我先确认涉及哪些业务对象和指标口径，再核对它们之间的关系，为后面的查询确定范围。"},
+  {tools: ["ListTables", "DescribeTable", "Ontology-FactQuery", "Ontology-MetricQuery", "MetricCalculation",
+    "G360ExecuteQuery", "G360DrillRelation"],
+    description: "接下来我会核对取数所需的字段，并按确认的口径查询数据。需要拆看的部分会继续查到明细。"},
+  {tools: ["G360EvaluateAndRecord", "G360DraftAndRecheck"],
+    description: "我会核对现有证据能支持哪些结论，再整理建议和需要复检的问题。"},
+  {tools: ["TableGenerate", "ChartGenerate", "ChartGenerateMultiDim", "CockpitDeliverCards"],
+    description: "我会把已查询的结果整理成便于核对的表格或图表，突出与问题相关的比较。"},
+];
+const phaseByTool = new Map(analysisPhases.flatMap((phase) => phase.tools.map((name) => [name, phase])));
+const otherPhase = {description: "我会继续处理当前问题，汇总这一步得到的信息。"};
 
-function ToolItem({tool, onOpenOntology}) {
+function groupToolPhases(tools) {
+  const groups = [];
+  for (const tool of tools) {
+    let group = groups.at(-1);
+    const phase = phaseByTool.get(tool.name) || group?.phase || otherPhase;
+    if (group?.phase !== phase) {
+      group = {phase, tools: [], narration: ""};
+      groups.push(group);
+    }
+    group.tools.push(tool);
+    if (!group.narration && typeof tool.progress === "string") {
+      group.narration = tool.progress.trim().split(/\r?\n\s*\r?\n/, 1)[0];
+    }
+  }
+  return groups;
+}
+
+function ToolItem({tool, ontologyNames, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
-  const preview = toolPreview(tool.name, tool.input, tool.output);
+  const preview = toolPreview(tool.name, tool.input, tool.output, {...tool, ontologyNames});
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
-  const narration = typeof tool.progress === "string" ? tool.progress.trim() : "";
-  const progress = narration.match(/^[^\n。！？]+[。！？]?/)?.[0] || toolActivities[tool.name] || "我继续处理这一步分析。";
   return (
     <li data-status={failed ? "error" : tool.status} data-slot="tool-group-item">
-      <p className="ak-tool-progress">{progress}</p>
       <details className="ak-tool">
         <summary className="ak-tool-summary">
           <strong className="ak-tool-name">{tool.name}</strong>
@@ -130,17 +135,31 @@ function ToolItem({tool, onOpenOntology}) {
   );
 }
 
+function ToolPhaseList({tools, onOpenOntology}) {
+  const ontologyNames = indexOntologyNames(tools);
+  const groups = groupToolPhases(tools);
+  return (
+    <ol className="ak-tool-list ak-tool-phases">
+      {groups.map((group) => (
+        <li key={group.tools[0].id}>
+          <p className="ak-tool-progress">{group.narration || group.phase.description}</p>
+          <ol className="ak-tool-list">
+            {group.tools.map((tool) => (
+              <ToolItem key={tool.id} tool={tool} ontologyNames={ontologyNames} onOpenOntology={onOpenOntology} />
+            ))}
+          </ol>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default function ToolGroup({tools, open, id, onOpenOntology}) {
   return (
     <ToolGroupRoot open={open}>
       <ToolGroupContent id={id}>
-        {tools.length ? (
-          <ol className="ak-tool-list">
-            {tools.map((tool) => (
-              <ToolItem key={tool.id} tool={tool} onOpenOntology={onOpenOntology} />
-            ))}
-          </ol>
-        ) : <p className="ak-tools-empty">本轮暂无工具调用。</p>}
+        {tools.length ? <ToolPhaseList tools={tools} onOpenOntology={onOpenOntology} />
+          : <p className="ak-tools-empty">本轮暂无工具调用。</p>}
       </ToolGroupContent>
     </ToolGroupRoot>
   );

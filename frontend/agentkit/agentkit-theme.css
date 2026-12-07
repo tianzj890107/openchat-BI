@@ -364,7 +364,7 @@
 }
 
 .ak-sop {
-  max-height: min(230px, 34dvh);
+  max-height: min(210px, 27dvh);
   overflow: auto;
 }
 
@@ -411,11 +411,14 @@
   gap: 9px;
 }
 
+.ak-tool-phases { gap: 14px; }
+
 .ak-tool-progress {
-  margin: 2px 8px 4px;
+  margin: 2px 8px 6px;
   color: var(--ak-text-muted);
   font-size: 13px;
   line-height: 1.5;
+  white-space: pre-line;
 }
 
 .ak-tool {
