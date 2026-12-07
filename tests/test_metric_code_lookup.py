@@ -5,6 +5,11 @@ from bi_agent.tools import remote_ontology_tools as tools
 class FakeClient:
     def __init__(self):
         self.codes = []
+        self.queries = []
+
+    def data_query(self, analysis, common):
+        self.queries.append(analysis)
+        return {"result": {"rows": [{"B02": {"value": 123.45}}]}}
 
     def find_by_code(self, type_name, code):
         self.codes.append((type_name, code))
@@ -25,3 +30,5 @@ def test_metric_calculation_accepts_a_code(monkeypatch):
     assert "No metric matches" not in text
     assert "商机总预测金额" in text
     assert "B02" in text
+    assert client.queries == [{"indicators": [{"identifierCode": "B02", "alias": "商机总预测金额"}], "dimensions": []}]
+    assert "123.45" in text

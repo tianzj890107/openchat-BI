@@ -89,22 +89,15 @@ function ToolItem({tool, active, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
   const preview = toolPreview(tool.name, tool.input, tool.output);
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
-  const state = failed ? "失败" : tool.status === "running" ? (active ? "执行中…" : "未完成") : "已完成";
-  const hitsLabel = hits.length ? `命中 ${hits.length} 个本体` : "";
-  const summary = !failed && tool.status === "done" && hitsLabel
-    ? hitsLabel
-    : [state, Number.isFinite(tool.durationMs) ? `${tool.durationMs} ms` : "", hitsLabel].filter(Boolean).join(" · ");
   return (
     <li className="ak-tool" data-status={failed ? "error" : tool.status} data-slot="tool-group-item">
       <details>
         <summary className="ak-tool-summary">
           <strong className="ak-tool-name">{tool.name}</strong>
           {preview ? <span className="ak-tool-preview" title={preview}>{preview}</span> : null}
-          <span className="ak-tool-state">{summary}</span>
         </summary>
         <div className="ak-tool-detail">
           {tool.errorCode ? <p className="ak-tool-error">错误代码 {tool.errorCode}</p> : null}
-          {tool.attempt ? <p className="ak-tool-state">第 {tool.attempt} 次执行</p> : null}
           <ToolValue label="调用入参" value={tool.input} />
           <ToolValue label="返回内容" value={tool.output} />
           {hits.length ? (
