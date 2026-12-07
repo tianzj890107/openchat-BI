@@ -34,6 +34,10 @@ export function installAssistantFetch(win = window) {
       }));
       return jsonResponse({conversations});
     }
+    const archive = path.match(/\/api\/conversations\/([^/]+)\/archive$/);
+    if (method === "POST" && archive) {
+      return original(api(`api/analysis360/history/${archive[1]}/archive`), init);
+    }
     const activate = path.match(/\/api\/conversations\/([^/]+)\/activate$/);
     if (method === "POST" && activate) {
       const id = decodeURIComponent(activate[1]);

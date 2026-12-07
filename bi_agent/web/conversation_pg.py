@@ -194,10 +194,11 @@ def upsert(kind: str, conversation_id: str, payload: dict[str, Any], *, title: s
     try:
         with _connect(cfg) as conn, conn.cursor() as cur:
             cur.execute(
-                f'''INSERT INTO "{cfg.schema}".{TABLE} (kind, id, title, payload, updated_at)
+                f'''INSERT INTO "{cfg.schema}".{TABLE} AS stored (kind, id, title, payload, updated_at)
                     VALUES (%s,%s,%s,%s::jsonb, now())
                     ON CONFLICT (kind, id) DO UPDATE SET
-                      title=EXCLUDED.title, payload=EXCLUDED.payload, updated_at=now()''',
+                      title=EXCLUDED.title, payload=EXCLUDED.payload, updated_at=now()
+                    WHERE stored.payload->>'archived_at' IS NULL''',
                 (kind, conversation_id, title[:200], json.dumps(payload, ensure_ascii=False)),
             )
         _note(True)
@@ -208,17 +209,30 @@ def upsert(kind: str, conversation_id: str, payload: dict[str, Any], *, title: s
         return False
 
 
-def delete(kind: str, conversation_id: str) -> None:
+def archive(kind: str, conversation_id: str, payload: dict[str, Any]) -> bool:
+    """Persist an archive marker, retaining an existing mirror's entire payload."""
     cfg = config()
+    if cfg is None:
+        return True
     if _skip(cfg) or not conversation_id:
-        return
+        return False
     try:
         with _connect(cfg) as conn, conn.cursor() as cur:
-            cur.execute(f'DELETE FROM "{cfg.schema}".{TABLE} WHERE kind=%s AND id=%s', (kind, conversation_id))
+            cur.execute(
+                f'''INSERT INTO "{cfg.schema}".{TABLE} AS stored (kind, id, title, payload, updated_at)
+                    VALUES (%s,%s,%s,%s::jsonb, now())
+                    ON CONFLICT (kind, id) DO UPDATE SET
+                      payload=jsonb_set(stored.payload, '{{archived_at}}', EXCLUDED.payload->'archived_at'),
+                      updated_at=now()
+                    WHERE stored.payload->>'archived_at' IS NULL''',
+                (kind, conversation_id, str(payload.get("title") or "")[:200], json.dumps(payload, ensure_ascii=False)),
+            )
         _note(True)
+        return True
     except Exception as exc:
         _note(False, exc)
-        logger.warning("conversation PG mirror delete failed: %s", exc)
+        logger.warning("conversation PG mirror archive failed: %s", exc)
+        return False
 
 
 def count() -> Optional[int]:
@@ -268,6 +282,8 @@ def _reachable_by_env() -> bool:
 
 def restore(cwd: str | Path) -> dict[str, int]:
     """Write PG-only records back into the file store before it is opened."""
+    from .conversations import write_conversation_snapshot
+
     cfg = config()
     if _skip(cfg):
         return {"workbench": 0, "analysis360": 0}
@@ -298,10 +314,17 @@ def restore(cwd: str | Path) -> dict[str, int]:
                 local_mtime = target.stat().st_mtime
                 mirror_ts = updated_at.timestamp() if hasattr(updated_at, "timestamp") else 0
                 if local_mtime >= mirror_ts:
-                    continue
-            target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                    archived_at = payload.get("archived_at")
+                    if not archived_at:
+                        continue
+                    local = json.loads(target.read_text(encoding="utf-8"))
+                    if isinstance(local, dict):
+                        if local.get("archived_at"):
+                            continue
+                        payload = {**local, "archived_at": archived_at}
+            write_conversation_snapshot(target, payload)
             restored[kind] = restored.get(kind, 0) + 1
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             logger.warning("conversation PG restore write failed for %s: %s", conversation_id, exc)
     if any(restored.values()):
         logger.info("conversation PG restore: %s", restored)

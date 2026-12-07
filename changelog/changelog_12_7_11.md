@@ -27,3 +27,7 @@
 - 子图视图（点选命中本体后进入的那层）同步改为图标按钮，两处保持一致的交互。
 - 涉及 `frontend/agentkit/components/OntologyHitsGraph.jsx`、`OntologyGraph.jsx`、`agentkit-theme.css`；重编 `workbench-agentkit.*` 与 `workbench-assistant.*` 两套静态资源。
 - 测试：`tests/workbench_agentkit_dom.test.mjs` 新增断言（两个按钮可按可访问名定位、无可见文字、含 SVG 图标），17 项通过。
+
+## 会话列表归档
+
+- 2026-12-07，智能分析和储小策智能助手的会话列表增加悬浮归档图标和二次确认。成功后从活跃列表移除，失败可重试。归档保留原会话和分析结果，在本地快照和已启用的 PostgreSQL 镜像上记录 `archived_at`，重启后仍保持归档。移除用户侧的会话删除、彻底删除和清空回收站接口。涉及 `frontend/agentkit`、`bi_agent/web/conversations.py`、`bi_agent/web/conversation_pg.py` 及两套会话入口。

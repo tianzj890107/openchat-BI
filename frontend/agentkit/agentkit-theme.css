@@ -1573,8 +1573,42 @@
   color: var(--ak-text);
   background: var(--ak-panel);
 }
-.ak-session-row { display: flex; align-items: center; gap: 4px; }
-.ak-session-row .ak-session { flex: 1; min-width: 0; }
+.ak-session-row { position: relative; }
+.ak-shell .ak-session-row .ak-session { padding-inline-end: 40px; }
+
+.ak-shell .ak-session-row .ak-session-archive {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--ak-text-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ak-shell .ak-session-row:is(:hover, :focus-within) .ak-session-archive {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .ak-shell .ak-session-row .ak-session-archive {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.ak-session-archive-dialog h2 { overflow-wrap: anywhere; }
+.ak-session-archive-dialog p { margin: 0 0 12px; }
+.ak-session-archive-dialog [role="alert"] { color: var(--ak-danger); }
+.ak-archive-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
 .ak-main { position: relative; }
 .ak-divider {
   position: absolute;

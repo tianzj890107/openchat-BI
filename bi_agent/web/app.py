@@ -78,7 +78,11 @@ from ..tools.sql_tools import (
     DorisConn,
     DorisHttpConn,
 )
-from .conversations import ConversationStore, bounded_agentkit, is_internal_user_message, sanitize_source_config
+from .conversations import (
+    ArchivedConversationError, ArchiveMirrorUnavailable, ConversationStore,
+    archive_conversation_snapshot, bounded_agentkit, is_internal_user_message,
+    sanitize_source_config, write_conversation_snapshot,
+)
 from ..runtime.session import TurnContext, AgentSession as WebSession
 
 
@@ -3037,8 +3041,9 @@ def _render_history_ontology_cards(entities: list[dict[str, Any]]) -> str:
 
 
 def _load_conversation_record(store: ConversationStore, cid: str) -> Optional[dict[str, Any]]:
-    """Load only from the local authoritative conversation store."""
-    return store.get(cid)
+    """Load an active record from the local authoritative store."""
+    record = store.get(cid)
+    return record if record and not record.get("archived_at") else None
 
 
 def _current_source_config(source: Any = None) -> dict[str, str]:
@@ -3254,6 +3259,23 @@ def list_conversations(mode: Optional[str] = None) -> JSONResponse:
     return JSONResponse({"conversations": store.list(mode)})
 
 
+@app.exception_handler(ArchivedConversationError)
+async def archived_conversation_error(_request: Request, _error: ArchivedConversationError) -> JSONResponse:
+    return JSONResponse({"detail": "会话已归档，请新建会话后继续分析"}, status_code=409)
+
+
+@app.exception_handler(ArchiveMirrorUnavailable)
+async def archive_mirror_unavailable(_request: Request, _error: ArchiveMirrorUnavailable) -> JSONResponse:
+    return JSONResponse({"detail": "会话数据库暂不可用，请稍后重试归档"}, status_code=503)
+
+
+@app.post("/api/conversations/{cid}/archive")
+def archive_conversation(cid: str) -> JSONResponse:
+    if not _require_conversation_store().archive(cid):
+        raise HTTPException(404, "未找到该会话")
+    return JSONResponse({"ok": True, "id": cid})
+
+
 @app.post("/api/conversations/save")
 def save_conversation(req: ConversationSaveRequest) -> JSONResponse:
     """Snapshot the active session of `mode` (its messages) + the supplied
@@ -3410,35 +3432,17 @@ def activate_conversation(cid: str, session_id: str = "", unified: bool = False)
 def get_conversation_record(cid: str) -> JSONResponse:
     """Internal read endpoint used by a development client syncing history."""
     store = _require_conversation_store()
-    rec = store.get(cid)
+    rec = _load_conversation_record(store, cid)
     if not rec:
         raise HTTPException(404, f"conversation not found: {cid}")
     return JSONResponse({"conversation": rec})
 
 
-def _trash_confirm_ok(value: Any) -> bool:
-    """Only an explicit affirmative empties the recycle bin (§2.3)."""
-    return str(value if value is not None else "").strip().lower() in {"1", "true", "yes"}
-
-
-# The recycle-bin routes must be declared *before* ``DELETE
-# /api/conversations/{cid}``: otherwise ``trash`` is captured as a conversation
-# id and the ``confirm`` branch becomes unreachable
-# (docs/specs/conversation-trash-recycle-bin.md §2.3).
 @app.get("/api/conversations/trash")
 def list_conversation_trash() -> JSONResponse:
     """List deleted conversations: metadata only, never the transcript."""
     store = _require_conversation_store()
     return JSONResponse(store.trash_listing())
-
-
-@app.delete("/api/conversations/trash")
-def empty_conversation_trash(confirm: str = "") -> JSONResponse:
-    """Permanently delete every trashed snapshot (requires ``confirm=1``)."""
-    store = _require_conversation_store()
-    if not _trash_confirm_ok(confirm):
-        raise HTTPException(400, "清空回收站需要显式确认（confirm=1）")
-    return JSONResponse({"ok": True, "purged": store.purge_all()})
 
 
 @app.post("/api/conversations/trash/{cid}/restore")
@@ -3455,24 +3459,6 @@ def restore_conversation_from_trash(cid: str) -> JSONResponse:
     if result.get("already_active"):
         payload["already_active"] = True
     return JSONResponse(payload)
-
-
-@app.delete("/api/conversations/trash/{cid}")
-def purge_conversation_from_trash(cid: str) -> JSONResponse:
-    """Permanently delete one trashed snapshot."""
-    store = _require_conversation_store()
-    try:
-        ok = store.purge(cid)
-    except ValueError:
-        raise HTTPException(400, f"invalid conversation id: {cid}")
-    return JSONResponse({"ok": bool(ok)})
-
-
-@app.delete("/api/conversations/{cid}")
-def delete_conversation(cid: str) -> JSONResponse:
-    store = _require_conversation_store()
-    local_ok = store.delete(cid)
-    return JSONResponse({"ok": bool(local_ok)})
 
 
 def _handoff_scope_text(scope: Optional[dict[str, Any]]) -> str:
@@ -3625,6 +3611,7 @@ def chat(req: ChatRequest):
 
 
 ANALYSIS360_HISTORY_DIR = Path("dataset/analysis360-history")
+_ANALYSIS360_HISTORY_LOCK = threading.RLock()
 
 
 def _analysis360_history_path(session_id: str) -> Path:
@@ -3647,13 +3634,17 @@ def list_analysis360_history() -> JSONResponse:
     root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
     items = []
     if root.is_dir():
-        for path in sorted(root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)[:40]:
+        for path in sorted(root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
+            if not isinstance(value, dict) or value.get("archived_at"):
+                continue
             items.append({"id": path.stem, "title": value.get("title") or "360 分析",
                           "updated": value.get("updated") or ""})
+            if len(items) == 40:
+                break
     return JSONResponse({"conversations": items})
 
 
@@ -3662,7 +3653,20 @@ def get_analysis360_history(session_id: str) -> JSONResponse:
     path = _analysis360_history_path(session_id)
     if not path.is_file():
         raise HTTPException(404, "未找到该 360 会话")
-    return JSONResponse(json.loads(path.read_text(encoding="utf-8")))
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if value.get("archived_at"):
+        raise HTTPException(404, "未找到该 360 会话")
+    return JSONResponse(value)
+
+
+@app.post("/api/analysis360/history/{session_id}/archive")
+def archive_analysis360_history(session_id: str) -> JSONResponse:
+    path = _analysis360_history_path(session_id)
+    with _ANALYSIS360_HISTORY_LOCK:
+        if not path.is_file():
+            raise HTTPException(404, "未找到该 360 会话")
+        archive_conversation_snapshot("analysis360", path, json.loads(path.read_text(encoding="utf-8")))
+    return JSONResponse({"ok": True, "id": session_id})
 
 
 @app.post("/api/analysis360/history")
@@ -3671,14 +3675,12 @@ def save_analysis360_history(req: Analysis360HistoryRequest) -> JSONResponse:
     value = {"id": req.session_id, "title": req.title[:120] or "360 分析",
              "updated": datetime.now().astimezone().isoformat(timespec="seconds"),
              "turns": req.turns[:40]}
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
-    try:
+    with _ANALYSIS360_HISTORY_LOCK:
+        if path.is_file() and json.loads(path.read_text(encoding="utf-8")).get("archived_at"):
+            raise ArchivedConversationError
+        write_conversation_snapshot(path, value)
         from . import conversation_pg
         conversation_pg.upsert("analysis360", req.session_id, value, title=value["title"])
-    except Exception:
-        pass
     return JSONResponse({"ok": True, "id": req.session_id})
 
 

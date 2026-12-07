@@ -164,6 +164,61 @@ test('the shipped bundle mounts the AgentKit shell with the handoff context', as
   assert.deepEqual(window.__agentkitErrors || [], []);
 });
 
+test('session archive asks before writing and keeps a failed archive in the list', async () => {
+  let archiveAttempts = 0;
+  const {window, calls} = await boot({endpoints: {
+    '/api/conversations': () => ({body: {conversations: archiveAttempts > 1 ? [] : [
+      {id: 'conv-1', title: '商机覆盖风险'},
+    ]}}),
+    '/api/conversations/conv-1/archive': () => (++archiveAttempts === 1
+      ? {status: 503, body: {detail: '会话数据库暂不可用，请稍后重试归档'}}
+      : {body: {ok: true, id: 'conv-1'}}),
+  }});
+  const {document} = window;
+  const archive = await waitFor(() => document.querySelector('.ak-session-row button[aria-label="归档会话"]'));
+  assert.ok(archive?.querySelector('svg'));
+  archive.click();
+  const dialog = await waitFor(() => document.querySelector('dialog[open]'));
+  assert.match(dialog.textContent, /归档「商机覆盖风险」/);
+  assert.equal(archiveAttempts, 0);
+  findButton(dialog, '取消').click();
+  assert.ok(await waitFor(() => !document.querySelector('dialog[open]')));
+  assert.equal(archiveAttempts, 0);
+  archive.click();
+  const retry = await waitFor(() => document.querySelector('dialog[open]'));
+  findButton(retry, '确认归档').click();
+  assert.ok(await waitFor(() => retry.querySelector('[role="alert"]')?.textContent.includes('数据库暂不可用')));
+  assert.ok(document.querySelector('.ak-session-row'));
+  findButton(retry, '确认归档').click();
+  assert.ok(await waitFor(() => !document.querySelector('.ak-session-row') && !document.querySelector('dialog[open]')));
+  assert.equal(archiveAttempts, 2);
+  assert.ok(calls.filter(({url}) => url.endsWith('/archive')).every(({method}) => method === 'POST'));
+  assert.equal(calls.some(({url}) => url.includes('/activate')), false);
+});
+
+test('archiving the open session clears its transcript and keeps other sessions listed', async () => {
+  let archived = false;
+  const another = {id: 'conv-2', title: '另一条会话'};
+  const {window} = await boot({
+    activatePayload: {session_id: 'restored-session', agentkit: {version: 1, turns: [{
+      id: 'turn-1', user: '归档前的问题', status: 'done', assistant: {text: '已有分析结果', tools: []},
+    }]}},
+    endpoints: {
+      '/api/conversations': () => ({body: {conversations: archived ? [another] : [{id: 'conv-1', title: '待归档'}, another]}}),
+      '/api/conversations/conv-1/archive': () => { archived = true; return {body: {ok: true}}; },
+    },
+  });
+  const {document} = window;
+  document.querySelector('.ak-session').click();
+  assert.ok(await waitFor(() => document.querySelector('.ak-turn')?.textContent.includes('已有分析结果')));
+  document.querySelector('.ak-session-archive').click();
+  const dialog = await waitFor(() => document.querySelector('dialog[open]'));
+  findButton(dialog, '确认归档').click();
+  assert.ok(await waitFor(() => !document.querySelector('.ak-turn') && !document.querySelector('dialog[open]')));
+  assert.match(document.querySelector('.ak-session-items').textContent, /另一条会话/);
+  assert.doesNotMatch(document.querySelector('.ak-session-items').textContent, /待归档/);
+});
+
 async function typeAndSend(window, text) {
   const {document} = window;
   const textarea = document.querySelector('textarea');
@@ -381,14 +436,13 @@ test('tool details own their evidence and single-anchor subgraph actions', async
   if (trigger.getAttribute('aria-expanded') === 'false') trigger.click();
   await waitFor(() => document.querySelectorAll('[data-slot="tool-group-item"]').length === 4);
   const [lookup, fallback, empty, table] = document.querySelectorAll('[data-slot="tool-group-item"]');
-  const status = (item) => item.querySelector('summary .ak-tool-state').textContent.trim();
   lookup.querySelector('summary').click();
   fallback.querySelector('summary').click();
   assert.match(lookup.textContent, /客户覆盖.*命中客户覆盖指标/s);
-  assert.equal(status(lookup), '命中 1 个本体');
-  assert.equal(status(empty), '已完成 · 12 ms');
-  assert.equal(status(table), '已完成 · 17 ms');
-  assert.match(status(fallback), /^失败/);
+  assert.equal(lookup.querySelectorAll('[data-ontology-code]').length, 1);
+  assert.equal(empty.querySelectorAll('[data-ontology-code]').length, 0);
+  assert.match(table.querySelector('summary').textContent, /TableGenerate/);
+  assert.equal(fallback.dataset.status, 'error');
   assert.match(fallback.textContent, /UPSTREAM_TIMEOUT/);
   assert.doesNotMatch(lookup.textContent, /BO_CUSTOMER/);
   lookup.querySelector('[data-ontology-code="M_COVERAGE"]').click();

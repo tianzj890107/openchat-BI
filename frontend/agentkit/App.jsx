@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {AssistantRuntimeProvider} from "@assistant-ui/react";
 
-import {chooseOption, historyAssets, listConversations, openConversation, reportStatus,
+import {archiveConversation, chooseOption, historyAssets, listConversations, openConversation, reportStatus,
   requestJson, saveConversation, startReportGenerator, streamChat, updateReportAttachments, updateReportConfig, updateSources,
   uploadReport} from "./api.js";
 import {
@@ -540,6 +540,21 @@ export default function App({version, assistant = false}) {
   });
   const busy = ["streaming", "paused"].includes(workbench.status);
   const blocked = busy || opening || reportChanging;
+  const archiveSession = async (id) => {
+    if (blocked || controllerRef.current || openingRef.current ||
+        (id === activeConversation && savingSnapshots.current.has(sessionId))) {
+      throw new Error("当前分析结束后可以归档会话。");
+    }
+    await archiveConversation(id);
+    setConversations((items) => items.filter((item) => String(item.id ?? item.cid ?? "") !== id));
+    if (id === activeConversation) {
+      startNew();
+      runtime.thread.composer.setText("");
+      setView("thread");
+    }
+    setNotice("会话已归档");
+    void refreshConversations();
+  };
   const jumpTo = (id) => {
     setView("thread");
     setJump({id});
@@ -568,7 +583,7 @@ export default function App({version, assistant = false}) {
               busy={blocked || Boolean(activeConversation && savingSnapshots.current.get(sessionId))}
               onNew={() => { startNew(); runtime.thread.composer.setText(""); setView("thread"); }}
               onSelect={(cid) => { void selectConversation(cid); setView("thread"); }}
-              onRefresh={refreshConversations}
+              onArchive={archiveSession}
             />
           </div>
           <nav className="ak-nav-footer" aria-label="工作台视图">

@@ -1,4 +1,4 @@
-"""RED tests for the conversation recycle bin（会话回收站）.
+"""Regression tests for existing conversation recycle bin records（会话回收站）.
 
 Contract source: ``docs/specs/conversation-trash-recycle-bin.md``
 （来源：2026-09-21 需求「记忆管理页做成删除会话的回收站」）。
@@ -6,17 +6,15 @@ Contract source: ``docs/specs/conversation-trash-recycle-bin.md``
 Every assertion drives the **real production** entry points — nothing here
 re-implements a store or a response builder:
 
-* ``DELETE /api/conversations/{cid}`` / ``GET /api/conversations``（`TestClient(app)`）；
-* ``GET /api/conversations/trash``、``POST …/trash/{cid}/restore``、
-  ``DELETE …/trash/{cid}``、``DELETE …/trash?confirm=1``（本批新增契约）；
+* ``GET /api/conversations``、``GET /api/conversations/trash``、
+  ``POST …/trash/{cid}/restore``（`TestClient(app)`）；
 * ``bi_agent.web.conversations.ConversationStore``（快照文件、`history_index.json`、保留期）；
 * 「记忆管理」页的 DOM 契约：``frontend/src/shell.html`` 的 ``#view-memory``；
 * 侧边栏与导航接线：``frontend/src/runtime.js``。
 
 Offline and deterministic: ``TemporaryDirectory()`` + ``configure(tmp, …)``, so every
 write lands in a throwaway workspace.  This file **never** reads, edits or deletes a
-real user conversation, and it is the explicit "verify the delete feature" scope the
-repository rules allow — nothing outside the temp dir is touched.
+real user conversation.
 """
 
 from __future__ import annotations
@@ -211,8 +209,7 @@ class TrashLifecycleTests(TrashTestBase):
         before = self.store.get(cid)
         self.assertIsNotNone(before)
 
-        response = self.client.delete(f"/api/conversations/{cid}")
-        self.assertTrue(response.json().get("ok"), msg=f"删除响应应保持 ok:true：{response.text!r}")
+        self.assertTrue(self.store._move_to_trash(cid))
 
         self.assertNotIn(cid, [row["id"] for row in self.active()],
                          msg="已删除会话不得出现在活跃列表里")
@@ -230,7 +227,7 @@ class TrashLifecycleTests(TrashTestBase):
         """R3：恢复逐字段一致、updated_at 不变、deleted_at 被移除。"""
         cid = self.seed("库存账龄超180天")
         before = self.store.get(cid)
-        self.client.delete(f"/api/conversations/{cid}")
+        self.store._move_to_trash(cid)
 
         response = self.client.post(f"/api/conversations/trash/{cid}/restore")
         self.assertEqual(response.status_code, 200, msg=(
@@ -250,26 +247,10 @@ class TrashLifecycleTests(TrashTestBase):
         self.assertEqual(restored["updated_at"], before["updated_at"],
                          msg="恢复不得刷新 updated_at（否则会话会跳到「最近」最前面）")
 
-    def test_r4_purge_removes_one_record_for_good_and_is_idempotent(self):
-        """R4：彻底删除真的删掉，且重复调用幂等。"""
-        cid = self.seed("缺陷率")
-        self.client.delete(f"/api/conversations/{cid}")
-
-        response = self.client.delete(f"/api/conversations/trash/{cid}")
-        self.assertEqual(response.status_code, 200, msg=(
-            f"尚未实现：彻底删除接口不可用（{response.status_code}）"))
-        self.assertTrue(response.json().get("ok"), msg=response.text[:200])
-        self.assertFalse(self.trash_file(cid).exists(), msg="彻底删除后快照文件必须消失")
-        self.assertEqual([row["id"] for row in self.trash()["trash"]], [])
-
-        again = self.client.delete(f"/api/conversations/trash/{cid}")
-        self.assertEqual(again.status_code, 200, msg="重复彻底删除不得报错")
-        self.assertFalse(again.json().get("ok"), msg="重复彻底删除应返回 ok:false（幂等）")
-
     def test_r8_restore_of_an_id_that_is_active_again_does_not_duplicate(self):
         """R8：同 id 的活跃会话已存在时，恢复不得产生重复或覆盖活跃内容。"""
         cid = self.seed("旧快照")
-        self.client.delete(f"/api/conversations/{cid}")
+        self.store._move_to_trash(cid)
         self.store.save(cid=cid, mode="data", title="新快照",
                         messages=[{"role": "user", "content": "新的问题"}])
 
@@ -292,7 +273,6 @@ class TrashLifecycleTests(TrashTestBase):
         cases = (
             ("POST", "/api/conversations/trash/not-a-hex-id/restore", (400,)),
             ("POST", "/api/conversations/trash/deadbeef/restore", (404,)),
-            ("DELETE", "/api/conversations/trash/deadbeef", (200,)),
         )
         for method, path, allowed in cases:
             with self.subTest(path=path):
@@ -301,41 +281,6 @@ class TrashLifecycleTests(TrashTestBase):
                                 msg=f"{method} {path} 不得 500：{response.content[:160]!r}")
                 self.assertIn(response.status_code, allowed, msg=(
                     f"{method} {path} 期望 {allowed}，实际 {response.status_code}"))
-                if allowed == (200,):
-                    self.assertFalse(response.json().get("ok"),
-                                     msg="不存在的回收站条目应返回 ok:false")
-
-
-# ---------------------------------------------------------------------------
-# 2. 清空回收站必须显式确认
-# ---------------------------------------------------------------------------
-
-class TrashEmptyTests(TrashTestBase):
-    def test_r5_emptying_the_trash_requires_an_explicit_confirmation(self):
-        """R5：清空回收站必须 confirm=1；不带确认不得删除任何东西。"""
-        keep = self.seed("保留的会话")
-        for title in ("要清空的 A", "要清空的 B"):
-            cid = self.seed(title)
-            self.client.delete(f"/api/conversations/{cid}")
-        self.assertEqual(len(self.trash_paths()), 2)
-        before = sorted(p.name for p in self.trash_paths())
-
-        response = self.client.delete("/api/conversations/trash")
-        self.assertEqual(response.status_code, 400, msg=(
-            "尚未实现：清空回收站必须要求显式确认（confirm=1），"
-            f"当前返回 {response.status_code} {response.content[:160]!r}"))
-        self.assertEqual(sorted(p.name for p in self.trash_paths()), before,
-                         msg="未确认的请求不得删除任何回收站条目")
-        self.assertFalse(emptied_without_confirmation(response.status_code,
-                                                      len(self.trash_paths())))
-
-        confirmed = self.client.delete("/api/conversations/trash?confirm=1")
-        self.assertEqual(confirmed.status_code, 200, msg=confirmed.content[:200])
-        self.assertEqual(confirmed.json().get("purged"), 2, msg="应报告永久删除的条数")
-        self.assertEqual(self.trash_paths(), [], msg="确认后回收站应被清空")
-        self.assertIn(keep, [row["id"] for row in self.active()],
-                      msg="清空回收站不得影响活跃会话")
-        self.assertEqual([row["id"] for row in self.trash()["trash"]], [])
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +291,7 @@ class TrashMetadataTests(TrashTestBase):
     def test_r2_trash_list_returns_deleted_metadata_only(self):
         """R2：回收站列表只回元数据，不回正文与数据源配置。"""
         cid = self.seed("华东供应商")
-        self.client.delete(f"/api/conversations/{cid}")
+        self.store._move_to_trash(cid)
         payload = self.trash()
 
         entries = payload["trash"]
@@ -376,7 +321,7 @@ class TrashMetadataTests(TrashTestBase):
         middle = self.seed("其次删的")
         newest = self.seed("最近删的")
         for cid in (oldest, middle, newest):
-            self.client.delete(f"/api/conversations/{cid}")
+            self.store._move_to_trash(cid)
             self.assertTrue(self.trash_file(cid).exists(), msg=(
                 "尚未实现：删除后快照必须进入 dataset/conversations/trash/，"
                 "否则无法校验回收站排序"))
@@ -391,7 +336,7 @@ class TrashMetadataTests(TrashTestBase):
     def test_r13_trash_snapshot_never_carries_credentials(self):
         """R13：进回收站的快照同样不得带凭据（软删除不得绕过清洗）。"""
         cid = self._seed_with_credential()
-        self.client.delete(f"/api/conversations/{cid}")
+        self.store._move_to_trash(cid)
         self.assertTrue(self.trash_file(cid).exists(), msg=(
             "尚未实现：删除后快照必须进入回收站；在此之前无法校验回收站快照的清洗"))
         blob = self.trash_file(cid).read_text(encoding="utf-8")
@@ -418,7 +363,7 @@ class TrashRetentionTests(TrashTestBase):
             boundary = self.seed("正好七天")
             stale = self.seed("八天前删的")
             for cid in (fresh, boundary, stale):
-                self.client.delete(f"/api/conversations/{cid}")
+                self.store._move_to_trash(cid)
             self.age(fresh, 1)
             self.age(boundary, 7)
             self.age(stale, 8)
@@ -467,11 +412,9 @@ class ExistingContractTests(TrashTestBase):
         self.assertTrue(_summary_keys() <= set(rows[0]),
                         msg=f"活跃列表字段被删：{_summary_keys() - set(rows[0])}")
 
-    def test_g15_unknown_id_on_the_active_delete_contract(self):
-        """G15（护栏）：活跃面删除未知 id 仍返回 ok:false（前端依赖该契约）。"""
-        response = self.client.delete("/api/conversations/deadbeef")
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.json().get("ok"))
+    def test_g15_archive_unknown_id_returns_not_found(self):
+        response = self.client.post("/api/conversations/deadbeef/archive")
+        self.assertEqual(response.status_code, 404)
 
 
 # ---------------------------------------------------------------------------
