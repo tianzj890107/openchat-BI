@@ -1102,8 +1102,8 @@
 .ak-graph-panel {
   display: flex;
   flex-direction: column;
-  width: min(880px, 100%);
-  max-height: min(640px, 100%);
+  width: min(1280px, 100%);
+  max-height: min(88dvh, 100%);
   background: var(--ak-panel);
   border-radius: var(--ak-radius);
   box-shadow: var(--ak-shadow);
@@ -1136,10 +1136,25 @@
   gap: 8px;
 }
 
+/* Icon-only header actions (重置视图 / 关闭): square hit area, no text padding. */
+.ak-shell .ak-graph-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--ak-radius-sm);
+}
+
+.ak-graph-icon svg {
+  display: block;
+}
+
 .ak-graph-body {
   position: relative;
   flex: 1 1 auto;
-  min-height: min(360px, 55dvh);
+  min-height: min(520px, 62dvh);
 }
 
 .ak-graph-canvas {
@@ -1148,7 +1163,7 @@
 }
 
 .ak-hit-graph-panel {
-  height: min(540px, 100%);
+  height: min(84dvh, 100%);
 }
 
 .ak-hit-graph-panel .ak-graph-body {
@@ -1194,6 +1209,53 @@
   padding: 8px 16px;
   background: var(--ak-panel);
   font-size: 13px;
+}
+
+.ak-hit-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--ak-border);
+  color: var(--ak-text-muted);
+  font-size: 12px;
+}
+
+.ak-hit-graph-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ak-hit-graph-legend > span::before {
+  content: "";
+  width: 14px;
+  height: 2px;
+  background: #cbd5e1;
+}
+
+.ak-hit-graph-legend > [data-edge="inferred"]::before {
+  background: #0f766e;
+}
+
+.ak-hit-graph-legend > [data-edge="cohit"]::before {
+  background: #a16207;
+}
+
+.ak-hit-graph-evidence[open] {
+  flex: 1 0 100%;
+}
+
+.ak-hit-graph-evidence summary {
+  cursor: pointer;
+}
+
+.ak-hit-graph-evidence ul {
+  max-height: min(104px, 18dvh);
+  overflow: auto;
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
 }
 
 .ak-graph-status {

@@ -891,18 +891,55 @@ def _make_term(client: RemoteOntologyClient) -> Executor:
     return run
 
 
+def _metric_api_values(client: RemoteOntologyClient, code: str, alias: str) -> str:
+    """Call the platform data API for this metric and render its current value."""
+    try:
+        data = client.data_query(
+            {"indicators": [{"identifierCode": code, "alias": alias or code}], "dimensions": []},
+            {"pagination": {"pageNum": 1, "pageSize": 50}},
+        )
+    except OntologyApiError as exc:
+        return f"  平台取数失败: {exc}"
+    result = data.get("result") if isinstance(data, dict) else None
+    rows = result.get("rows") if isinstance(result, dict) else None
+    if not rows:
+        return "  平台取数: 无数据"
+    lines = ["  平台取数结果:"]
+    for row in rows[:20]:
+        text = json.dumps(row, ensure_ascii=False, default=str)
+        lines.append(f"    - {text[:500]}")
+    return "\n".join(lines)
+
+
 def _make_metric(client: RemoteOntologyClient) -> Executor:
+    def render(rows: list[dict[str, Any]], *, with_data: bool = False) -> str:
+        rendered: list[str] = []
+        for row in rows:
+            metric = _metric_adapter(row)
+            dimensions, source = _metric_dimensions(client, metric["code"])
+            body = _format_metric(metric, dimensions, source)
+            if with_data and metric["code"]:
+                body = f"{body}\n{_metric_api_values(client, metric['code'], metric['label'])}"
+            rendered.append(body)
+        return "\n\n".join(rendered)
+
     def run(params: dict[str, Any], cwd: str) -> str:
         query = str(params.get("metric") or "").strip()
         if not query:
             return "MetricCalculation: empty metric."
-        confirmed = confirm_object(
-            client, name=query,
-            candidate_types=confirmation_candidates("MetricCalculation"),
-        )
-        if confirmed["status"] in {"hit", "miss"} and not confirmed["code"]:
-            return f"No metric matches {query!r}."
         try:
+            # 编码优先：B02 / M0001 这类编码先按 code 精确命中，避免被当成
+            # 中文名称搜索而误报 No metric matches。
+            if re.fullmatch(r"[A-Za-z]{1,6}\d{2,}", query):
+                code_rows = client.find_by_code("Indicator", query)
+                if code_rows:
+                    return render(code_rows, with_data=True)
+            confirmed = confirm_object(
+                client, name=query,
+                candidate_types=confirmation_candidates("MetricCalculation"),
+            )
+            if confirmed["status"] in {"hit", "miss"} and not confirmed["code"]:
+                return f"No metric matches {query!r}."
             tree_degraded = False
             if confirmed["status"] == "hit":
                 # 指标身份由权威接口先确认；下面只补指标的维度上下文。
@@ -913,12 +950,7 @@ def _make_metric(client: RemoteOntologyClient) -> Executor:
                 rows, tree_degraded = _metric_search(client, query)
                 if not rows:
                     return f"No metric matches {query!r}."
-            rendered: list[str] = []
-            for row in rows:
-                metric = _metric_adapter(row)
-                dimensions, source = _metric_dimensions(client, metric["code"])
-                rendered.append(_format_metric(metric, dimensions, source))
-            body = "\n\n".join(rendered)
+            body = render(rows, with_data=(confirmed["status"] == "hit" or len(rows) == 1))
             if tree_degraded:
                 body = f"{body}\n\n{TREE_DEGRADE_NOTE}"
             return _with_degraded_note(body, confirmed)

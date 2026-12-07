@@ -23,6 +23,12 @@ test('metric preview uses display names from the tool result, never codes', () =
   assert.equal(toolPreview('Ontology-MetricQuery', {metric_codes: ['B01', 'B02']}, output), '年度销售目标、商机总预测金额');
 });
 
+test('MetricCalculation shows the name returned for a code query', () => {
+  const output = '[B02] 商机总预测金额 (Indicator)\n  英文名: 商机总预测金额';
+  assert.equal(toolPreview('MetricCalculation', {metric: 'B02'}, output), '商机总预测金额');
+  assert.equal(toolPreview('MetricCalculation', {metric: 'B02'}, ''), '');
+});
+
 test('string input, arrays and empty args are handled', () => {
   assert.equal(toolPreview('Ontology-SemanticQuery', '{"query":"目标"}'), '目标');
   assert.equal(toolPreview('Ontology-MetricQuery', {metric_codes: ['M0001']}), '');

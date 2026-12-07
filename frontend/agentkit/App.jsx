@@ -656,7 +656,8 @@ export default function App({version, assistant = false}) {
         <OntologyGraph hit={graphHit} sessionId={sessionId} onClose={() => setGraphHit(null)} />
       ) : null}
       {hitsOpen ? (
-        <OntologyHitsGraph key={sessionId} hits={sessionHits} sessionId={sessionId} onClose={() => setHitsOpen(false)} />
+        <OntologyHitsGraph key={sessionId} hits={sessionHits} turns={workbench.turns}
+          sessionId={sessionId} onClose={() => setHitsOpen(false)} />
       ) : null}
       {settingsOpen && assistant ? (
         <div className="ak-assistant-info" role="dialog" aria-label="本体库与数据源（只读）">

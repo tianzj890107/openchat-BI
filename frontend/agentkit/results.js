@@ -230,17 +230,25 @@ export function toolOntologyHits(tool) {
   return ontologyHits({turns: [{assistant: {tools: [tool]}}]});
 }
 
+function ontologyHitIdentity(entity) {
+  const repositoryId = String(entity?.repository_id || entity?.repositoryId || "");
+  return {
+    code: String(entity?.code || "").trim(),
+    kind: entity?.kind || entity?.type || "ontology",
+    source: entity?.source || (repositoryId ? "remote" : "local"),
+    repository_id: repositoryId,
+  };
+}
+
 /** Deduped ontology hits; the same code in two repositories stays two hits. */
 export function ontologyHits(state) {
   const hits = [];
   const seen = new Set();
   function addHit(entity, toolId, turnId) {
-    const code = String(entity?.code || "").trim();
+    const identity = ontologyHitIdentity(entity);
+    const {code, kind, source, repository_id: repositoryId} = identity;
     if (!code) return;
-    const repositoryId = String(entity.repository_id || entity.repositoryId || "");
-    const source = entity.source || (repositoryId ? "remote" : "local");
-    const kind = entity.kind || entity.type || "ontology";
-    const key = ontologyHitKey({source, repository_id: repositoryId, kind, code});
+    const key = ontologyHitKey(identity);
     if (seen.has(key)) return;
     seen.add(key);
     hits.push({
@@ -264,6 +272,18 @@ export function ontologyHits(state) {
   }
   for (const entity of state?.legacyHits || []) addHit(entity);
   return hits;
+}
+
+export function ontologyHitBatches(turns) {
+  const batches = [];
+  for (const turn of turns) {
+    for (const tool of turn.assistant?.tools || []) {
+      if (tool.status !== "done" || tool.errorCode || !tool.entities || tool.entities.length < 2) continue;
+      const hits = tool.entities.map(ontologyHitIdentity).filter((entity) => entity.code);
+      if (hits.length > 1) batches.push(hits.map(ontologyHitKey));
+    }
+  }
+  return batches;
 }
 
 /** One evidence row per tool call, so the board can explain where values came from. */

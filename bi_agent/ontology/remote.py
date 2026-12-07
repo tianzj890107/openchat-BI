@@ -399,6 +399,18 @@ class RemoteOntologyClient:
             return {"found": False, "objectInfo": None}
         return {"found": True, "objectInfo": self._object_info_of(rows[0])}
 
+    def find_by_code(self, type_name: str, code: str, *, limit: int = 5) -> list[dict[str, Any]]:
+        """Read one element by its authoritative code (meta query, no client SQL)."""
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", type_name or ""):
+            return []
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", code or ""):
+            return []
+        sql = f"SELECT FROM {type_name} WHERE code = '{code}' LIMIT {max(1, min(int(limit), 50))}"
+        payload = self.script_query("sql", sql)
+        results = payload.get("results")
+        rows = results[0].get("rows") if isinstance(results, list) and results else []
+        return [row for row in rows or [] if isinstance(row, dict)]
+
     def find_related(self, type_name: str, code: str, depth: int = 2) -> dict[str, Any]:
         query = {"type": type_name, "code": code, "depth": max(1, min(int(depth), 5))}
         payload = self._dual_request([

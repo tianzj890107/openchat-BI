@@ -22,8 +22,9 @@ export function buildGraph(data) {
       ...edge,
       size: Math.max(0.7, Math.min(2.4, Number(edge.weight) || 1)),
       weight: Math.max(0.7, Number(edge.weight) || 1),
-      color: "#cbd5e1",
+      color: edge.inference === "cohit" ? "#a16207" : edge.inference ? "#0f766e" : "#cbd5e1",
     });
+    if (edge.inference) return;
     const sourceType = graph.getNodeAttribute(edge.source, "nodeType");
     const targetType = graph.getNodeAttribute(edge.target, "nodeType");
     if (sourceType === "businessObject" && targetType !== "businessObject") graph.setNodeAttribute(edge.target, "parentId", edge.source);

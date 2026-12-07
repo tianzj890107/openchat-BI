@@ -55,6 +55,10 @@ export function toolPreview(name, input, output = "") {
   }
   if (!data || typeof data !== "object") return "";
   if (name === "Ontology-FactQuery") return factQueryPreview(data);
+  if (name === "MetricCalculation") {
+    const labelled = String(output || "").match(/^\[[^\]]+\]\s*([^\n(]+)/m);
+    return labelled ? shorten(labelled[1], 80) : (readableName(data.metric) || "");
+  }
   if (name === "Ontology-MetricQuery") return metricPreview(data, output);
   for (const key of ["query", "term", "metric", "entity", "table"]) {
     const value = data[key];
