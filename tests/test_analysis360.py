@@ -60,8 +60,8 @@ def _risk_handoff(code="RK02", title="签单进度滞后", period="2025"):
 # ---- config -----------------------------------------------------------------
 
 def test_config_is_built_from_the_global_ontology_not_a_card_ontology(config):
-    assert config["ontology"] == "亿纬锂能_流程360全局本体_无投标_V1.0"
-    assert set(config["activities"]) == {f"BA0{i}" for i in range(8)}
+    assert config["ontology"] == "亿纬锂能_流程360全局本体_v2.1元数据对齐版"
+    assert set(config["activities"]) == {f"BA0{i}" for i in range(10)}
     assert config["risks"]["RK02"]["activity"] == "BA02"
     assert config["risks"]["RK-GD01"]["activity"] == "BA05"
     assert config["risks"]["RK-GG01"]["activity"] == "BA00"
@@ -82,10 +82,21 @@ def test_query_gates_follow_the_access_sheet(config):
     assert not any(query["gate"] == "isolated" for query in config["queries"].values())
 
 
-def test_candidate_relations_are_not_executable(config):
-    assert config["relations"]["ER06"]["enabled"] and config["relations"]["ER19"]["enabled"]
-    assert not config["relations"]["ER-G032"]["enabled"]
-    assert "候选" in config["relations"]["ER-G032"]["disabledReason"]
+def test_v21_relations_carry_physical_mappings(config):
+    # v2.1 元数据对齐版按逐列证据登记实体关系，不再有「CRM引用候选」类关系。
+    order_line = config["relations"]["REL000288"]
+    assert order_line["enabled"] and order_line["source"] == "LE000026" and order_line["target"] == "LE000025"
+    assert order_line["sourceColumn"] == order_line["targetColumn"] == "salesorderid"
+    assert config["relations"]["REL000294"]["enabled"]       # 发货单明细 → 订单
+    assert not any("候选" in relation["kind"] for relation in config["relations"].values())
+
+
+def test_v21_unmapped_dependencies_hold_back_their_queries(config):
+    for index in ("Q001", "Q017"):
+        assert config["queries"][index]["gate"] == "pending"
+        assert "待补映射" in config["queries"][index]["gateReason"]
+    assert config["risks"]["RK-GF01"]["boundary"].startswith("依赖未纳入 v2.1")
+    assert config["risks"]["RK-V04"]["activity"] == "BA09"
 
 
 # ---- query rendering --------------------------------------------------------
@@ -149,7 +160,7 @@ def test_scope_routes_from_the_card_clause_first():
     assert [a["code"] for a in scope["anchors"]] == ["RK02", "RK01"]
     assert scope["period"] == dict(start="2025-01-01", endExclusive="2026-01-01", observedDate="2025-11-14",
                                    source="卡片筛选", semantics=scope["period"]["semantics"])
-    assert scope["versions"]["ontology"] == "亿纬锂能_流程360全局本体_无投标_V1.0"
+    assert scope["versions"]["ontology"] == "亿纬锂能_流程360全局本体_v2.1元数据对齐版"
     assert scope["budget"]["maxQueries"] == 12
 
 
@@ -190,7 +201,8 @@ def test_risk_subgraph_follows_the_chain_by_codes():
     indexes = {q["index"] for q in result["queries"]}
     assert {"T005", "T004", "T003"} <= indexes
     assert all("sql" not in q for q in result["queries"])
-    assert "ER-G032" in result["candidateRelations"]
+    assert result["candidateRelations"] == []       # v2.1 无候选关系
+    assert "REL000288" in {r["code"] for r in result["relations"]}
     assert all(r["enabled"] for r in result["relations"])
 
 
@@ -272,19 +284,23 @@ def _delivery_run():
 def test_drill_uses_only_accepted_relations_and_keys_from_the_evidence():
     run, database = _delivery_run()
     evidence = run.execute_query(dict(query_index="Q031"))["evidenceId"]
-    result = run.drill_relation(dict(relation_code="ER06", direction="forward", from_evidence=evidence,
+    result = run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
                                      source_keys=["so-1"], fields=["salesorderid", "quantity"]))
-    assert result["status"] == "ok" and result["depth"] == 1 and result["entity"] == "LE08"
+    assert result["status"] == "ok" and result["depth"] == 1 and result["entity"] == "LE000026"
     assert result["match"] == dict(sourceKeys=1, matchedKeys=1, unmatchedKeys=0, rows=2, rowsPerMatchedKey=2.0)
     assert any("一对多" in note for note in result["notes"])
     sql, params = database.calls[-1]
     assert params == dict(keys=["so-1"]) and '"salesorderid"::text = ANY(%(keys)s)' in sql
     # A key that is not in the source evidence, a candidate relation, an unknown field.
-    assert run.drill_relation(dict(relation_code="ER06", from_evidence=evidence, source_keys=["so-9"],
-                                   fields=["quantity"]))["status"] == "rejected"
-    assert run.drill_relation(dict(relation_code="ER-G032", from_evidence=evidence, source_keys=["so-1"],
+    assert run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
+                                   source_keys=["so-9"], fields=["quantity"]))["status"] == "rejected"
+    candidate = dict(run.config["relations"]["REL000288"], code="ER-CAND", enabled=False,
+                     disabledReason="候选引用，未通过验收")
+    run.config = dict(run.config, relations=dict(run.config["relations"], **{"ER-CAND": candidate}))
+    assert run.drill_relation(dict(relation_code="ER-CAND", from_evidence=evidence, source_keys=["so-1"],
                                    fields=["quantity"]))["status"] == "blocked"
-    assert run.drill_relation(dict(relation_code="ER06", from_evidence=evidence, source_keys=["so-1"],
+    assert run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
+                                   source_keys=["so-1"],
                                    fields=["no_such_field; drop"]))["status"] == "rejected"
 
 
@@ -292,12 +308,12 @@ def test_drill_stops_at_three_hops():
     run, _ = _delivery_run()
     evidence = run.execute_query(dict(query_index="Q031"))["evidenceId"]
     for depth in (1, 2, 3):
-        result = run.drill_relation(dict(relation_code="ER06", from_evidence=evidence, source_keys=["so-1"],
-                                         fields=["salesorderid", "quantity"]))
+        result = run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
+                                         source_keys=["so-1"], fields=["salesorderid", "quantity"]))
         assert result["depth"] == depth
         evidence = result["evidenceId"]
-    assert run.drill_relation(dict(relation_code="ER06", from_evidence=evidence, source_keys=["so-1"],
-                                   fields=["quantity"]))["status"] == "budget_exhausted"
+    assert run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
+                                   source_keys=["so-1"], fields=["quantity"]))["status"] == "budget_exhausted"
 
 
 # ---- evaluate_and_record ----------------------------------------------------

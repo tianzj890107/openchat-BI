@@ -18,10 +18,10 @@ import re
 import openpyxl
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "docs/亿纬锂能/亿纬锂能_流程360全局本体_无投标_V1.0.xlsx"
+SOURCE = ROOT / "docs/亿纬锂能/亿纬锂能_流程360全局本体_v2.1元数据对齐版.xlsx"
 TARGET = ROOT / "bi_agent/analysis360/assets/global-ontology.json"
 VERSION = "analysis360-global-1"
-ONTOLOGY = "亿纬锂能_流程360全局本体_无投标_V1.0"
+ONTOLOGY = "亿纬锂能_流程360全局本体_v2.1元数据对齐版"
 
 
 def clean(value):
@@ -116,7 +116,8 @@ def build():
             code=row["指标编码"], name=row["指标名称"], node=row["所属节点"], category=row["分类或阶段"],
             definition=row["指标定义"], rule=row["业务规则"], unit=row["统计单位"],
             resultColumn=row["结果列"], dimensions=codes(row["适用维度"]),
-            status=row["SQL实现状态"], risks=codes(row["触发风险"]), note=row["核对说明"])
+            status=row["SQL实现状态"], risks=codes(row["触发风险"]), note=row["核对说明"],
+            access=row.get("v2.1 接入状态", ""))
 
     rules = {}
     for row in sheet(workbook, "业务规则"):
@@ -130,7 +131,8 @@ def build():
         risks[row["风险编码"]] = dict(
             code=row["风险编码"], name=row["风险名称"], description=row["风险描述"], node=row["节点"],
             indicators=codes(row["触发指标"]), rule=row["异常判定规则"], condition=row["成立条件"],
-            levelRule=row["风险等级规则"], objects=row["影响对象"], causes=codes(row["候选根因"]))
+            levelRule=row["风险等级规则"], objects=row["影响对象"], causes=codes(row["候选根因"]),
+            boundary=row.get("分析启用边界", ""))
 
     causes = {}
     for row in sheet(workbook, "根因"):
@@ -215,12 +217,16 @@ def build():
             raise SystemExit(f"查询 {index} 的 SQL 原文与登记哈希不一致")
         kinds = {item["type"] for item in constraints.get(index, [])}
         status = row["使用状态"]
+        dependency = row.get("v2.1 依赖核对", "")
         if "范围隔离" in kinds:
             gate, reason = "isolated", "已隔离：整条查询含范围外逻辑，不得进入候选集"
         elif row["来源启用"] == "待验收":
             gate, reason = "pending", "新增诊断查询，待业务与客户库验收后启用"
         elif "配置依赖" in kinds or "MOCK" in status.upper():
             gate, reason = "mock", "依赖 MOCK 配置，只作回放参考，不能作为生产结论"
+        elif dependency.startswith("待补映射"):
+            # v2.1 元数据未纳入该查询依赖的物理表：暂缓取证，待接入映射后启用。
+            gate, reason = "pending", f"v2.1 元数据{dependency}，暂缓取证，待接入映射与核验后启用"
         else:
             gate, reason = "enabled", ""
         try:
@@ -233,7 +239,7 @@ def build():
             metrics=codes(row["结果指标"]), dimensions=codes(row["结果维度"]), contract=contract,
             params=codes(row["实际SQL参数"]), sources=row["物理源"], entities=sources.get(index, []),
             status=status, note=row["口径说明"], sha256=row["SHA-256"], updatedAt=row["最近更新"],
-            gate=gate, gateReason=reason, constraints=constraints.get(index, []),
+            gate=gate, gateReason=reason, dependency=dependency, constraints=constraints.get(index, []),
             outputs=bindings.get(index, []))
         sql[index] = text
 
