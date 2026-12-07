@@ -11,6 +11,27 @@ from bi_agent.web import conversation_pg
 from bi_agent.web.conversations import ConversationStore
 
 
+ENVIRONMENT_MARKERS = conversation_pg.ENVIRONMENT_VARIABLES
+
+
+@pytest.fixture(autouse=True)
+def _clean_mirror_state(monkeypatch):
+    """Each test starts with a closed breaker and no inherited deployment markers."""
+    for name in ENVIRONMENT_MARKERS + ("CONVERSATION_STORE", "CONVERSATION_PG_HOST", "CONVERSATION_PG_PORT",
+                                       "CONVERSATION_PG_DATABASE", "CONVERSATION_PG_USER",
+                                       "CONVERSATION_PG_PASSWORD", "CONVERSATION_PG_SCHEMA",
+                                       "CONVERSATION_PG_CONNECT_TIMEOUT", "PROCESS360_PG_HOST",
+                                       "PROCESS360_PG_PORT", "PROCESS360_PG_DATABASE", "PROCESS360_PG_USER",
+                                       "PROCESS360_PG_PASSWORD", "PROCESS360_PG_SCHEMA",
+                                       "WORKBENCH_PG_HOST", "WORKBENCH_PG_PORT", "WORKBENCH_PG_DATABASE",
+                                       "WORKBENCH_PG_USER", "WORKBENCH_PG_PASSWORD", "WORKBENCH_PG_SCHEMA"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(conversation_pg, "_failure_until", 0.0)
+    yield
+    monkeypatch.setattr(conversation_pg, "_failure_until", 0.0)
+
+
+
 class FakeCursor:
     def __init__(self, sink):
         self.sink = sink
@@ -111,3 +132,108 @@ def test_file_store_save_also_mirrors(monkeypatch, tmp_path):
     saved = store.save(mode="data", title="镜像", messages=[{"role": "user", "content": "hi"}])
     assert calls and calls[0][0][0] == "workbench"
     assert calls[0][0][1] == saved["id"]
+
+
+class CountingCursor:
+    def __init__(self, value):
+        self.value = value
+        self.sql = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self.sql = sql
+
+    def fetchone(self):
+        return (self.value,)
+
+
+class CountingConn:
+    def __init__(self, value):
+        self.value = value
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return CountingCursor(self.value)
+
+
+def test_builtin_target_activates_in_pdt_without_any_env(monkeypatch):
+    """pdt cannot set env, so the mirror target has to come from the code."""
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert (cfg.host, cfg.port, cfg.database, cfg.schema, cfg.user) == (
+        conversation_pg.DEFAULT_HOST,
+        conversation_pg.DEFAULT_PORT,
+        conversation_pg.DEFAULT_DATABASE,
+        conversation_pg.DEFAULT_SCHEMA,
+        conversation_pg.DEFAULT_USER,
+    )
+    assert cfg.connect_timeout == conversation_pg.DEFAULT_CONNECT_TIMEOUT
+
+
+def test_builtin_target_stays_off_for_a_customer_environment(monkeypatch):
+    """Another deployment's conversations must not be copied into the shared 181."""
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "https://crm.customer.example/api/gateway2/ontology")
+    assert conversation_pg.config() is None
+    assert conversation_pg.upsert("workbench", "c1", {"title": "t"}) is False
+
+
+def test_off_switch_disables_the_builtin_target(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    monkeypatch.setenv("CONVERSATION_STORE", "off")
+    assert conversation_pg.config() is None
+
+
+def test_environment_still_overrides_the_builtin_target(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    monkeypatch.setenv("CONVERSATION_STORE", "postgres")
+    monkeypatch.setenv("CONVERSATION_PG_HOST", "localhost")
+    monkeypatch.setenv("CONVERSATION_PG_DATABASE", "other")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert (cfg.host, cfg.database) == ("localhost", "other")
+
+
+def test_failed_upsert_opens_the_breaker_and_skips_later_saves(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    attempts = []
+
+    def boom(cfg):
+        attempts.append(cfg)
+        raise OSError("unreachable")
+
+    monkeypatch.setattr(conversation_pg, "_connect", boom)
+    assert conversation_pg.upsert("workbench", "c1", {"title": "t"}) is False
+    assert conversation_pg.upsert("workbench", "c2", {"title": "t"}) is False
+    assert len(attempts) == 1  # the second save did not pay another connect timeout
+    status = conversation_pg.status()
+    assert status["circuit_open"] is True
+    assert status["last_result"] is False
+    assert "unreachable" in status["last_error"]
+    assert status["source"] == "builtin"
+    assert status["target"] == f"{conversation_pg.DEFAULT_HOST}:{conversation_pg.DEFAULT_PORT}/{conversation_pg.DEFAULT_DATABASE}"
+
+
+def test_count_reports_the_rows_actually_stored(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    monkeypatch.setattr(conversation_pg, "_connect", lambda cfg: CountingConn(7))
+    assert conversation_pg.count() == 7
+    assert conversation_pg.status()["last_result"] is True
+
+
+def test_status_is_off_when_the_mirror_is_disabled(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "https://crm.customer.example/api/x360")
+    status = conversation_pg.status()
+    assert status["enabled"] is False and status["source"] == "off"
+    assert status["target"] == "" and status["table"] == ""
+    assert conversation_pg.count() is None

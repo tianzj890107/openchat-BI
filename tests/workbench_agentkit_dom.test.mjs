@@ -501,23 +501,26 @@ test('workbench settings save paired sources and models and keep history on its 
   assert.ok(calls.indexOf(nextSource) < calls.indexOf(nextChat), 'bind the source before sending the question');
 });
 
-test('the pinned collapsible SOP shows real progress and finished tools can be reopened', async () => {
+test('each question shows its SOP above the session hits and tools', async () => {
   const {window} = await boot({
     chatDelay: 140,
     chatFrames: [
       {type: 'sop_progress', step: 1, detail: '识别经营问题'},
       {type: 'tool_start', id: 't', name: 'Ontology-SemanticQuery'},
       {type: 'sop_progress', step: 3, detail: '规划校验'},
-      {type: 'tool_result', id: 't', name: 'Ontology-SemanticQuery', output: '已有证据'},
+      {type: 'tool_result', id: 't', name: 'Ontology-SemanticQuery', output: '已有证据',
+        ontology_entities: [{code: 'M_COVERAGE', kind: 'indicator', name: '覆盖率', repository_id: 'repo-a'}]},
       {type: 'text_delta', text: '已完成检查'},
       {type: 'done'},
     ],
   });
   const {document} = window;
-  const sop = document.querySelector('[data-agentkit-sop]');
-  assert.ok(sop?.closest('.ak-thread'));
-  assert.equal(sop.closest('.ak-transcript'), null, 'SOP stays above the scrollable transcript');
   await typeAndSend(window, '验证 SOP 和工具');
+  const sop = await waitFor(() => document.querySelector('.ak-turn [data-agentkit-sop]'));
+  assert.ok(sop, 'the SOP is inside the question');
+  const hits = sop.nextElementSibling;
+  assert.match(hits.textContent, /命中本体/);
+  assert.equal(hits.nextElementSibling.dataset.slot, 'tool-group-root');
   const trigger = await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'));
   assert.ok(trigger);
   if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
@@ -529,8 +532,80 @@ test('the pinned collapsible SOP shows real progress and finished tools can be r
   finished.click();
   assert.ok(await waitFor(() => document.querySelector('[data-slot="tool-group-item"]')));
   assert.match(sop.textContent, /2\/2/);
-  sop.querySelector('summary').click();
+  sop.querySelector('button').click();
+  assert.ok(await waitFor(() => sop.querySelector('.ak-sop-steps')));
   assert.match(sop.textContent, /本轮无需执行.*本体模型匹配/s);
+  assert.match(hits.textContent, /命中 1 个本体/);
+  hits.querySelector('button').click();
+  const graph = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
+  assert.ok(graph.querySelector('[aria-label="本体类型筛选"]'));
+  assert.match(graph.textContent, /当前会话/);
+});
+
+test('historical questions keep their own SOP and open the same conversation ontology graph', async () => {
+  const metric = {code: 'M_COVERAGE', kind: 'Indicator', name: '覆盖率', repository_id: 'repo-a'};
+  const customer = {code: 'BO_CUSTOMER', kind: 'BusinessObject', name: '客户', repository_id: 'repo-a'};
+  const activatePayload = {
+    session_id: 'agentkit-restore-hits', messages: [], agentkit: {version: 1, turns: [
+      {id: 'first', user: '统计覆盖率', status: 'done',
+        sop: {todos: [{content: '查找覆盖率口径', status: 'completed'}]},
+        assistant: {text: '已统计', tools: [{id: 't1', name: 'Ontology-SemanticQuery', status: 'done', entities: [metric]}]}},
+      {id: 'second', user: '有哪些客户', status: 'done',
+        sop: {todos: [{content: '查找客户分布', status: 'completed'}]},
+        assistant: {text: '已分析', tools: [{id: 't2', name: 'Ontology-SemanticQuery', status: 'done', entities: [metric, customer]}]}},
+    ]},
+  };
+  const {window, calls} = await boot({activatePayload, endpoints: {
+    '/api/ontology/subgraph': () => ({body: {
+      nodes: [
+        {id: 'metric', code: metric.code, type: metric.kind},
+        {id: 'customer', code: customer.code, type: customer.kind},
+        {id: 'extra', code: 'LE_CONTACT', name: '未命中的联系人', type: 'LogicalEntity'},
+      ],
+      links: [{source: 'metric', target: 'customer'}, {source: 'customer', target: 'extra'}],
+    }}),
+  }});
+  const {document} = window;
+  assert.equal(document.querySelector('[data-agentkit-sop]'), null);
+  document.querySelector('button.ak-session').click();
+  await waitFor(() => document.querySelectorAll('.ak-turn').length === 2);
+  const [first, second] = document.querySelectorAll('.ak-turn');
+  for (const turn of [first, second]) {
+    const sop = turn.querySelector('[data-agentkit-sop]');
+    const hits = turn.querySelector('[data-agentkit-hits]');
+    const tools = hits.nextElementSibling;
+    assert.equal(sop.nextElementSibling, hits);
+    assert.ok([sop, hits, tools].every((item) => item.querySelector('button.ak-tools-trigger')));
+    sop.querySelector('button').click();
+    assert.ok(await waitFor(() => sop.querySelector('.ak-sop-steps')));
+    assert.match(hits.textContent, /命中 2 个本体/);
+  }
+  assert.match(first.textContent, /查找覆盖率口径/);
+  assert.doesNotMatch(first.textContent, /查找客户分布/);
+  assert.match(second.textContent, /查找客户分布/);
+  assert.doesNotMatch(second.textContent, /查找覆盖率口径/);
+  assert.equal(document.querySelector('[data-agentkit-sessions] [data-agentkit-hits]'), null);
+  const graphCalls = () => calls.filter(({url}) => url === '/api/ontology/subgraph');
+  assert.equal(graphCalls().length, 0);
+  first.querySelector('[data-agentkit-hits] button').click();
+  const graph = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
+  assert.ok(graph.querySelector('[role="img"]'));
+  assert.ok(await waitFor(() => /当前会话命中 2 个本体 · 当前显示 2 个节点、1 条关系/.test(graph.textContent)));
+  assert.doesNotMatch(graph.textContent, /未命中的联系人/);
+  assert.deepEqual(graphCalls().map(({body}) => JSON.parse(body).code).sort(), ['BO_CUSTOMER', 'M_COVERAGE']);
+  assert.ok(graphCalls().every(({body}) => {
+    const request = JSON.parse(body);
+    return request.strategy === 'context' && request.session_id === activatePayload.session_id;
+  }));
+  const metricFilter = [...graph.querySelectorAll('[aria-pressed]')].find((button) => button.textContent === '指标');
+  metricFilter.click();
+  assert.ok(await waitFor(() => /当前显示 1 个节点、0 条关系/.test(graph.textContent)));
+  assert.equal(metricFilter.getAttribute('aria-pressed'), 'false');
+  assert.equal(graphCalls().length, 2, 'changing type filters uses already loaded context');
+  graph.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  await waitFor(() => !document.body.contains(graph));
+  second.querySelector('[data-agentkit-hits] button').click();
+  assert.ok(await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]')?.textContent.includes('当前会话命中 2 个本体')));
 });
 
 test('answering a clarification resumes the same turn with the new request id', async () => {
@@ -601,8 +676,9 @@ test('a restored conversation keeps each turn board separate and never invents z
 
   const groups = [...window.document.querySelectorAll('details.ak-turn-results')];
   const sopBars = window.document.querySelectorAll('[data-agentkit-sop]');
-  assert.equal(sopBars.length, 1, 'restoring a conversation replaces the empty SOP');
-  assert.match(sopBars[0].querySelector('summary').textContent, /1\/1/);
+  assert.equal(sopBars.length, 2, 'the SOP is present for each restored turn');
+  assert.doesNotMatch(sopBars[0].querySelector('button').textContent, /1\/1/);
+  assert.match(sopBars[1].querySelector('button').textContent, /1\/1/);
   assert.equal(groups.length, 2, 'one board group per turn');
   assert.match(groups[0].textContent, /第一轮明细/);
   assert.doesNotMatch(groups[0].textContent, /第二轮缺口图/);
@@ -668,6 +744,7 @@ test('legacy assets appear in the new history, and a board question locates the 
           '<div class="msg-assistant"><div class="msg-body">旧结论<script>throw 1</script></div></div>',
         dashboard_html: '<div class="dash-card dash-table" data-turn="4"><span class="dash-title">旧明细</span>' +
           '<table><thead><tr><th>地区</th></tr></thead><tbody><tr><td>华东</td></tr></tbody></table></div>',
+        ontology_html: '<div class="entity-card metric" data-code="M_LEGACY" data-name="旧指标"></div>',
         sop_steps: [{content: '核对数据口径', status: 'completed'}],
       }}),
       '/api/report/compose': () => ({body: {title: '结构化管报', summary: '执行摘要', sections: [{heading: '第一章', blocks: [0]}]}}),
@@ -679,6 +756,7 @@ test('legacy assets appear in the new history, and a board question locates the 
     await new Promise((done) => setTimeout(done, 120));
     assert.deepEqual([...document.querySelectorAll('.ak-user')].map((node) => node.textContent.trim()), ['旧问题']);
     assert.match(document.querySelector('.ak-assistant').textContent, /旧结论/);
+    assert.match(document.querySelector('[data-agentkit-hits]').textContent, /命中 1 个本体/);
     assert.doesNotMatch(document.querySelector('.ak-assistant').textContent, /throw 1/);
     assert.match(document.querySelector('.ak-board table').textContent, /华东/);
     // The row toggles the section; jumping is an explicit button on the right.

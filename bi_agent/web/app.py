@@ -3231,6 +3231,20 @@ def _restore_session_transcript(session: WebSession, messages: list, first_quest
     session._pending_sibling_results = []
 
 
+@app.get("/api/conversations/mirror")
+def conversations_mirror_status() -> JSONResponse:
+    """Read-only view of the PostgreSQL conversation mirror.
+
+    `rows` is what the table actually holds, so a deployment can be verified
+    without shell access or log files.
+    """
+    from . import conversation_pg
+
+    payload = conversation_pg.status()
+    payload["rows"] = conversation_pg.count()
+    return JSONResponse(payload)
+
+
 @app.get("/api/conversations")
 def list_conversations(mode: Optional[str] = None) -> JSONResponse:
     store = _require_conversation_store()

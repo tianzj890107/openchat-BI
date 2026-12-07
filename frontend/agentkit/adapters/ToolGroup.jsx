@@ -3,6 +3,7 @@ import {Collapsible, CollapsibleContent, CollapsibleTrigger} from "@radix-ui/rea
 import {ChevronDownIcon, LoaderIcon} from "lucide-react";
 import {useScrollLock} from "@assistant-ui/react";
 import {toolOntologyHits} from "../results.js";
+import {toolPreview} from "../toolPreview.js";
 
 // Adapted from AgentKit `tool-group.aui.tsx`
 // (agentkit-ui/src/components/assistant-ui/elements/tool-group.aui.tsx at the
@@ -45,14 +46,22 @@ export function ToolGroupRoot({open, defaultOpen = false, onOpenChange, children
   );
 }
 
-export function ToolGroupTrigger({count, active = false}) {
+export function ActivityLabel({children, active = false}) {
   return (
-    <CollapsibleTrigger data-slot="tool-group-trigger" className="ak-tools-trigger">
+    <>
       {active ? <LoaderIcon data-slot="tool-group-trigger-loader" className="ak-tools-spinner" /> : null}
       <span data-slot="tool-group-trigger-label" className="ak-tools-label">
-        {toolGroupCountLabel(count)}
+        {children}
       </span>
       <ChevronDownIcon data-slot="tool-group-trigger-chevron" className="ak-tools-chevron" />
+    </>
+  );
+}
+
+export function ToolGroupTrigger({count, active = false, children, slot = "tool-group-trigger"}) {
+  return (
+    <CollapsibleTrigger data-slot={slot} className="ak-tools-trigger">
+      <ActivityLabel active={active}>{children ?? toolGroupCountLabel(count)}</ActivityLabel>
     </CollapsibleTrigger>
   );
 }
@@ -78,6 +87,7 @@ function ToolValue({label, value}) {
 
 function ToolItem({tool, active, onOpenOntology}) {
   const hits = toolOntologyHits(tool);
+  const preview = toolPreview(tool.name, tool.input, tool.output);
   const failed = Boolean(tool.errorCode || /FAIL|ERROR/i.test(tool.executionStatus || ""));
   const state = failed ? "失败" : tool.status === "running" ? (active ? "执行中…" : "未完成") : "已完成";
   const hitsLabel = hits.length ? `命中 ${hits.length} 个本体` : "";
@@ -89,6 +99,7 @@ function ToolItem({tool, active, onOpenOntology}) {
       <details>
         <summary className="ak-tool-summary">
           <strong className="ak-tool-name">{tool.name}</strong>
+          {preview ? <span className="ak-tool-preview" title={preview}>{preview}</span> : null}
           <span className="ak-tool-state">{summary}</span>
         </summary>
         <div className="ak-tool-detail">
@@ -123,11 +134,13 @@ export default function ToolGroup({tools, active, onOpenOntology}) {
     <ToolGroupRoot defaultOpen={running}>
       <ToolGroupTrigger count={tools.length} active={running} />
       <ToolGroupContent>
-        <ol className="ak-tool-list">
-          {tools.map((tool) => (
-            <ToolItem key={tool.id} tool={tool} active={active} onOpenOntology={onOpenOntology} />
-          ))}
-        </ol>
+        {tools.length ? (
+          <ol className="ak-tool-list">
+            {tools.map((tool) => (
+              <ToolItem key={tool.id} tool={tool} active={active} onOpenOntology={onOpenOntology} />
+            ))}
+          </ol>
+        ) : <p className="ak-tools-empty">本轮暂无工具调用。</p>}
       </ToolGroupContent>
     </ToolGroupRoot>
   );

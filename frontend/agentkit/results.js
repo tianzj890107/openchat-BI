@@ -8,6 +8,8 @@
 // These pure functions turn that wire shape into cards, evidence rows and
 // subgraph requests so the UI never re-implements extraction (spec §4.2).
 
+import {ontologyHitKey} from "../src/ontologyHitsGraphModel.js";
+
 const ONTOLOGY_CODE_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 export function tableModel(spec) {
@@ -232,28 +234,35 @@ export function toolOntologyHits(tool) {
 export function ontologyHits(state) {
   const hits = [];
   const seen = new Set();
+  function addHit(entity, toolId, turnId) {
+    const code = String(entity?.code || "").trim();
+    if (!code) return;
+    const repositoryId = String(entity.repository_id || entity.repositoryId || "");
+    const source = entity.source || (repositoryId ? "remote" : "local");
+    const kind = entity.kind || entity.type || "ontology";
+    const key = ontologyHitKey({source, repository_id: repositoryId, kind, code});
+    if (seen.has(key)) return;
+    seen.add(key);
+    hits.push({
+      code,
+      kind,
+      source,
+      name: entity.name || entity.display || code,
+      display: entity.display || "",
+      repositoryId,
+      library: repositoryId,
+      toolId,
+      turnId,
+    });
+  }
   for (const turn of state?.turns || []) {
     for (const tool of turn.assistant?.tools || []) {
       for (const entity of tool.entities || []) {
-        const code = String(entity?.code || "").trim();
-        if (!code) continue;
-        const repositoryId = String(entity.repository_id || entity.repositoryId || "");
-        const key = `${repositoryId}\u0000${code}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        hits.push({
-          code,
-          kind: entity.kind || entity.type || "ontology",
-          name: entity.name || entity.display || code,
-          display: entity.display || "",
-          repositoryId,
-          library: repositoryId,
-          toolId: tool.id,
-          turnId: turn.id,
-        });
+        addHit(entity, tool.id, turn.id);
       }
     }
   }
+  for (const entity of state?.legacyHits || []) addHit(entity);
   return hits;
 }
 

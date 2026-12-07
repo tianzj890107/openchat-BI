@@ -21,14 +21,15 @@ import Board from "./components/Board.jsx";
 import Composer from "./components/Composer.jsx";
 import HandoffBanner from "./components/HandoffBanner.jsx";
 import OntologyGraph from "./components/OntologyGraph.jsx";
+import OntologyHitsGraph from "./components/OntologyHitsGraph.jsx";
 import PanelDivider from "./components/PanelDivider.jsx";
 import SessionList from "./components/SessionList.jsx";
 import {SourceSettings} from "./components/Settings.jsx";
-import SopBar from "./components/SopBar.jsx";
 import Thread from "./components/Thread.jsx";
+import {ontologyHits} from "./results.js";
 import {useAgentkitRuntime} from "./runtime.js";
 import {readSourcePreference, sourceSelection, writeSourcePreference} from "./sourcePreference.js";
-import {restoreTurns} from "./history.js";
+import {legacyOntologyHits, restoreTurns} from "./history.js";
 import {readPreferences, writePreferences} from "./preferences.js";
 
 const emptyReport = {active_reports: [], with_db: true, has_session: false};
@@ -73,9 +74,11 @@ export default function App({version, assistant = false}) {
     assistant && new URLSearchParams(window.location.search).get("view") === "board" ? "board" : "thread"
   ));
   const [graphHit, setGraphHit] = useState(null);
+  const [hitsOpen, setHitsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [assistantModel, setAssistantModel] = useState("");
   const [workbench, setWorkbench] = useState(() => createWorkbenchState());
+  const sessionHits = useMemo(() => ontologyHits(workbench), [workbench.turns, workbench.legacyHits]);
   // A card handoff keeps one session across refreshes; free entry gets a new one.
   const [sessionId, setSessionId] = useState(() => {
     if (assistant) {
@@ -228,6 +231,7 @@ export default function App({version, assistant = false}) {
     setActiveConversation("");
     setRecordMode("data");
     setGraphHit(null);
+    setHitsOpen(false);
     setWorkbench(createWorkbenchState());
     setReport(emptyReport);
     setJump(null);
@@ -343,15 +347,16 @@ export default function App({version, assistant = false}) {
     controllerRef.current?.abort();
     controllerRef.current = null;
     setGraphHit(null);
+    setHitsOpen(false);
     openingRef.current = true;
     setOpening(true);
     try {
       // The session id travels with the restore: follow-up questions must land
       // in the analysis context this conversation was reopened into.
-      const [restored, legacy] = await Promise.all([
-        openConversation(cid, targetSession),
-        historyAssets(cid).then((assets) => ({assets}), (error) => ({error: error.message})),
-      ]);
+      const restored = await openConversation(cid, targetSession);
+      if (contextVersion.current !== version) return;
+      // Activation can recover the legacy ontology cards from stored messages.
+      const legacy = await historyAssets(cid).then((assets) => ({assets}), (error) => ({error: error.message}));
       if (contextVersion.current !== version) return;
       const nextSession = restored.sessionId || targetSession;
       const reportContext = restored.runtimeMode === "report"
@@ -374,6 +379,7 @@ export default function App({version, assistant = false}) {
         ...createWorkbenchState(),
         sessionId: nextSession,
         turns,
+        legacyHits: legacyOntologyHits(legacy.assets?.ontology_html),
         ...(pendingChoice ? {status: "paused", pendingChoice} : {}),
       });
       setNotice([
@@ -594,7 +600,6 @@ export default function App({version, assistant = false}) {
                 onClick={() => postHost({source: "cockpit-assistant", type: "request", request: "close"})}>收起</button>
             </div>
           ) : null}
-          <SopBar key={`sop:${sessionId}`} sop={workbench.turns.at(-1)?.sop} status={workbench.status} />
           {handoffVisible ? (
             <HandoffBanner
               handoff={handoff}
@@ -614,6 +619,7 @@ export default function App({version, assistant = false}) {
           <Thread
             key={sessionId}
             turns={workbench.turns}
+            hitCount={sessionHits.length}
             status={workbench.status}
             error={workbench.error}
             pendingChoice={workbench.pendingChoice}
@@ -624,6 +630,7 @@ export default function App({version, assistant = false}) {
             onChoose={choose}
             onStop={stop}
             onOpenOntology={setGraphHit}
+            onOpenHits={() => setHitsOpen(true)}
             onRetry={() => {
               const lastUser = [...workbench.turns].reverse().find((turn) => turn.user);
               if (lastUser) send(lastUser.user);
@@ -647,6 +654,9 @@ export default function App({version, assistant = false}) {
       </div>
       {graphHit ? (
         <OntologyGraph hit={graphHit} sessionId={sessionId} onClose={() => setGraphHit(null)} />
+      ) : null}
+      {hitsOpen ? (
+        <OntologyHitsGraph key={sessionId} hits={sessionHits} sessionId={sessionId} onClose={() => setHitsOpen(false)} />
       ) : null}
       {settingsOpen && assistant ? (
         <div className="ak-assistant-info" role="dialog" aria-label="本体库与数据源（只读）">

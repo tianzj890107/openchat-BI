@@ -346,19 +346,11 @@
 }
 
 .ak-sop {
-  flex-shrink: 0;
   max-height: min(230px, 34dvh);
   overflow: auto;
-  margin: 10px 14px 0;
-  padding: 5px 10px;
 }
 
-.ak-sop summary {
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.ak-sop-count,
+.ak-activity-count,
 .ak-sop-summary {
   margin-inline-start: 8px;
   color: var(--ak-text-muted);
@@ -386,7 +378,8 @@
   color: var(--ak-danger);
 }
 
-.ak-sop > p {
+.ak-sop > p,
+.ak-tools-empty {
   margin: 6px 0 2px;
   color: var(--ak-text-muted);
   font-size: 12px;
@@ -1154,6 +1147,55 @@
   inset: 0;
 }
 
+.ak-hit-graph-panel {
+  height: min(540px, 100%);
+}
+
+.ak-hit-graph-panel .ak-graph-body {
+  min-height: 0;
+}
+
+.ak-hit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 30dvh;
+  overflow: auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ak-border);
+}
+
+.ak-hit-filter-label {
+  margin-inline-end: 4px;
+  color: var(--ak-text-muted);
+  font-size: 12px;
+}
+
+.ak-hit-filters button[aria-pressed="true"] {
+  background: var(--ak-panel-muted);
+  color: var(--ak-text);
+}
+
+.ak-hit-filters button[aria-pressed="false"] {
+  color: var(--ak-text-muted);
+}
+
+.ak-hit-graph-notice {
+  margin: 6px 16px;
+  color: var(--ak-text-muted);
+  font-size: 12px;
+}
+
+.ak-hit-graph-fallback {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 8px 16px;
+  background: var(--ak-panel);
+  font-size: 13px;
+}
+
 .ak-graph-status {
   position: absolute;
   inset: 0;
@@ -1629,3 +1671,21 @@
 .ak-assistant-info header { display: flex; align-items: center; justify-content: space-between; }
 .ak-assistant-info h2 { font-size: 15px; margin: 0; }
 .ak-assistant-info p { color: var(--ak-muted, #6b7280); font-size: 13px; margin: 10px 0 0; }
+
+/* 工具调用标题行：工具名后跟一行可读简介（SQL 只在展开详情里） */
+.ak-tool-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ak-tool-name { flex: none; }
+.ak-tool-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ak-text-muted);
+  font-weight: 400;
+}
+.ak-tool-state { flex: none; margin-left: auto; }
