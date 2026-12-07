@@ -40,5 +40,6 @@
 
 - 2026-12-07，工具调用行标题保留「工具名 + 一行简介」，移除「已完成 · Nms」和「第 N 次执行」；指标简介优先显示中文名，不显示 `B01/B02` 编码。
 - `MetricCalculation` 支持编码优先（`B02` 先按 `Indicator WHERE code` 命中），命中后直接调用平台 `analysis/data/query` 取数并在定义后附取数结果/错误，不再只返回指标定义。
+- 修复图子图回退的 `paramsList`：`[["code", ...]]` / `[["codes", ...]]` 改为命名参数 `[{"code": ...}]` / `[{"codes": ...}]`，与平台 ArcadeDB 的命名绑定一致；此前会把整个列表当成一个位置参数，导致 `HTTP 500 Found 1 arguments`。
 - `RemoteOntologyClient` 记录最近 30 次失败的平台 HTTP 调用（方法、路径、仓库、状态、`X-Request-Id`、响应体），新增只读 `GET /api/ontology/last-errors`，便于与平台日志对照；同时写入应用 warning 日志。
 - 验证：指标编码解析、平台错误 request-id 记录、工具简介与 DOM 测试通过。

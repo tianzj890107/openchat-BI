@@ -552,7 +552,7 @@ class RemoteOntologyClient:
                 f"LIMIT {safe_objects}"
             )
             vertex_data = self.script_query(
-                "opencypher", vertex_script, [["code", normalized_code]],
+                "opencypher", vertex_script, [{"code": normalized_code}],
             )
             for result in vertex_data.get("results") or []:
                 for row in result.get("rows") or []:
@@ -582,7 +582,7 @@ class RemoteOntologyClient:
                 f"LIMIT {safe_relations}"
             )
             try:
-                edge_data = self.script_query("opencypher", script, [["codes", codes]])
+                edge_data = self.script_query("opencypher", script, [{"codes": codes}])
                 for result in edge_data.get("results") or []:
                     for row in result.get("rows") or []:
                         if isinstance(row, dict):
@@ -655,7 +655,7 @@ class RemoteOntologyClient:
         return rows[:safe_limit]
 
     def script_query(
-        self, language: str, script: str, params_list: Optional[list[list[Any]]] = None
+        self, language: str, script: str, params_list: Optional[list[dict[str, Any]]] = None
     ) -> dict[str, Any]:
         analysis_config: dict[str, Any] = {"language": language, "sql": script}
         if params_list is not None:
