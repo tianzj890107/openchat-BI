@@ -112,6 +112,7 @@ async function boot(options = {}) {
   // the graph, so the constructors only need to exist.
   window.WebGL2RenderingContext = window.WebGL2RenderingContext || class {};
   window.WebGLRenderingContext = window.WebGLRenderingContext || class {};
+  window.HTMLCanvasElement.prototype.getContext = () => null;
   window.matchMedia = window.matchMedia || (() => ({
     matches: false,
     addEventListener() {},
@@ -562,7 +563,7 @@ test('historical questions keep their own SOP and open the same conversation ont
         {id: 'customer', code: customer.code, type: customer.kind},
         {id: 'extra', code: 'LE_CONTACT', name: '未命中的联系人', type: 'LogicalEntity'},
       ],
-      links: [{source: 'metric', target: 'customer'}, {source: 'customer', target: 'extra'}],
+      links: [{source: 'metric', target: 'extra'}, {source: 'extra', target: 'customer'}],
     }}),
   }});
   const {document} = window;
@@ -591,7 +592,9 @@ test('historical questions keep their own SOP and open the same conversation ont
   const graph = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
   assert.ok(graph.querySelector('[role="img"]'));
   assert.ok(await waitFor(() => /当前会话命中 2 个本体 · 当前显示 2 个节点、1 条关系/.test(graph.textContent)));
-  assert.doesNotMatch(graph.textContent, /未命中的联系人/);
+  assert.match(graph.querySelector('.ak-hit-graph-legend').textContent, /推导关联 1/);
+  assert.match(graph.querySelector('.ak-hit-graph-evidence').textContent, /间接路径.*未命中的联系人/);
+  assert.doesNotMatch(graph.querySelector('.ak-hit-graph-fallback')?.textContent || '', /未命中的联系人/);
   assert.deepEqual(graphCalls().map(({body}) => JSON.parse(body).code).sort(), ['BO_CUSTOMER', 'M_COVERAGE']);
   assert.ok(graphCalls().every(({body}) => {
     const request = JSON.parse(body);
@@ -602,8 +605,26 @@ test('historical questions keep their own SOP and open the same conversation ont
   assert.ok(await waitFor(() => /当前显示 1 个节点、0 条关系/.test(graph.textContent)));
   assert.equal(metricFilter.getAttribute('aria-pressed'), 'false');
   assert.equal(graphCalls().length, 2, 'changing type filters uses already loaded context');
-  graph.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-  await waitFor(() => !document.body.contains(graph));
+  const customerNode = await waitFor(() => [...graph.querySelectorAll('.ak-hit-graph-fallback button')]
+    .find((button) => button.textContent.includes('BO_CUSTOMER')));
+  assert.ok(customerNode, 'the keyboard-accessible fallback opens the same node action');
+  customerNode.click();
+  const anchor = await waitFor(() => document.querySelector('[role="dialog"][aria-label="本体子图"]'));
+  assert.ok(anchor, 'clicking a hit opens the existing anchor subgraph');
+  assert.ok(await waitFor(() => graphCalls().length === 3));
+  assert.equal(JSON.parse(graphCalls().at(-1).body).code, 'BO_CUSTOMER');
+  assert.equal(JSON.parse(graphCalls().at(-1).body).strategy, 'context');
+  const expand = findButton(anchor, '关系扩散');
+  assert.ok(await waitFor(() => !expand.disabled));
+  expand.click();
+  assert.ok(await waitFor(() => graphCalls().length === 4));
+  assert.equal(JSON.parse(graphCalls().at(-1).body).strategy, 'expand');
+  findButton(anchor, '返回命中本体').click();
+  const returned = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
+  assert.equal(findButton(returned, '指标').getAttribute('aria-pressed'), 'false');
+  assert.equal(graphCalls().length, 4, 'returning preserves loaded context and filters');
+  returned.dispatchEvent(new window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+  await waitFor(() => !document.body.contains(returned));
   second.querySelector('[data-agentkit-hits] button').click();
   assert.ok(await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]')?.textContent.includes('当前会话命中 2 个本体')));
 });

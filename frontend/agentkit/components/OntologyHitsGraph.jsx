@@ -5,7 +5,8 @@ import {buildGraph} from "../../src/ontologyGraphModel.js";
 import {mergeOntologyHitGraphs, ontologyHitKey, ontologyHitType} from "../../src/ontologyHitsGraphModel.js";
 import {ONTOLOGY_TYPES, ontologyTypeKind} from "../../src/ontologyTypes.js";
 import {fetchSubgraph} from "../api.js";
-import {subgraphRequest} from "../results.js";
+import {ontologyHitBatches, subgraphRequest} from "../results.js";
+import OntologyGraph from "./OntologyGraph.jsx";
 
 const filterLabels = new Map(ONTOLOGY_TYPES.map(([, kind, , , , label]) => [kind, label]));
 const previousFilters = [
@@ -21,7 +22,9 @@ for (const [kind, label] of [["Risk", "风险"], ["Issue", "问题"], ["Goal", "
   filterLabels.set(kind.toLowerCase(), label);
 }
 
-export default function OntologyHitsGraph({hits, sessionId, onClose}) {
+const inferenceLabels = {path: "间接路径", neighborhood: "平台邻域", cohit: "同次检索命中"};
+
+export default function OntologyHitsGraph({hits, turns, sessionId, onClose}) {
   const canvas = useRef(null);
   const closeButton = useRef(null);
   const renderer = useRef(null);
@@ -29,7 +32,7 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
   const [filters, setFilters] = useState({});
   const [fetchState, setFetchState] = useState({loading: true, incomplete: false});
   const [renderFailed, setRenderFailed] = useState(false);
-  const [selectedId, setSelectedId] = useState("");
+  const [anchor, setAnchor] = useState(null);
   // A stream can change the conversation without changing its set of hits.
   const hitSignature = JSON.stringify(hits.map(({code, kind, name, display, repositoryId, source}) => ({
     code, kind, name, display, source, repository_id: repositoryId,
@@ -38,9 +41,12 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
 
   useEffect(() => {
     const trigger = document.activeElement;
-    closeButton.current?.focus();
     return () => trigger?.focus?.({preventScroll: true});
   }, []);
+
+  useEffect(() => {
+    if (!anchor) closeButton.current?.focus();
+  }, [anchor]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,11 +87,10 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
     return () => controller.abort();
   }, [entities, sessionId]);
 
-  const graph = useMemo(
-    () => mergeOntologyHitGraphs(entities, contexts.current, filters),
-    [entities, fetchState, filters],
-  );
-  const selected = graph.nodes.find((node) => node.id === selectedId);
+  const batchSignature = JSON.stringify(ontologyHitBatches(turns));
+  const graph = useMemo(() => mergeOntologyHitGraphs(entities, contexts.current, filters, {
+    infer: true, batches: JSON.parse(batchSignature),
+  }), [entities, fetchState, filters, batchSignature]);
   const filterOptions = new Map(baseFilters);
   for (const entity of entities) {
     const kind = ontologyTypeKind(ontologyHitType(entity));
@@ -94,12 +99,15 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
 
   useEffect(() => {
     const surface = canvas.current;
-    if (!surface || !graph.nodes.length) return undefined;
+    if (anchor || !surface || !graph.nodes.length) return undefined;
     let current;
     try {
       current = createSigmaOntologyRenderer(surface, buildGraph(graph));
       renderer.current = current;
-      current.instance.on("clickNode", ({node}) => setSelectedId(node));
+      current.instance.on("clickNode", ({node}) => {
+        const hit = graph.nodes.find((entry) => entry.id === node)?.hit;
+        if (hit) setAnchor(hit);
+      });
       setRenderFailed(false);
     } catch {
       setRenderFailed(true);
@@ -109,12 +117,12 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
       current?.kill();
       renderer.current = null;
     };
-  }, [graph]);
+  }, [anchor, graph]);
 
   function handleKeyDown(event) {
     if (event.key === "Escape") onClose();
     if (event.key !== "Tab") return;
-    const buttons = [...event.currentTarget.querySelectorAll("button:not([disabled])")];
+    const buttons = [...event.currentTarget.querySelectorAll("button:not([disabled]), summary")];
     const first = buttons[0];
     const last = buttons.at(-1);
     if (document.activeElement === (event.shiftKey ? first : last)) {
@@ -123,6 +131,14 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
     }
   }
 
+  if (anchor) {
+    return <OntologyGraph hit={anchor} sessionId={sessionId} onBack={() => setAnchor(null)} onClose={onClose} />;
+  }
+
+  const inferred = graph.links.filter((edge) => edge.inference);
+  const cohitCount = inferred.filter((edge) => edge.inference === "cohit").length;
+  const directCount = graph.links.length - inferred.length;
+  const inferredCount = inferred.length - cohitCount;
   return (
     <div className="ak-graph" role="dialog" aria-modal="true" aria-label="命中本体" onKeyDown={handleKeyDown}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -148,29 +164,35 @@ export default function OntologyHitsGraph({hits, sessionId, onClose}) {
           ))}
         </div>
         {fetchState.loading && entities.length > 0 ? <p className="ak-hit-graph-notice" role="status">正在加载关联关系…</p> : null}
-        {fetchState.incomplete ? <p className="ak-hit-graph-notice" role="status">部分关系暂不可用，已保留命中节点。</p> : null}
+        {fetchState.incomplete ? <p className="ak-hit-graph-notice" role="status">部分建模关系暂不可用。</p> : null}
         <div className="ak-graph-body">
-          <div className="ak-graph-canvas" ref={canvas} role="img" aria-label="命中本体关系图，可拖动缩放" />
+          <div className="ak-graph-canvas" ref={canvas} role="img" aria-label="命中本体关系图，可拖动缩放，点击节点查看子图" />
           {!graph.nodes.length ? <p className="ak-graph-status" role="status">
             {entities.length ? "当前筛选下没有命中本体。" : "当前会话还没有命中本体。"}
           </p> : null}
           {renderFailed && graph.nodes.length ? (
             <div className="ak-hit-graph-fallback" role="status">
-              <p>当前浏览器无法显示关系图。可从命中列表查看本体信息。</p>
+              <p>当前浏览器无法显示关系图。点选命中本体可打开子图。</p>
               {graph.nodes.map((node) => <button key={node.id} type="button" className="ak-ghost"
-                onClick={() => setSelectedId(node.id)}>{node.name} · {node.code}</button>)}
+                onClick={() => setAnchor(node.hit)}>{node.name} · {node.code}</button>)}
             </div>
           ) : null}
-          {selected ? (
-            <aside className="ak-graph-detail">
-              <strong>{selected.name}</strong>
-              <div>{selected.code} · {filterOptions.get(ontologyTypeKind(selected.type)) || selected.type}</div>
-              {selected.hit.repository_id ? <div>本体库 {selected.hit.repository_id}</div> : null}
-              <div>{[selected.properties?.definition, selected.properties?.description, selected.hit.display]
-                .find((description) => typeof description === "string" && description)}</div>
-            </aside>
-          ) : null}
         </div>
+        {graph.links.length ? (
+          <footer className="ak-hit-graph-legend" aria-label="关系图图例">
+            {directCount ? <span data-edge="direct">直接关系 {directCount}</span> : null}
+            {inferredCount ? <span data-edge="inferred">推导关联 {inferredCount}</span> : null}
+            {cohitCount ? <span data-edge="cohit">同次检索 {cohitCount}</span> : null}
+            {inferred.length ? (
+              <details className="ak-hit-graph-evidence">
+                <summary>关联依据</summary>
+                <ul>{inferred.map((edge) => (
+                  <li key={edge.id}><strong>{inferenceLabels[edge.inference]}</strong> · {edge.evidence.join(" — ")}</li>
+                ))}</ul>
+              </details>
+            ) : null}
+          </footer>
+        ) : null}
       </div>
     </div>
   );

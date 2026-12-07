@@ -10,12 +10,14 @@ import assert from 'node:assert/strict';
 import {
   chartModel,
   evidenceItems,
+  ontologyHitBatches,
   ontologyHits,
   subgraphRequest,
   tableModel,
   turnBoardItems,
 } from '../frontend/agentkit/results.js';
 import {applyEvent, boardItems, createWorkbenchState, startTurn} from '../frontend/agentkit/state.js';
+import {ontologyHitKey} from '../frontend/src/ontologyHitsGraphModel.js';
 
 function stateWith(event) {
   let state = startTurn(createWorkbenchState(), {text: 'PACK 未签单商机', sessionId: 's-1'});
@@ -119,6 +121,22 @@ test('ontology hits dedupe by code and keep library plus anchor', () => {
   assert.equal(hits.length, 3);
   assert.equal(hits.filter((hit) => hit.code === 'MET_PACK_GAP_001').length, 2);
   assert.deepEqual(hits[0].library || hits[0].repositoryId, 'repo-1');
+});
+
+test('co-hit evidence stays in its successful tool call and uses the conversation hit keys', () => {
+  const entities = [
+    {code: 'M_GAP', kind: 'metric', repositoryId: 'repo-1'},
+    {code: 'BO_OPP', type: 'BusinessObject', repository_id: 'repo-1', source: 'remote'},
+  ];
+  const tools = [
+    {id: 'a', status: 'done', entities},
+    {id: 'b', status: 'done', errorCode: 'FAILED', entities},
+    {id: 'c', status: 'running', entities},
+    {id: 'd', status: 'done', entities: [entities[0]]},
+  ];
+  const turns = [{assistant: {tools}}];
+  const keys = ontologyHits({turns}).map(({repositoryId, ...hit}) => ontologyHitKey({...hit, repository_id: repositoryId}));
+  assert.deepEqual(ontologyHitBatches(turns), [keys]);
 });
 
 test('evidence rows expose tool, duration, hits and failures', () => {

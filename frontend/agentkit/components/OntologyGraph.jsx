@@ -13,15 +13,22 @@ import {subgraphRequest} from "../results.js";
  * node means the same thing on both pages.  The payload comes from
  * /api/ontology/subgraph and is re-checked against the current session.
  */
-export default function OntologyGraph({hit, sessionId, onClose}) {
+export default function OntologyGraph({hit, sessionId, onBack, onClose}) {
   const canvasRef = useRef(null);
   const rendererRef = useRef(null);
+  const exitButton = useRef(null);
   const [payload, setPayload] = useState(null);
   const [status, setStatus] = useState("loading");
   const [message, setMessage] = useState("正在加载本体子图…");
   const [selected, setSelected] = useState(null);
   const [query, setQuery] = useState({strategy: "context"});
   const [loadedStrategy, setLoadedStrategy] = useState("");
+
+  useEffect(() => {
+    const trigger = document.activeElement;
+    exitButton.current?.focus();
+    return () => trigger?.focus?.({preventScroll: true});
+  }, []);
 
   useEffect(() => {
     const request = subgraphRequest(hit, sessionId, query.strategy);
@@ -82,7 +89,8 @@ export default function OntologyGraph({hit, sessionId, onClose}) {
   }, [status, payload]);
 
   return (
-    <div className="ak-graph" role="dialog" aria-modal="true" aria-label="本体子图">
+    <div className="ak-graph" role="dialog" aria-modal="true" aria-label="本体子图"
+      onKeyDown={(event) => { if (event.key === "Escape") (onBack || onClose)(); }}>
       <div className="ak-graph-panel">
         <header className="ak-graph-head">
           <div>
@@ -90,6 +98,7 @@ export default function OntologyGraph({hit, sessionId, onClose}) {
             <p className="ak-graph-sub">{hit?.code} · {message}</p>
           </div>
           <div className="ak-graph-actions">
+            {onBack ? <button type="button" className="ak-ghost" ref={exitButton} onClick={onBack}>返回命中本体</button> : null}
             <button
               type="button"
               className="ak-ghost"
@@ -114,7 +123,7 @@ export default function OntologyGraph({hit, sessionId, onClose}) {
             >
               重置视图
             </button>
-            <button type="button" className="ak-ghost" onClick={onClose}>关闭</button>
+            <button type="button" className="ak-ghost" ref={onBack ? undefined : exitButton} onClick={onClose}>关闭</button>
           </div>
         </header>
         <div className="ak-graph-body">
