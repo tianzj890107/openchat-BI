@@ -892,17 +892,31 @@ def _make_term(client: RemoteOntologyClient) -> Executor:
 
 
 def _make_metric(client: RemoteOntologyClient) -> Executor:
+    def render(rows: list[dict[str, Any]]) -> str:
+        rendered: list[str] = []
+        for row in rows:
+            metric = _metric_adapter(row)
+            dimensions, source = _metric_dimensions(client, metric["code"])
+            rendered.append(_format_metric(metric, dimensions, source))
+        return "\n\n".join(rendered)
+
     def run(params: dict[str, Any], cwd: str) -> str:
         query = str(params.get("metric") or "").strip()
         if not query:
             return "MetricCalculation: empty metric."
-        confirmed = confirm_object(
-            client, name=query,
-            candidate_types=confirmation_candidates("MetricCalculation"),
-        )
-        if confirmed["status"] in {"hit", "miss"} and not confirmed["code"]:
-            return f"No metric matches {query!r}."
         try:
+            # 编码优先：B02 / M0001 这类编码先按 code 精确命中，避免被当成
+            # 中文名称搜索而误报 No metric matches。
+            if re.fullmatch(r"[A-Za-z]{1,6}\d{2,}", query):
+                code_rows = client.find_by_code("Indicator", query)
+                if code_rows:
+                    return render(code_rows)
+            confirmed = confirm_object(
+                client, name=query,
+                candidate_types=confirmation_candidates("MetricCalculation"),
+            )
+            if confirmed["status"] in {"hit", "miss"} and not confirmed["code"]:
+                return f"No metric matches {query!r}."
             tree_degraded = False
             if confirmed["status"] == "hit":
                 # 指标身份由权威接口先确认；下面只补指标的维度上下文。
@@ -913,12 +927,7 @@ def _make_metric(client: RemoteOntologyClient) -> Executor:
                 rows, tree_degraded = _metric_search(client, query)
                 if not rows:
                     return f"No metric matches {query!r}."
-            rendered: list[str] = []
-            for row in rows:
-                metric = _metric_adapter(row)
-                dimensions, source = _metric_dimensions(client, metric["code"])
-                rendered.append(_format_metric(metric, dimensions, source))
-            body = "\n\n".join(rendered)
+            body = render(rows)
             if tree_degraded:
                 body = f"{body}\n\n{TREE_DEGRADE_NOTE}"
             return _with_degraded_note(body, confirmed)
