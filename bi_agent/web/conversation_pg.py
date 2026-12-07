@@ -29,7 +29,7 @@ TABLE = "bi_agent_conversations"
 DEFAULT_HOST = "172.16.5.181"
 DEFAULT_PORT = 32444
 DEFAULT_DATABASE = "ywln_gov"
-DEFAULT_SCHEMA = "ded_public"
+DEFAULT_SCHEMA = "public"
 DEFAULT_USER = "postgres"
 DEFAULT_PASSWORD = "postgres"
 # Short on purpose: a save must never wait seconds on an unreachable mirror.
@@ -107,7 +107,11 @@ def _from_environment(host: str) -> PgConfig:
         database=_pick("CONVERSATION_PG_DATABASE", "PROCESS360_PG_DATABASE", "WORKBENCH_PG_DATABASE"),
         user=_pick("CONVERSATION_PG_USER", "PROCESS360_PG_USER", "WORKBENCH_PG_USER"),
         password=_pick("CONVERSATION_PG_PASSWORD", "PROCESS360_PG_PASSWORD", "WORKBENCH_PG_PASSWORD"),
-        schema=_pick("CONVERSATION_PG_SCHEMA", "PROCESS360_PG_SCHEMA", "WORKBENCH_PG_SCHEMA") or "ded_public",
+        # The mirror table is ours, not business data: it moved to ``public``
+        # while the Process360/Workbench schemas still point at ywln_crm or
+        # ded_public. Never inherit those here, or the mirror writes to a
+        # schema that no longer holds the table.
+        schema=_pick("CONVERSATION_PG_SCHEMA") or DEFAULT_SCHEMA,
         connect_timeout=max(1, min(timeout, 30)),
     )
 

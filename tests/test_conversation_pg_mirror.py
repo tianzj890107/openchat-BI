@@ -269,3 +269,22 @@ def test_status_is_off_when_the_mirror_is_disabled(monkeypatch):
     assert status["enabled"] is False and status["source"] == "off"
     assert status["target"] == "" and status["table"] == ""
     assert conversation_pg.count() is None
+
+
+def test_mirror_schema_does_not_inherit_the_business_schema(monkeypatch):
+    """The mirror table lives in public; a business schema must not redirect it."""
+    monkeypatch.setenv("CONVERSATION_STORE", "postgres")
+    monkeypatch.setenv("CONVERSATION_PG_HOST", "h")
+    monkeypatch.setenv("PROCESS360_PG_SCHEMA", "ded_public")
+    monkeypatch.setenv("WORKBENCH_PG_SCHEMA", "ywln_crm")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert cfg.schema == "public"
+
+
+def test_builtin_target_uses_the_public_schema(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    monkeypatch.setenv("PROCESS360_PG_SCHEMA", "ded_public")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert cfg.schema == "public"

@@ -14,11 +14,12 @@
 
 ## 会话历史 PostgreSQL 镜像改为代码内置（pdt 免环境变量）
 
-- 2026-12-07，`bi_agent/web/conversation_pg.py` 新增内置镜像目标（`172.16.5.181:32444/ywln_gov`、`ded_public.bi_agent_conversations`），pdt 这类无法改运行环境变量的部署无需再设置 `CONVERSATION_STORE` / `CONVERSATION_PG_*` 即可写入会话历史。
+- 2026-12-07，`bi_agent/web/conversation_pg.py` 新增内置镜像目标（`172.16.5.181:32444/ywln_gov`、`public.bi_agent_conversations`），pdt 这类无法改运行环境变量的部署无需再设置 `CONVERSATION_STORE` / `CONVERSATION_PG_*` 即可写入会话历史。
+- 2026-12-07，数据库调整后会话镜像表移到 `public` schema：内置默认值与 `_from_environment` 都不再继承 `PROCESS360_PG_SCHEMA` / `WORKBENCH_PG_SCHEMA`（这两个仍指向 `ded_public`、`ywln_crm` 的业务数据），避免镜像写到已经没有该表的 schema；`.env.example` 同步标注。真实库 `public` 与 `ded_public` 两侧行数一致（11 行），切换后写入/回读验证通过。
 - 内置目标只在运行时指向 `pdt-dev` 时自动启用；其它环境仍保持关闭，避免把客户环境的会话写进共享内网库。环境变量依旧优先，`CONVERSATION_STORE=off` 可整体关闭镜像。
 - 新增失败熔断：镜像不可达时记录一次失败并在 300 秒内跳过重试，避免每次保存会话都等连接超时。
 - 新增 `GET /api/conversations/mirror` 只读状态接口，返回目标库、最近一次结果与实际行数（不含口令），部署后无需登录服务器即可确认是否真的写入。
-- 验证：`tests/test_conversation_pg_mirror.py` 11 项通过；容器内加载 app 后接口返回 `enabled=true`、`rows=0`；在真实库上完成 insert→count=1→delete→count=0 的写入回读验证。
+- 验证：`tests/test_conversation_pg_mirror.py` 15 项通过（含 schema 不继承业务库、内置目标使用 `public` 两条）；容器内加载 app 后接口返回 `enabled=true`；在真实库 `public.bi_agent_conversations` 上完成 upsert→回读→清理的写入验证，行数回到 11。
 
 ## 命中本体关系图弹窗放大与图标化操作
 
