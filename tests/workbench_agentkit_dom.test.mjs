@@ -541,6 +541,14 @@ test('each question shows its SOP above the session hits and tools', async () =>
   const graph = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
   assert.ok(graph.querySelector('[aria-label="本体类型筛选"]'));
   assert.match(graph.textContent, /当前会话/);
+  // The header actions are icon-only: a refresh glyph and an "x" close button.
+  const reset = graph.querySelector('.ak-graph-actions button[aria-label="重置视图"]');
+  const close = graph.querySelector('.ak-graph-actions button[aria-label="关闭"]');
+  assert.ok(reset && close, 'both header actions must stay reachable by accessible name');
+  assert.equal(reset.textContent.trim(), '');
+  assert.equal(close.textContent.trim(), '');
+  assert.ok(reset.querySelector('svg') && close.querySelector('svg'));
+  assert.equal(reset.getAttribute('title'), '重置视图');
 });
 
 test('historical questions keep their own SOP and open the same conversation ontology graph', async () => {

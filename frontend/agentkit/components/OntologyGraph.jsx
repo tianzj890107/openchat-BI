@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from "react";
+import {RotateCcw, X} from "lucide-react";
 
 import {createSigmaOntologyRenderer} from "@boulderaitech/ontology-graph";
 
@@ -117,13 +118,18 @@ export default function OntologyGraph({hit, sessionId, onBack, onClose}) {
             </button>
             <button
               type="button"
-              className="ak-ghost"
+              className="ak-ghost ak-graph-icon"
+              title="重置视图"
+              aria-label="重置视图"
               onClick={() => rendererRef.current?.instance.getCamera().animatedReset({duration: 250})}
               disabled={status !== "ready"}
             >
-              重置视图
+              <RotateCcw size={16} aria-hidden="true" />
             </button>
-            <button type="button" className="ak-ghost" ref={onBack ? undefined : exitButton} onClick={onClose}>关闭</button>
+            <button type="button" className="ak-ghost ak-graph-icon" title="关闭" aria-label="关闭"
+              ref={onBack ? undefined : exitButton} onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
         </header>
         <div className="ak-graph-body">

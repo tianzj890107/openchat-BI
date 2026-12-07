@@ -19,3 +19,11 @@
 - 新增失败熔断：镜像不可达时记录一次失败并在 300 秒内跳过重试，避免每次保存会话都等连接超时。
 - 新增 `GET /api/conversations/mirror` 只读状态接口，返回目标库、最近一次结果与实际行数（不含口令），部署后无需登录服务器即可确认是否真的写入。
 - 验证：`tests/test_conversation_pg_mirror.py` 11 项通过；容器内加载 app 后接口返回 `enabled=true`、`rows=0`；在真实库上完成 insert→count=1→delete→count=0 的写入回读验证。
+
+## 命中本体关系图弹窗放大与图标化操作
+
+- 2026-12-07，命中本体的关系图弹窗尺寸放大：面板宽度上限 880px → 1280px，高度 540px 固定值 → 84dvh（随视口自适应），画布区最小高度 360px → 520px，窄屏仍按容器百分比收敛不溢出。
+- 「重置视图」「关闭」两个文字按钮改为图标按钮：重置用刷新图标、关闭用叉号图标，均为 30×30 方形点击区；保留 `aria-label` 与 `title`（重置视图 / 关闭），键盘与读屏可用，焦点循环逻辑不变。
+- 子图视图（点选命中本体后进入的那层）同步改为图标按钮，两处保持一致的交互。
+- 涉及 `frontend/agentkit/components/OntologyHitsGraph.jsx`、`OntologyGraph.jsx`、`agentkit-theme.css`；重编 `workbench-agentkit.*` 与 `workbench-assistant.*` 两套静态资源。
+- 测试：`tests/workbench_agentkit_dom.test.mjs` 新增断言（两个按钮可按可访问名定位、无可见文字、含 SVG 图标），17 项通过。

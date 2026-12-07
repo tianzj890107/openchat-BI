@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
+import {RotateCcw, X} from "lucide-react";
 import {createSigmaOntologyRenderer} from "@boulderaitech/ontology-graph";
 
 import {buildGraph} from "../../src/ontologyGraphModel.js";
@@ -151,9 +152,15 @@ export default function OntologyHitsGraph({hits, turns, sessionId, onClose}) {
             </p>
           </div>
           <div className="ak-graph-actions">
-            <button type="button" className="ak-ghost" disabled={!graph.nodes.length || renderFailed}
-              onClick={() => renderer.current?.instance.getCamera().animatedReset({duration: 250})}>重置视图</button>
-            <button type="button" className="ak-ghost" ref={closeButton} onClick={onClose}>关闭</button>
+            <button type="button" className="ak-ghost ak-graph-icon" title="重置视图" aria-label="重置视图"
+              disabled={!graph.nodes.length || renderFailed}
+              onClick={() => renderer.current?.instance.getCamera().animatedReset({duration: 250})}>
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+            <button type="button" className="ak-ghost ak-graph-icon" title="关闭" aria-label="关闭"
+              ref={closeButton} onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
         </header>
         <div className="ak-hit-filters" role="toolbar" aria-label="本体类型筛选">
