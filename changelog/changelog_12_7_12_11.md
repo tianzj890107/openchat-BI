@@ -29,3 +29,12 @@
   `.claude/agents/analysis360.md`、`docs/analysis360.md`、`tests/test_analysis360.py`。
 - 验证：`tests/test_analysis360.py` 非端点用例 34 项通过；`TestHandoffEndpoints` 5 项与
   `test_customer_cockpit_entrypoint.py` 1 项在改动前即因本机 starlette 版本不兼容失败，与本次无关。
+
+### 2026-12-07 测试基建：force-exit 运行器与不变量属性测试
+
+- 发现 `node --test tests/*.test.mjs` 会因子进程残留的 jsdom 句柄永不退出（实测 >10 分钟无输出）；
+  新增 `scripts/run_node_tests.sh` 统一加 `--test-force-exit`，同一批 246 项 19 秒完成。
+- 新增 `tests/property_invariants.test.mjs`（随机化属性测试，无外部依赖）：
+  handoff URL 往返一致、缺 anchor 的激活交接必须 invalid、任意查询串解析不抛异常、
+  storage key 稳定且按 handoffId 唯一、会话恢复幂等。
+- 这些性质对应此前真实修复过的问题（预填/交接/缓存失效），失败可复现（固定 LCG 种子）。
