@@ -1,3 +1,5 @@
+import * as Select from "@radix-ui/react-select";
+import {Check, ChevronDown} from "lucide-react";
 import React, {useEffect, useId, useRef, useState} from "react";
 
 import {loadSources, requestJson, updateModelConfig} from "../api.js";
@@ -41,6 +43,31 @@ function SelectField({label, name, value, options, onChange, allowEmpty = false}
         {options.map((item) => <option key={item.value} value={item.value} disabled={item.disabled}>{item.label}</option>)}
       </select>
     </label>
+  );
+}
+
+function SourceSelectField({label, name, value, options, onChange, disabled}) {
+  const id = useId();
+  return (
+    <div className="ak-settings-field">
+      <label htmlFor={id}>{label}</label>
+      <Select.Root value={value} onValueChange={(next) => onChange(name, next)} disabled={disabled || !options.length}>
+        <Select.Trigger id={id} name={name} className="ak-source-select">
+          <span className="ak-source-select-value"><Select.Value placeholder="请选择" /></span>
+          <Select.Icon asChild><ChevronDown size={15} aria-hidden="true" /></Select.Icon>
+        </Select.Trigger>
+        <Select.Content className="ak-source-options" position="popper" align="start" sideOffset={4} collisionPadding={8}>
+          <Select.Viewport className="ak-source-options-list">
+            {options.map((item) => (
+              <Select.Item className="ak-source-option" key={item.value} value={item.value} disabled={item.disabled}>
+                <Select.ItemText>{item.label}</Select.ItemText>
+                <Select.ItemIndicator asChild><Check size={15} aria-hidden="true" /></Select.ItemIndicator>
+              </Select.Item>
+            ))}
+          </Select.Viewport>
+        </Select.Content>
+      </Select.Root>
+    </div>
   );
 }
 
@@ -134,12 +161,12 @@ function SourcesForm({data, preference, hasConversation, busy, onSave}) {
     <form onSubmit={submit} className="ak-settings-form">
       <fieldset disabled={saving}>
         <legend>本体与数据源</legend>
-        <SelectField label="本体库" name="ontology" value={values.ontology} options={ontologyOptions} onChange={change} />
-        <SelectField label="业务数据源" name="database" value={values.database} options={databaseOptions} onChange={change} />
-        <SelectField label="检索模式" name="retrieval_mode" value={values.retrieval_mode} options={localModes} onChange={change} />
+        <SourceSelectField label="本体库" name="ontology" value={values.ontology} options={ontologyOptions} onChange={change} disabled={saving} />
+        <SourceSelectField label="业务数据源" name="database" value={values.database} options={databaseOptions} onChange={change} disabled={saving} />
+        <SourceSelectField label="检索模式" name="retrieval_mode" value={values.retrieval_mode} options={localModes} onChange={change} disabled={saving} />
         {!isRemote && values.retrieval_mode === "graph" ? <>
-          <SelectField label="本地图库" name="graph" value={values.graph}
-            options={optionsWithActive([...(data.retrieval?.graph?.options || []), ...builtGraphs], values.graph)} onChange={change} />
+          <SourceSelectField label="本地图库" name="graph" value={values.graph}
+            options={optionsWithActive([...(data.retrieval?.graph?.options || []), ...builtGraphs], values.graph)} onChange={change} disabled={saving} />
           <button type="button" className="ak-ghost" disabled={busy || !values.ontology} onClick={async () => {
             setSaving(true);
             try {

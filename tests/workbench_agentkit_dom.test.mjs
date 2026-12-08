@@ -102,6 +102,7 @@ async function boot(options = {}) {
     unobserve() {}
     disconnect() {}
   };
+  window.HTMLElement.prototype.scrollIntoView ??= () => {};
   // jsdom ships a DOM but not every WHATWG stream/encoding API the runtime uses.
   for (const name of ['TransformStream', 'ReadableStream', 'WritableStream', 'TextDecoder', 'TextEncoder', 'structuredClone']) {
     if (typeof globalThis[name] !== 'undefined' && typeof window[name] === 'undefined') {
@@ -505,6 +506,7 @@ test('workbench settings save paired sources and models and keep history on its 
   const pairs = [
     {name: '样例库 A', value: 'repo:a', databaseValue: 'db:a', dorisDatabase: 'schema_a'},
     {name: '样例库 B', value: 'repo:b', databaseValue: 'db:b', dorisDatabase: 'schema_b'},
+    {name: '待配置库', value: 'repo:c', databaseValue: 'db:c', namespace: ''},
   ];
   const config = {
     models: [{model_key: 'test-model', label: '样例模型', max_output_tokens: 20000, supports_thinking: true}],
@@ -522,7 +524,7 @@ test('workbench settings save paired sources and models and keep history on its 
           ontology: {active: 'repo:a', options: ['local.xlsx', 'pg.xlsx', ...pairs.map((pair) => pair.value)], remote_repositories: pairs},
           database: {active: 'db:a', options: ['local.db', 'postgres', ...pairs.map((pair) => pair.databaseValue)],
             remote_databases: pairs, local_postgres: {value: 'postgres', ontology: 'pg.xlsx'}},
-          retrieval: {mode: 'semantic', graph: {options: []}},
+          retrieval: {mode: 'semantic', graph: {active: 'current.graph', options: ['current.graph', 'alternate.graph']}},
         }},
       '/api/config': (options) => ({body: options.method === 'PUT'
         ? {...config, current: JSON.parse(options.body)} : config}),
@@ -536,27 +538,44 @@ test('workbench settings save paired sources and models and keep history on its 
   const settings = findButton(document, '切换本体库/数据源');
   assert.ok(settings?.closest('.ak-nav-footer'), 'source settings are in the navigation footer');
   settings.click();
-  const ontology = await waitFor(() => document.querySelector('select[name="ontology"]'));
+  const ontology = await waitFor(() => document.querySelector('[role="combobox"][name="ontology"]'));
   assert.ok(ontology);
-  const database = document.querySelector('select[name="database"]');
-  // Platform entries are labelled 本体平台; the local Excel+PG pair is named.
-  assert.equal([...ontology.options].find((option) => option.value === 'pg.xlsx').textContent, '亿纬锂能dev');
-  assert.equal([...database.options].find((option) => option.value === 'postgres').textContent, '亿纬锂能dev');
-  assert.ok([...ontology.options].some((option) => option.textContent === '样例库 A（本体平台）'));
-  assert.ok([...database.options].some((option) => option.textContent === 'schema_a · 样例库 A（本体平台）'));
-  const select = async (field, value, pairedField, pairedValue) => {
-    field.value = value;
-    field.dispatchEvent(new window.Event('change', {bubbles: true}));
-    assert.ok(await waitFor(() => pairedField.value === pairedValue));
+  const database = document.querySelector('[role="combobox"][name="database"]');
+  const press = (element, key) => element.dispatchEvent(new window.KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+  const open = async (field, key) => {
+    if (key) press(field, key);
+    else field.click();
+    const list = await waitFor(() => document.querySelector('[role="listbox"]'));
+    assert.ok(list?.closest('dialog.ak-settings'));
+    assert.equal(field.getAttribute('aria-expanded'), 'true');
+    return [...list.querySelectorAll('[role="option"]')];
   };
-  await select(database, 'postgres', ontology, 'pg.xlsx');
-  await select(ontology, 'local.xlsx', database, 'local.db');
-  await select(ontology, 'pg.xlsx', database, 'postgres');
-  await select(ontology, 'repo:b', database, 'db:b');
-  assert.ok([...ontology.options].some((option) => option.value === 'local.xlsx'));
-  assert.ok([...database.options].some((option) => option.value === 'postgres'));
-  await waitFor(() => database.value === 'db:b');
-  assert.equal(database.value, 'db:b');
+  const option = (options, label) => options.find((item) => item.textContent === label);
+  assert.equal(ontology.textContent, '样例库 A（本体平台）');
+  assert.equal(database.textContent, 'schema_a · 样例库 A（本体平台）');
+  const ontologyOptions = await open(ontology, 'ArrowDown');
+  assert.ok(option(ontologyOptions, '亿纬锂能dev'));
+  const unavailable = option(ontologyOptions, '待配置库（本体平台 · 缺少数据源配置）');
+  assert.equal(unavailable.getAttribute('aria-disabled'), 'true');
+  unavailable.click();
+  assert.equal(ontology.getAttribute('aria-expanded'), 'true');
+  press(document.activeElement, 'Escape');
+  assert.ok(await waitFor(() => ontology.getAttribute('aria-expanded') === 'false' && document.activeElement === ontology));
+  const select = async (field, label, pairedField, pairedLabel) => {
+    option(await open(field), label).click();
+    assert.ok(await waitFor(() => field.getAttribute('aria-expanded') === 'false' && pairedField.textContent === pairedLabel));
+  };
+  await select(database, '亿纬锂能dev', ontology, '亿纬锂能dev');
+  await select(ontology, 'local.xlsx（本地）', database, 'local.db（本地 SQLite）');
+  const mode = document.querySelector('[role="combobox"][name="retrieval_mode"]');
+  option(await open(mode), '图谱检索').click();
+  const graph = await waitFor(() => document.querySelector('[role="combobox"][name="graph"]'));
+  assert.equal(graph.textContent, 'current.graph');
+  option(await open(graph), 'alternate.graph').click();
+  assert.ok(await waitFor(() => graph.textContent === 'alternate.graph'));
+  await select(ontology, '亿纬锂能dev', database, '亿纬锂能dev');
+  await select(ontology, '样例库 B（本体平台）', database, 'schema_b · 样例库 B（本体平台）');
+  assert.equal(graph.isConnected, false);
   findButton(document, '保存本体库与数据源').click();
   assert.ok(await waitFor(() => document.querySelector('[role="alert"]')?.textContent.includes('源暂不可用')));
   assert.match(document.querySelector('.ak-turn').textContent, /旧会话问题/);

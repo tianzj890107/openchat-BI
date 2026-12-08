@@ -12,6 +12,10 @@
 
 - 2026-12-07，AgentKit 工作台和储小测智能助手在每轮使用一个活动框承载「分析 SOP」「命中本体」「工具调用」。滚入展开的长列表时三项标题一起吸顶，SOP 折叠时仍显示当前步骤和可用的执行说明。命中按钮按会话去重计数，点击直接打开带类型筛选的关系图。会话图只呈现实际命中的节点，标明直接关系、根据间接路径或平台邻域推导的关联，以及同次检索命中。点击节点可进入锚点子图并关系扩散，返回后保留筛选。主要涉及 `frontend/agentkit` 的对话及关系图组件、`frontend/src/ontologyHitsGraphModel.js`、两套静态资源与工作台规格。
 
+## 本体库与数据源下拉菜单
+
+- 2026-12-08，AgentKit 工作台「切换本体库/数据源」中的本体库、业务数据源、检索模式和本地图库统一为工作台下拉组件。菜单适配深浅主题和窄屏，支持列表滚动与键盘操作，勾选当前项。缺少绑定的数据源仍标记为不可用，本地和远程选项继续在同一列表内显示，保留配对联动及保存流程。涉及 `frontend/agentkit/components/Settings.jsx`、`agentkit-theme.css` 和两套静态资源。
+
 ## 会话历史 PostgreSQL 镜像改为代码内置（pdt 免环境变量）
 
 - 2026-12-07，`bi_agent/web/conversation_pg.py` 新增内置镜像目标（`172.16.5.181:32444/ywln_gov`、`public.bi_agent_conversations`），pdt 这类无法改运行环境变量的部署无需再设置 `CONVERSATION_STORE` / `CONVERSATION_PG_*` 即可写入会话历史。

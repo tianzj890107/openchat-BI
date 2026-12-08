@@ -745,6 +745,76 @@
   font: inherit;
 }
 
+.ak-shell .ak-source-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: start;
+}
+
+.ak-source-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ak-source-select > svg {
+  flex: none;
+  color: var(--ak-text-muted);
+}
+
+.ak-shell .ak-source-select[data-state="open"] {
+  background: var(--ak-hover);
+}
+
+.ak-source-options {
+  display: flex;
+  flex-direction: column;
+  width: var(--radix-select-trigger-width);
+  max-height: min(16rem, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border: 1px solid var(--ak-border);
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-panel);
+  color: var(--ak-text);
+  box-shadow: var(--ak-shadow);
+}
+
+.ak-source-options-list {
+  padding: 4px;
+  overscroll-behavior: contain;
+}
+
+.ak-source-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  outline-offset: -2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ak-source-option[data-highlighted] {
+  background: var(--ak-hover);
+}
+
+.ak-source-option[data-state="checked"] {
+  font-weight: 600;
+}
+
+.ak-source-option[data-disabled] {
+  color: var(--ak-text-muted);
+  cursor: not-allowed;
+}
+
 .ak-settings-check {
   display: flex;
   align-items: center;
