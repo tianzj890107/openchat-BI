@@ -100,6 +100,20 @@ def test_upsert_writes_jsonb_payload(monkeypatch):
     assert "bi_agent_conversations" in sql and "ON CONFLICT" in sql
     assert params[0] == "workbench" and params[1] == "c1"
     assert json.loads(params[3])["title"] == "t"
+    assert "stored.payload->>'archived_at' IS NULL" in sql
+
+
+def test_archive_preserves_the_existing_mirror_payload(monkeypatch):
+    monkeypatch.setenv("CONVERSATION_STORE", "postgres")
+    monkeypatch.setenv("CONVERSATION_PG_HOST", "h")
+    calls = []
+    monkeypatch.setattr(conversation_pg, "_connect", lambda cfg: FakeConn(calls))
+    payload = {"title": "历史", "turns": [{"user": "原问题"}], "archived_at": "2026-12-07T09:00:00+08:00"}
+    assert conversation_pg.archive("analysis360", "a360-1", payload)
+    sql, params = calls[0]
+    assert "jsonb_set(stored.payload, '{archived_at}'" in sql
+    assert "stored.payload->>'archived_at' IS NULL" in sql
+    assert json.loads(params[3]) == payload
 
 
 def test_restore_writes_missing_and_keeps_newer_local_file(monkeypatch, tmp_path):
@@ -132,6 +146,24 @@ def test_file_store_save_also_mirrors(monkeypatch, tmp_path):
     saved = store.save(mode="data", title="镜像", messages=[{"role": "user", "content": "hi"}])
     assert calls and calls[0][0][0] == "workbench"
     assert calls[0][0][1] == saved["id"]
+
+
+def test_restore_applies_archive_marker_without_overwriting_a_newer_local_snapshot(monkeypatch, tmp_path):
+    monkeypatch.setenv("CONVERSATION_STORE", "postgres")
+    monkeypatch.setenv("CONVERSATION_PG_HOST", "h")
+    newer = datetime.now(timezone.utc)
+    marker = (newer - timedelta(hours=1)).isoformat()
+    root = tmp_path / "dataset" / "conversations"
+    root.mkdir(parents=True)
+    cid = "deadbeef"
+    local = {"id": cid, "messages": [{"role": "user", "content": "较新的本地记录"}]}
+    (root / f"{cid}.json").write_text(json.dumps(local))
+    remote = {"id": cid, "messages": [{"role": "user", "content": "旧记录"}], "archived_at": marker}
+    rows = [("workbench", cid, remote, newer - timedelta(hours=1))]
+    monkeypatch.setattr(conversation_pg, "_connect", lambda cfg: FakeConn([], rows=rows))
+    assert conversation_pg.restore(tmp_path)["workbench"] == 1
+    assert json.loads((root / f"{cid}.json").read_text()) == {**local, "archived_at": marker}
+    assert ConversationStore(str(tmp_path)).list() == []
 
 
 class CountingCursor:
@@ -237,3 +269,22 @@ def test_status_is_off_when_the_mirror_is_disabled(monkeypatch):
     assert status["enabled"] is False and status["source"] == "off"
     assert status["target"] == "" and status["table"] == ""
     assert conversation_pg.count() is None
+
+
+def test_mirror_schema_does_not_inherit_the_business_schema(monkeypatch):
+    """The mirror table lives in public; a business schema must not redirect it."""
+    monkeypatch.setenv("CONVERSATION_STORE", "postgres")
+    monkeypatch.setenv("CONVERSATION_PG_HOST", "h")
+    monkeypatch.setenv("PROCESS360_PG_SCHEMA", "ded_public")
+    monkeypatch.setenv("WORKBENCH_PG_SCHEMA", "ywln_crm")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert cfg.schema == "public"
+
+
+def test_builtin_target_uses_the_public_schema(monkeypatch):
+    monkeypatch.setenv("ONTOLOGY_BASE_URL", "http://pdt-dev.eimos.com/api/gateway2/ontology")
+    monkeypatch.setenv("PROCESS360_PG_SCHEMA", "ded_public")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert cfg.schema == "public"

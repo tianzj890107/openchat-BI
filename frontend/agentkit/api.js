@@ -93,8 +93,8 @@ export function historyAssets(cid) {
   return requestJson(`api/conversations/${encodeURIComponent(cid)}/assets`);
 }
 
-export function removeConversation(cid) {
-  return requestJson(`api/conversations/${encodeURIComponent(cid)}`, {method: "DELETE"});
+export function archiveConversation(cid) {
+  return requestJson(`api/conversations/${encodeURIComponent(cid)}/archive`, {method: "POST"});
 }
 
 export function reportStatus(sessionId, signal) {

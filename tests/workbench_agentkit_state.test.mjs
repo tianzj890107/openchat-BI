@@ -28,6 +28,45 @@ function streaming(extra = {}) {
   return {...state, ...extra};
 }
 
+test('model narration belongs to the following tool and only a tool-less response becomes the final answer', () => {
+  let state = streaming();
+  for (const event of [
+    {type: 'text_delta', iteration: 0, text: '我先查找覆盖率口径。'},
+    {type: 'tool_start', id: 'a', name: 'Ontology-SemanticQuery', iteration: 0},
+    {type: 'llm_response', iteration: 0, tool_uses: [{id: 'a'}]},
+    {type: 'tool_result', id: 'a', name: 'Ontology-SemanticQuery', output: '口径结果'},
+    {type: 'tool_start', id: 'b', name: 'MetricCalculation', iteration: 1},
+    {type: 'text_delta', iteration: 1, text: '我按口径查询覆盖率。'},
+    {type: 'llm_response', iteration: 1, tool_uses: [{id: 'b'}]},
+    {type: 'tool_result', id: 'b', name: 'MetricCalculation', output: '指标结果'},
+    {type: 'text_delta', iteration: 2, text: '覆盖率是 70%。'},
+    {type: 'llm_response', iteration: 2, tool_uses: []},
+    {type: 'done'},
+  ]) state = applyEvent(state, event);
+  const [turn] = turnsFromSnapshot(snapshotFromState(state));
+  assert.equal(turn.assistant.text, '覆盖率是 70%。');
+  assert.deepEqual(turn.assistant.tools.map(({progress}) => progress), ['我先查找覆盖率口径。', '我按口径查询覆盖率。']);
+});
+
+test('stopping while receiving a model response preserves partial final text', () => {
+  let state = applyEvent(streaming(), {type: 'text_delta', iteration: 0, text: '部分回答'});
+  assert.equal(state.turns[0].assistant.text, '');
+  state = stopTurn(state);
+  assert.equal(state.turns[0].assistant.text, '部分回答');
+});
+
+test('separate announcements retain their tool associations for grouping the recorded steps', () => {
+  let state = streaming();
+  for (const event of [
+    {type: 'text_delta', iteration: 0, text: '先核对口径。'},
+    {type: 'tool_start', iteration: 0, id: 'first'},
+    {type: 'text_delta', iteration: 0, text: '接下来取数。'},
+    {type: 'tool_start', iteration: 0, id: 'second'},
+  ]) state = applyEvent(state, event);
+  assert.deepEqual(state.turns[0].assistant.tools.map(({progress}) => progress), ['先核对口径。', '接下来取数。']);
+  assert.equal(state.turns[0].assistant.text, '');
+});
+
 test('parseHandoff reads the V6.1 card context', () => {
   const handoff = parseHandoff(
     '?source=v61-cockpit&anchor=PACK_OPP_COVERAGE&period=2026Q3'

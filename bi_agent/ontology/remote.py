@@ -9,9 +9,11 @@ tools so local Excel and remote ontology backends can share the same tools.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
+from collections import deque
 from typing import Any, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -24,6 +26,17 @@ from urllib.request import ProxyHandler, Request, build_opener
 #: caller sees 502s or 30-second timeouts while ``curl`` succeeds.  Build one
 #: proxy-free opener for every request instead of mutating process-wide env.
 _ONTOLOGY_OPENER = build_opener(ProxyHandler({}))
+
+logger = logging.getLogger(__name__)
+
+#: Recent failed platform calls, surfaced by GET /api/ontology/last-errors so a
+#: 500 can be matched with the platform's own request log.
+_RECENT_ERRORS: "deque[dict[str, Any]]" = deque(maxlen=30)
+
+
+def recent_errors() -> list[dict[str, Any]]:
+    return list(_RECENT_ERRORS)
+
 
 
 def _rows_of(value: Any) -> list[dict[str, Any]]:
@@ -316,6 +329,25 @@ class RemoteOntologyClient:
                 raw = response.read().decode("utf-8", errors="replace")
         except HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:1000]
+            request_id = (
+                e.headers.get("X-Request-Id")
+                or e.headers.get("x-request-id")
+                or e.headers.get("X-Trace-Id")
+                or ""
+            )
+            _RECENT_ERRORS.append({
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "method": method.upper(),
+                "path": path,
+                "repository": self.repository_id,
+                "status": e.code,
+                "request_id": request_id,
+                "body": detail[:500],
+            })
+            logger.warning(
+                "ontology API %s %s -> %s request_id=%s body=%s",
+                method.upper(), path, e.code, request_id or "-", detail[:300],
+            )
             raise OntologyApiError(
                 f"HTTP {e.code} from {path}: {detail}", status=e.code,
             ) from e
@@ -520,7 +552,7 @@ class RemoteOntologyClient:
                 f"LIMIT {safe_objects}"
             )
             vertex_data = self.script_query(
-                "opencypher", vertex_script, [["code", normalized_code]],
+                "opencypher", vertex_script, [{"code": normalized_code}],
             )
             for result in vertex_data.get("results") or []:
                 for row in result.get("rows") or []:
@@ -550,7 +582,7 @@ class RemoteOntologyClient:
                 f"LIMIT {safe_relations}"
             )
             try:
-                edge_data = self.script_query("opencypher", script, [["codes", codes]])
+                edge_data = self.script_query("opencypher", script, [{"codes": codes}])
                 for result in edge_data.get("results") or []:
                     for row in result.get("rows") or []:
                         if isinstance(row, dict):
@@ -623,7 +655,7 @@ class RemoteOntologyClient:
         return rows[:safe_limit]
 
     def script_query(
-        self, language: str, script: str, params_list: Optional[list[list[Any]]] = None
+        self, language: str, script: str, params_list: Optional[list[dict[str, Any]]] = None
     ) -> dict[str, Any]:
         analysis_config: dict[str, Any] = {"language": language, "sql": script}
         if params_list is not None:

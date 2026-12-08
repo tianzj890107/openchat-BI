@@ -42,7 +42,7 @@ async function waitFor(predicate, timeout = 4000) {
   throw new Error('timeout waiting for DOM');
 }
 
-async function boot({view = 'board'} = {}) {
+async function boot({view = 'board', history = []} = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="agentkit-root" data-app-version="ontology-v0.1.16"></div></body></html>', {
     url: `https://cockpit.example/app/workbench?a360=assistant&view=${view}`,
     runScripts: 'outside-only',
@@ -67,12 +67,16 @@ async function boot({view = 'board'} = {}) {
       return jsonResponse({agent: {model: '团队模型 · 深度分析'}});
     }
     if (target.endsWith('/api/analysis360/history')) {
-      return jsonResponse({conversations: []});
+      return jsonResponse({conversations: history});
     }
     if (target.includes('/api/analysis360/chat')) {
       return sseResponse([{type: 'text_delta', text: '先看商机覆盖。'}, {type: 'done'}]);
     }
     if (target.includes('/api/analysis360/history/')) {
+      if (target.endsWith('/archive')) {
+        history = [];
+        return jsonResponse({ok: true});
+      }
       return jsonResponse({id: 'x', title: 'x', turns: []});
     }
     return jsonResponse({});
@@ -112,6 +116,19 @@ test('questions go to the 360 endpoints and never touch generic configuration AP
   for (const forbidden of ['/api/config', '/api/sources', '/api/conversations', '/api/report', '/api/roles']) {
     assert.equal(calls.some((call) => call.url.includes(forbidden)), false, `no ${forbidden} request`);
   }
+  window.close();
+});
+
+test('archiving an assistant history entry uses the customer archive endpoint', async () => {
+  const {root, calls, window} = await boot({history: [{id: 'a360-test', title: '客户风险'}]});
+  const archive = await waitFor(() => root.querySelector('.ak-session-archive'));
+  archive.click();
+  const confirm = await waitFor(() => root.querySelector('dialog .ak-primary'));
+  confirm.click();
+  await waitFor(() => !root.querySelector('.ak-session-row'));
+  assert.equal(calls.find(({url}) => url.endsWith('/a360-test/archive')).method, 'POST');
+  assert.ok(calls.some(({url}) => url === '/app/api/analysis360/history/a360-test/archive'));
+  assert.ok(calls.every(({url}) => !url.includes('/api/conversations')));
   window.close();
 });
 

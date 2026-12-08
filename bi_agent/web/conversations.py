@@ -311,6 +311,46 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+class ArchivedConversationError(Exception):
+    """A stale save attempted to update an archived conversation."""
+
+
+class ArchiveMirrorUnavailable(Exception):
+    """A configured PostgreSQL mirror could not persist an archive."""
+
+
+def write_conversation_snapshot(path: Path, record: dict[str, Any]) -> None:
+    temp_path: Optional[str] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.stem}.",
+            suffix=".tmp", delete=False,
+        ) as tmp:
+            temp_path = tmp.name
+            json.dump(record, tmp, ensure_ascii=False)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(temp_path, path)
+        temp_path = None
+    finally:
+        if temp_path:
+            Path(temp_path).unlink(missing_ok=True)
+
+
+def archive_conversation_snapshot(kind: str, path: Path, record: dict[str, Any]) -> None:
+    if record.get("archived_at"):
+        return
+    from . import conversation_pg
+
+    archived = {**record, "archived_at": _now_iso()}
+    mirror = archived
+    if kind == "workbench":
+        mirror = {**archived, "source_config": sanitize_source_config(archived.get("source_config"))}
+    if not conversation_pg.archive(kind, path.stem, mirror):
+        raise ArchiveMirrorUnavailable
+    write_conversation_snapshot(path, archived)
+
+
 class ConversationStore:
     """Filesystem-backed conversation store. One instance per app."""
 
@@ -488,7 +528,7 @@ class ConversationStore:
             cid = str(rec.get("id") or "") if isinstance(rec, dict) else ""
             if not isinstance(rec, dict) or not CID_RE.fullmatch(cid):
                 continue
-            if rec.get("duplicate_of"):
+            if rec.get("duplicate_of") or rec.get("archived_at"):
                 continue
             entries[cid] = self._metadata(rec)
         self._write_index(entries)
@@ -504,7 +544,7 @@ class ConversationStore:
                 raw = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 continue
-            if isinstance(raw, dict) and not raw.get("duplicate_of"):
+            if isinstance(raw, dict) and not raw.get("duplicate_of") and not raw.get("archived_at"):
                 actual_ids.add(path.stem)
         # A missing index, a malformed index, or a record copied in from an
         # older installation triggers one compatibility scan. Normal reads
@@ -566,7 +606,7 @@ class ConversationStore:
                         except OSError:
                             pass
                 changed += 1
-            if not rec.get("duplicate_of"):
+            if not rec.get("duplicate_of") and not rec.get("archived_at"):
                 entries[cid] = self._metadata(rec)
         self.last_unresolved_title_migrations = unresolved
         self.last_title_migration_scanned = scanned
@@ -857,6 +897,8 @@ class ConversationStore:
         existing_first_user_question = ""
         if cid:
             existing = self._load(cid)
+            if existing and existing.get("archived_at"):
+                raise ArchivedConversationError
             if existing and not existing.get("duplicate_of") and existing.get("mode") == mode:
                 created = existing.get("created_at")
                 if isinstance(existing.get("source_config"), dict):
@@ -944,29 +986,7 @@ class ConversationStore:
         # records simply omit the field; restores normalize it to PLANNED.
         if isinstance(recovery_state, dict):
             rec["recovery_state"] = normalize_recovery_state(recovery_state)
-        target = self._path(cid)
-        payload = json.dumps(rec, ensure_ascii=False)
-        # Replace the snapshot atomically. A browser save and a server-side
-        # sync can overlap; never leave a partially-written JSON document for
-        # the history list to read.
-        temp_path: Optional[str] = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.root, prefix=f".{cid}.",
-                suffix=".tmp", delete=False
-            ) as tmp:
-                temp_path = tmp.name
-                tmp.write(payload)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-            os.replace(temp_path, target)
-            temp_path = None
-        finally:
-            if temp_path:
-                try:
-                    os.unlink(temp_path)
-                except OSError:
-                    pass
+        write_conversation_snapshot(self._path(cid), rec)
         self._prune()
         entries = self._index()
         entries[str(cid)] = self._metadata(rec)
@@ -1001,37 +1021,30 @@ class ConversationStore:
         This deliberately keeps ``updated_at`` unchanged: opening an old
         conversation must not move it to the top of the recent list.
         """
-        rec = self._load(cid)
-        if not rec:
-            return False
-        value = (ontology_html or "")[:MAX_HTML_BYTES]
-        if rec.get("ontology_html") == value:
+        with self._lock:
+            rec = self._load(cid)
+            if not rec or rec.get("archived_at"):
+                return False
+            value = (ontology_html or "")[:MAX_HTML_BYTES]
+            if rec.get("ontology_html") != value:
+                rec["ontology_html"] = value
+                write_conversation_snapshot(self._path(cid), rec)
+                entries = self._index()
+                if str(cid) in entries:
+                    entries[str(cid)] = self._metadata(rec)
+                    self._write_index(entries)
             return True
-        rec["ontology_html"] = value
-        payload = json.dumps(rec, ensure_ascii=False)
-        temp_path: Optional[str] = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.root, prefix=f".{cid}.",
-                suffix=".tmp", delete=False
-            ) as tmp:
-                temp_path = tmp.name
-                tmp.write(payload)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-            os.replace(temp_path, self._path(cid))
-            temp_path = None
-        finally:
-            if temp_path:
-                try:
-                    os.unlink(temp_path)
-                except OSError:
-                    pass
-        entries = self._index()
-        if str(cid) in entries:
-            entries[str(cid)] = self._metadata(rec)
-            self._write_index(entries)
-        return True
+
+    def archive(self, cid: str) -> bool:
+        """Keep the record in place and remove it from the active history."""
+        with self._lock:
+            record = self._load(cid)
+            if not record or record.get("duplicate_of"):
+                return False
+            # Use the original snapshot so the archive changes only its marker.
+            path = self._path(cid)
+            archive_conversation_snapshot("workbench", path, json.loads(path.read_text(encoding="utf-8")))
+            return True
 
     def delete(self, cid: str) -> bool:
         """Soft-delete: move the snapshot into the recycle bin (§2.1).
@@ -1051,11 +1064,6 @@ class ConversationStore:
             except Exception:
                 # The snapshot is already out of the active surface; a failed
                 # index refresh must not report the delete as failed.
-                pass
-            try:
-                from . import conversation_pg
-                conversation_pg.delete("workbench", str(cid))
-            except Exception:
                 pass
             return True
 

@@ -1,7 +1,7 @@
-import React, {useLayoutEffect, useRef, useState} from "react";
+import React, {useId, useLayoutEffect, useRef, useState} from "react";
 
 import MarkdownText from "../adapters/MarkdownText.jsx";
-import ToolGroup, {ActivityLabel} from "../adapters/ToolGroup.jsx";
+import ToolGroup, {ActivityLabel, ToolGroupTrigger} from "../adapters/ToolGroup.jsx";
 import SopBar from "./SopBar.jsx";
 
 function Clarification({choice, onChoose, onStop}) {
@@ -55,21 +55,46 @@ function Clarification({choice, onChoose, onStop}) {
   );
 }
 
-function stageNote(turn) {
-  const step = (turn.sop?.todos || []).find((item) => item.status === "in_progress");
-  if (step) return step.detail || step.content || step.text || "";
-  const running = (turn.assistant.tools || []).find((tool) => tool.status === "running");
-  if (running) return `正在调用 ${running.name}`;
-  return "";
+function TurnActivity({turn, hitCount, onOpenHits, onOpenOntology}) {
+  const id = useId();
+  const frame = useRef(null);
+  const header = useRef(null);
+  const [sopOpen, setSopOpen] = useState(false);
+  const [toolsOverride, setToolsOverride] = useState(null);
+  const active = turn.status === "streaming" || turn.status === "paused";
+  const {tools, thinking} = turn.assistant;
+  const toolsOpen = toolsOverride?.active === active ? toolsOverride.open : active && tools.length > 0;
+  const running = active && tools.some((tool) => tool.status === "running");
+  const toggleTools = () => {
+    if (toolsOpen && header.current.getBoundingClientRect().top > frame.current.getBoundingClientRect().top + 1) {
+      frame.current.scrollIntoView({block: "start"});
+    }
+    setToolsOverride({active, open: !toolsOpen});
+  };
+
+  return (
+    <section className="ak-turn-activity" ref={frame}>
+      <div className="ak-activity-header" ref={header}>
+        <SopBar sop={turn.sop} status={turn.status} open={sopOpen} id={`${id}-sop`} onClick={() => setSopOpen(!sopOpen)} />
+        <div data-agentkit-hits>
+          <button type="button" className="ak-tools ak-tools-trigger" aria-haspopup="dialog" onClick={onOpenHits}>
+            <ActivityLabel>命中本体 <span className="ak-activity-count">命中 {hitCount} 个本体</span></ActivityLabel>
+          </button>
+        </div>
+        <ToolGroupTrigger count={tools.length} active={running} open={toolsOpen} controls={`${id}-tools`} onClick={toggleTools} />
+      </div>
+      {active && thinking?.trim() ? (
+        <details className="ak-thinking"><summary>思考过程</summary><p>{thinking}</p></details>
+      ) : null}
+      <ToolGroup open={toolsOpen} id={`${id}-tools`} tools={tools} onOpenOntology={onOpenOntology} />
+    </section>
+  );
 }
 
 function Turn({turn, error, onRetry, onOpenOntology, hitCount, onOpenHits}) {
-  const {text, tools} = turn.assistant;
-  const thinking = String(turn.assistant.thinking || "").trim();
+  const {text} = turn.assistant;
   const hasAnswer = Boolean(text.trim());
   const showError = turn.status === "error";
-  const active = turn.status === "streaming" || turn.status === "paused";
-  const stage = active ? stageNote(turn) : "";
   return (
     <article className="ak-turn">
       {turn.user ? <div className="ak-user" tabIndex={-1} data-question-anchor={turn.id}>
@@ -79,28 +104,9 @@ function Turn({turn, error, onRetry, onOpenOntology, hitCount, onOpenHits}) {
       {(turn.resolvedChoices || []).map((choice, index) => (
         <p key={index} className="ak-choice-confirmed">已确认：{choice.labels.join("、")}</p>
       ))}
-      {active ? (
-        <div className="ak-stage" role="status" aria-live="polite">
-          <span className="ak-stage-dot" aria-hidden="true" />
-          <span className="ak-stage-text">{stage || "准备分析…"}</span>
-          {thinking ? (
-            <details className="ak-thinking">
-              <summary>思考过程</summary>
-              <p>{thinking}</p>
-            </details>
-          ) : null}
-        </div>
-      ) : null}
       {(turn.warnings || []).map((warning, index) => <p key={index} className="ak-progress ak-progress--warn">{warning}</p>)}
       <div className="ak-assistant">
-        <SopBar sop={turn.sop} status={turn.status} />
-        <div className="ak-tools" data-agentkit-hits>
-          <button type="button" className="ak-tools-trigger" aria-haspopup="dialog" onClick={onOpenHits}>
-            <ActivityLabel>命中本体 <span className="ak-activity-count">命中 {hitCount} 个本体</span></ActivityLabel>
-          </button>
-        </div>
-        <ToolGroup key={active && tools.length ? "active" : "settled"} active={active}
-          tools={tools} onOpenOntology={onOpenOntology} />
+        <TurnActivity turn={turn} hitCount={hitCount} onOpenHits={onOpenHits} onOpenOntology={onOpenOntology} />
         {hasAnswer ? <MarkdownText text={text} /> : null}
         {showError ? (
           <div className="ak-inline-error" role="alert">

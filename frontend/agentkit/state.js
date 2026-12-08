@@ -21,6 +21,7 @@ function emptyState() {
     turns: [],
     activeTurnId: null,
     pendingChoice: null,
+    modelDraft: null,
     error: '',
   };
 }
@@ -242,6 +243,7 @@ export function resumeTurn(state, picked = []) {
     activeTurnId: null,
     submittingChoice: {...state.pendingChoice, picked},
     pendingChoice: null,
+    modelDraft: null,
     error: '',
   };
 }
@@ -326,6 +328,7 @@ export function startTurn(state, {text, sessionId, attachments = []} = {}) {
     error: '',
     pendingChoice: null,
     activeTurnId: null,
+    modelDraft: null,
     turns: [
       ...state.turns,
       {
@@ -359,6 +362,18 @@ function updateTools(state, mutator) {
   const turn = currentTurn(state);
   if (!turn) return state;
   return updateAssistant(state, {tools: mutator(turn.assistant.tools)});
+}
+
+function settleModelDraft(state, toolId) {
+  const draft = state.modelDraft;
+  if (!draft) return state;
+  const settled = {...state, modelDraft: null};
+  if (toolId) {
+    return updateTools(settled, (tools) => tools.map((tool) =>
+      tool.id === toolId ? {...tool, progress: [tool.progress, draft.text.trim()].filter(Boolean).join('\n')} : tool));
+  }
+  const turn = currentTurn(settled);
+  return turn ? updateAssistant(settled, {text: `${turn.assistant.text}${draft.text}`}) : settled;
 }
 
 function finishSop(turn, outcome) {
@@ -416,7 +431,18 @@ export function applyEvent(state, event) {
     case 'text_delta': {
       const turn = currentTurn(state);
       if (!turn) return state;
+      if (Number.isInteger(event.iteration)) {
+        const draft = state.modelDraft?.iteration === event.iteration ? state.modelDraft : null;
+        return {...state, modelDraft: {...draft, iteration: event.iteration, text: `${draft?.text || ''}${event.text || ''}`}};
+      }
       return updateAssistant(state, {text: `${turn.assistant.text}${event.text || ''}`});
+    }
+    case 'llm_response': {
+      if (!state.modelDraft || state.modelDraft.iteration !== event.iteration) return state;
+      const uses = Array.isArray(event.tool_uses) ? event.tool_uses : [];
+      const tools = currentTurn(state)?.assistant.tools || [];
+      const toolId = uses.find(({id}) => tools.some((tool) => tool.id === id && !tool.progress))?.id || uses[0]?.id;
+      return settleModelDraft(state, toolId);
     }
     case 'thinking_delta': {
       const turn = currentTurn(state);
@@ -429,10 +455,11 @@ export function applyEvent(state, event) {
     case 'tool_use_start': {
       const id = event.id || event.tool_use_id;
       if (!id) return state;
-      return updateTools(state, (tools) => {
+      const next = updateTools(state, (tools) => {
         if (tools.some((tool) => tool.id === id)) return tools;
         return [...tools, {id, name: event.name || 'tool', status: 'running', input: '', output: null}];
       });
+      return next.modelDraft && next.modelDraft.iteration === event.iteration ? settleModelDraft(next, id) : next;
     }
     case 'tool_input':
     case 'tool_input_delta': {
@@ -507,6 +534,7 @@ export function applyEvent(state, event) {
         [event.message || (type === 'answer_blocked' ? '最终回答未通过校验' : '本轮交付不完整'),
           ...(event.issues || [])].join(' · ')]});
     case 'done': {
+      state = settleModelDraft(state);
       if (state.submittingChoice?.picked?.length) state = recordChoice(state, {});
       const status = state.pendingChoice ? 'paused' : 'idle';
       return updateTurn({...state, status, generation: event.generation}, {
@@ -515,6 +543,7 @@ export function applyEvent(state, event) {
       });
     }
     case 'error': {
+      state = settleModelDraft(state);
       const message = String(event.message || '分析失败，请重试');
       return updateTurn({...state, status: 'error', error: message}, {status: 'error', sop: finishSop(currentTurn(state), 'failed')});
     }
@@ -542,6 +571,7 @@ function recordChoice(state, event) {
 /** Stop the running turn: partial text and results stay on screen. */
 export function stopTurn(state) {
   if (!['streaming', 'paused'].includes(state.status)) return state;
+  state = settleModelDraft(state);
   return updateTurn({...state, status: 'interrupted', pendingChoice: null},
     {status: 'interrupted', sop: finishSop(currentTurn(state), 'cancelled')});
 }

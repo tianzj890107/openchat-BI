@@ -102,6 +102,7 @@ async function boot(options = {}) {
     unobserve() {}
     disconnect() {}
   };
+  window.HTMLElement.prototype.scrollIntoView ??= () => {};
   // jsdom ships a DOM but not every WHATWG stream/encoding API the runtime uses.
   for (const name of ['TransformStream', 'ReadableStream', 'WritableStream', 'TextDecoder', 'TextEncoder', 'structuredClone']) {
     if (typeof globalThis[name] !== 'undefined' && typeof window[name] === 'undefined') {
@@ -162,6 +163,61 @@ test('the shipped bundle mounts the AgentKit shell with the handoff context', as
   // The page loads the conversation list through the shared API contract.
   assert.ok(calls.some((call) => call.url.includes('api/conversations')), 'conversation list requested');
   assert.deepEqual(window.__agentkitErrors || [], []);
+});
+
+test('session archive asks before writing and keeps a failed archive in the list', async () => {
+  let archiveAttempts = 0;
+  const {window, calls} = await boot({endpoints: {
+    '/api/conversations': () => ({body: {conversations: archiveAttempts > 1 ? [] : [
+      {id: 'conv-1', title: '商机覆盖风险'},
+    ]}}),
+    '/api/conversations/conv-1/archive': () => (++archiveAttempts === 1
+      ? {status: 503, body: {detail: '会话数据库暂不可用，请稍后重试归档'}}
+      : {body: {ok: true, id: 'conv-1'}}),
+  }});
+  const {document} = window;
+  const archive = await waitFor(() => document.querySelector('.ak-session-row button[aria-label="归档会话"]'));
+  assert.ok(archive?.querySelector('svg'));
+  archive.click();
+  const dialog = await waitFor(() => document.querySelector('dialog[open]'));
+  assert.match(dialog.textContent, /归档「商机覆盖风险」/);
+  assert.equal(archiveAttempts, 0);
+  findButton(dialog, '取消').click();
+  assert.ok(await waitFor(() => !document.querySelector('dialog[open]')));
+  assert.equal(archiveAttempts, 0);
+  archive.click();
+  const retry = await waitFor(() => document.querySelector('dialog[open]'));
+  findButton(retry, '确认归档').click();
+  assert.ok(await waitFor(() => retry.querySelector('[role="alert"]')?.textContent.includes('数据库暂不可用')));
+  assert.ok(document.querySelector('.ak-session-row'));
+  findButton(retry, '确认归档').click();
+  assert.ok(await waitFor(() => !document.querySelector('.ak-session-row') && !document.querySelector('dialog[open]')));
+  assert.equal(archiveAttempts, 2);
+  assert.ok(calls.filter(({url}) => url.endsWith('/archive')).every(({method}) => method === 'POST'));
+  assert.equal(calls.some(({url}) => url.includes('/activate')), false);
+});
+
+test('archiving the open session clears its transcript and keeps other sessions listed', async () => {
+  let archived = false;
+  const another = {id: 'conv-2', title: '另一条会话'};
+  const {window} = await boot({
+    activatePayload: {session_id: 'restored-session', agentkit: {version: 1, turns: [{
+      id: 'turn-1', user: '归档前的问题', status: 'done', assistant: {text: '已有分析结果', tools: []},
+    }]}},
+    endpoints: {
+      '/api/conversations': () => ({body: {conversations: archived ? [another] : [{id: 'conv-1', title: '待归档'}, another]}}),
+      '/api/conversations/conv-1/archive': () => { archived = true; return {body: {ok: true}}; },
+    },
+  });
+  const {document} = window;
+  document.querySelector('.ak-session').click();
+  assert.ok(await waitFor(() => document.querySelector('.ak-turn')?.textContent.includes('已有分析结果')));
+  document.querySelector('.ak-session-archive').click();
+  const dialog = await waitFor(() => document.querySelector('dialog[open]'));
+  findButton(dialog, '确认归档').click();
+  assert.ok(await waitFor(() => !document.querySelector('.ak-turn') && !document.querySelector('dialog[open]')));
+  assert.match(document.querySelector('.ak-session-items').textContent, /另一条会话/);
+  assert.doesNotMatch(document.querySelector('.ak-session-items').textContent, /待归档/);
 });
 
 async function typeAndSend(window, text) {
@@ -381,14 +437,13 @@ test('tool details own their evidence and single-anchor subgraph actions', async
   if (trigger.getAttribute('aria-expanded') === 'false') trigger.click();
   await waitFor(() => document.querySelectorAll('[data-slot="tool-group-item"]').length === 4);
   const [lookup, fallback, empty, table] = document.querySelectorAll('[data-slot="tool-group-item"]');
-  const status = (item) => item.querySelector('summary .ak-tool-state').textContent.trim();
   lookup.querySelector('summary').click();
   fallback.querySelector('summary').click();
   assert.match(lookup.textContent, /客户覆盖.*命中客户覆盖指标/s);
-  assert.equal(status(lookup), '命中 1 个本体');
-  assert.equal(status(empty), '已完成 · 12 ms');
-  assert.equal(status(table), '已完成 · 17 ms');
-  assert.match(status(fallback), /^失败/);
+  assert.equal(lookup.querySelectorAll('[data-ontology-code]').length, 1);
+  assert.equal(empty.querySelectorAll('[data-ontology-code]').length, 0);
+  assert.match(table.querySelector('summary').textContent, /TableGenerate/);
+  assert.equal(fallback.dataset.status, 'error');
   assert.match(fallback.textContent, /UPSTREAM_TIMEOUT/);
   assert.doesNotMatch(lookup.textContent, /BO_CUSTOMER/);
   lookup.querySelector('[data-ontology-code="M_COVERAGE"]').click();
@@ -403,10 +458,55 @@ test('tool details own their evidence and single-anchor subgraph actions', async
   })));
 });
 
+test('single-anchor graphs restore the radial layout and unfold dense attributes without another subgraph request', async () => {
+  const anchor = {code: 'BO_CUSTOMER', kind: 'BusinessObject', name: '客户'};
+  const attributes = Array.from({length: 14}, (_, index) => ({id: `AT${index}`, type: 'BusinessAttribute', name: `属性 ${index}`}));
+  const {window, calls} = await boot({
+    activatePayload: {session_id: 'anchor-layout-test', agentkit: {version: 1, turns: [{
+      id: 'first', user: '查看客户本体', status: 'done', assistant: {text: '已找到客户本体', tools: [
+        {id: 'lookup', name: 'Ontology-SemanticQuery', status: 'done', entities: [anchor]},
+      ]},
+    }]}},
+    endpoints: {'/api/ontology/subgraph': () => ({body: {
+      nodes: [{id: anchor.code, name: anchor.name, type: anchor.kind, anchor: true}, ...attributes],
+      links: attributes.map(({id}) => ({source: anchor.code, target: id})),
+    }})},
+  });
+  let radial;
+  let disposed = 0;
+  const handlers = new Map();
+  window.echarts = {init: () => ({
+    setOption(option) { radial = option; }, resize() {}, on(event, handler) { handlers.set(event, handler); },
+    dispose() { disposed += 1; },
+  })};
+  const {document} = window;
+  document.querySelector('.ak-session').click();
+  (await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'))).click();
+  (await waitFor(() => document.querySelector('[data-ontology-code]'))).click();
+  const graph = await waitFor(() => document.querySelector('[aria-label="本体子图"]'));
+  assert.ok(await waitFor(() => graph.textContent.includes('显示 1 个节点、0 条关系')));
+  const layout = graph.querySelector('[aria-label="子图布局"]');
+  assert.equal(layout.value, 'cluster');
+  layout.value = 'radial';
+  layout.dispatchEvent(new window.Event('change', {bubbles: true}));
+  assert.ok(await waitFor(() => radial?.series[0].data.some(({id}) => id === anchor.code)));
+  assert.ok(!radial.series[0].data.some(({id}) => id === 'AT0'));
+  findButton(graph, '显示 14 个末端属性').click();
+  assert.ok(await waitFor(() => radial?.series[0].data.some(({id}) => id === 'AT0')));
+  assert.equal(radial.series[0].data.find(({id}) => id === 'AT0').itemStyle.color, '#64748b');
+  handlers.get('click')({dataType: 'node', data: {id: 'AT0'}});
+  assert.ok(await waitFor(() => graph.querySelector('.ak-graph-detail')?.textContent.includes('属性 0')));
+  assert.equal(calls.filter(({url}) => url === '/api/ontology/subgraph').length, 1);
+  graph.querySelector('[aria-label="关闭"]').click();
+  assert.ok(await waitFor(() => disposed === 2));
+  window.close();
+});
+
 test('workbench settings save paired sources and models and keep history on its own source', async () => {
   const pairs = [
     {name: '样例库 A', value: 'repo:a', databaseValue: 'db:a', dorisDatabase: 'schema_a'},
     {name: '样例库 B', value: 'repo:b', databaseValue: 'db:b', dorisDatabase: 'schema_b'},
+    {name: '待配置库', value: 'repo:c', databaseValue: 'db:c', namespace: ''},
   ];
   const config = {
     models: [{model_key: 'test-model', label: '样例模型', max_output_tokens: 20000, supports_thinking: true}],
@@ -424,7 +524,7 @@ test('workbench settings save paired sources and models and keep history on its 
           ontology: {active: 'repo:a', options: ['local.xlsx', 'pg.xlsx', ...pairs.map((pair) => pair.value)], remote_repositories: pairs},
           database: {active: 'db:a', options: ['local.db', 'postgres', ...pairs.map((pair) => pair.databaseValue)],
             remote_databases: pairs, local_postgres: {value: 'postgres', ontology: 'pg.xlsx'}},
-          retrieval: {mode: 'semantic', graph: {options: []}},
+          retrieval: {mode: 'semantic', graph: {active: 'current.graph', options: ['current.graph', 'alternate.graph']}},
         }},
       '/api/config': (options) => ({body: options.method === 'PUT'
         ? {...config, current: JSON.parse(options.body)} : config}),
@@ -438,27 +538,44 @@ test('workbench settings save paired sources and models and keep history on its 
   const settings = findButton(document, '切换本体库/数据源');
   assert.ok(settings?.closest('.ak-nav-footer'), 'source settings are in the navigation footer');
   settings.click();
-  const ontology = await waitFor(() => document.querySelector('select[name="ontology"]'));
+  const ontology = await waitFor(() => document.querySelector('[role="combobox"][name="ontology"]'));
   assert.ok(ontology);
-  const database = document.querySelector('select[name="database"]');
-  // Platform entries are labelled 本体平台; the local Excel+PG pair is named.
-  assert.equal([...ontology.options].find((option) => option.value === 'pg.xlsx').textContent, '亿纬锂能dev');
-  assert.equal([...database.options].find((option) => option.value === 'postgres').textContent, '亿纬锂能dev');
-  assert.ok([...ontology.options].some((option) => option.textContent === '样例库 A（本体平台）'));
-  assert.ok([...database.options].some((option) => option.textContent === 'schema_a · 样例库 A（本体平台）'));
-  const select = async (field, value, pairedField, pairedValue) => {
-    field.value = value;
-    field.dispatchEvent(new window.Event('change', {bubbles: true}));
-    assert.ok(await waitFor(() => pairedField.value === pairedValue));
+  const database = document.querySelector('[role="combobox"][name="database"]');
+  const press = (element, key) => element.dispatchEvent(new window.KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+  const open = async (field, key) => {
+    if (key) press(field, key);
+    else field.click();
+    const list = await waitFor(() => document.querySelector('[role="listbox"]'));
+    assert.ok(list?.closest('dialog.ak-settings'));
+    assert.equal(field.getAttribute('aria-expanded'), 'true');
+    return [...list.querySelectorAll('[role="option"]')];
   };
-  await select(database, 'postgres', ontology, 'pg.xlsx');
-  await select(ontology, 'local.xlsx', database, 'local.db');
-  await select(ontology, 'pg.xlsx', database, 'postgres');
-  await select(ontology, 'repo:b', database, 'db:b');
-  assert.ok([...ontology.options].some((option) => option.value === 'local.xlsx'));
-  assert.ok([...database.options].some((option) => option.value === 'postgres'));
-  await waitFor(() => database.value === 'db:b');
-  assert.equal(database.value, 'db:b');
+  const option = (options, label) => options.find((item) => item.textContent === label);
+  assert.equal(ontology.textContent, '样例库 A（本体平台）');
+  assert.equal(database.textContent, 'schema_a · 样例库 A（本体平台）');
+  const ontologyOptions = await open(ontology, 'ArrowDown');
+  assert.ok(option(ontologyOptions, '亿纬锂能dev'));
+  const unavailable = option(ontologyOptions, '待配置库（本体平台 · 缺少数据源配置）');
+  assert.equal(unavailable.getAttribute('aria-disabled'), 'true');
+  unavailable.click();
+  assert.equal(ontology.getAttribute('aria-expanded'), 'true');
+  press(document.activeElement, 'Escape');
+  assert.ok(await waitFor(() => ontology.getAttribute('aria-expanded') === 'false' && document.activeElement === ontology));
+  const select = async (field, label, pairedField, pairedLabel) => {
+    option(await open(field), label).click();
+    assert.ok(await waitFor(() => field.getAttribute('aria-expanded') === 'false' && pairedField.textContent === pairedLabel));
+  };
+  await select(database, '亿纬锂能dev', ontology, '亿纬锂能dev');
+  await select(ontology, 'local.xlsx（本地）', database, 'local.db（本地 SQLite）');
+  const mode = document.querySelector('[role="combobox"][name="retrieval_mode"]');
+  option(await open(mode), '图谱检索').click();
+  const graph = await waitFor(() => document.querySelector('[role="combobox"][name="graph"]'));
+  assert.equal(graph.textContent, 'current.graph');
+  option(await open(graph), 'alternate.graph').click();
+  assert.ok(await waitFor(() => graph.textContent === 'alternate.graph'));
+  await select(ontology, '亿纬锂能dev', database, '亿纬锂能dev');
+  await select(ontology, '样例库 B（本体平台）', database, 'schema_b · 样例库 B（本体平台）');
+  assert.equal(graph.isConnected, false);
   findButton(document, '保存本体库与数据源').click();
   assert.ok(await waitFor(() => document.querySelector('[role="alert"]')?.textContent.includes('源暂不可用')));
   assert.match(document.querySelector('.ak-turn').textContent, /旧会话问题/);
@@ -507,7 +624,9 @@ test('each question shows its SOP above the session hits and tools', async () =>
     chatDelay: 140,
     chatFrames: [
       {type: 'sop_progress', step: 1, detail: '识别经营问题'},
-      {type: 'tool_start', id: 't', name: 'Ontology-SemanticQuery'},
+      {type: 'text_delta', iteration: 0, text: '我先查找这个问题对应的本体口径。'},
+      {type: 'tool_start', id: 't', name: 'Ontology-SemanticQuery', iteration: 0},
+      {type: 'llm_response', iteration: 0, tool_uses: [{id: 't'}]},
       {type: 'sop_progress', step: 3, detail: '规划校验'},
       {type: 'tool_result', id: 't', name: 'Ontology-SemanticQuery', output: '已有证据',
         ontology_entities: [{code: 'M_COVERAGE', kind: 'indicator', name: '覆盖率', repository_id: 'repo-a'}]},
@@ -521,21 +640,33 @@ test('each question shows its SOP above the session hits and tools', async () =>
   assert.ok(sop, 'the SOP is inside the question');
   const hits = sop.nextElementSibling;
   assert.match(hits.textContent, /命中本体/);
-  assert.equal(hits.nextElementSibling.dataset.slot, 'tool-group-root');
-  const trigger = await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'));
+  const trigger = hits.nextElementSibling;
+  assert.equal(trigger.dataset.slot, 'tool-group-trigger');
+  assert.equal(trigger.closest('.ak-turn-activity'), sop.closest('.ak-turn-activity'));
+  assert.equal(trigger.parentElement.className, 'ak-activity-header');
+  assert.ok(await waitFor(() => sop.textContent.includes('意图识别 · 识别经营问题')));
+  assert.equal(sop.querySelector('button').getAttribute('aria-expanded'), 'false');
   assert.ok(trigger);
   if (trigger.getAttribute('aria-expanded') !== 'true') trigger.click();
   assert.equal(await waitFor(() => trigger.getAttribute('aria-expanded') === 'true'), true);
+  assert.ok(await waitFor(() => document.querySelector('.ak-tool-progress')?.textContent.includes('我先查找这个问题对应的本体口径。')));
+  assert.equal(document.querySelector('.ak-tool-value'), null, 'narration is displayed before the tool result');
   assert.equal(document.querySelector('.ak-answer--muted'), null);
   assert.ok(await waitFor(() => document.querySelector('.ak-send')));
   const finished = document.querySelector('[data-slot="tool-group-trigger"]');
   assert.equal(finished.getAttribute('aria-expanded'), 'false');
   finished.click();
   assert.ok(await waitFor(() => document.querySelector('[data-slot="tool-group-item"]')));
+  assert.equal(document.querySelectorAll('.ak-turn .ak-tool-progress').length, 1);
+  assert.equal(document.querySelector('.ak-turn').textContent.split('我先查找这个问题对应的本体口径。').length, 2);
   assert.match(sop.textContent, /2\/2/);
   sop.querySelector('button').click();
-  assert.ok(await waitFor(() => sop.querySelector('.ak-sop-steps')));
-  assert.match(sop.textContent, /本轮无需执行.*本体模型匹配/s);
+  const sopSteps = document.getElementById(sop.querySelector('button').getAttribute('aria-controls'));
+  assert.ok(await waitFor(() => sopSteps.querySelector('.ak-sop-steps')));
+  assert.ok(sop.contains(sopSteps), 'expanded content belongs immediately beneath its own SOP button');
+  assert.equal(sopSteps.compareDocumentPosition(hits) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    window.Node.DOCUMENT_POSITION_FOLLOWING, 'expanded SOP is above the next heading');
+  assert.match(sopSteps.textContent, /本轮无需执行.*本体模型匹配/s);
   assert.match(hits.textContent, /命中 1 个本体/);
   hits.querySelector('button').click();
   const graph = await waitFor(() => document.querySelector('[role="dialog"][aria-label="命中本体"]'));
@@ -549,6 +680,37 @@ test('each question shows its SOP above the session hits and tools', async () =>
   assert.equal(close.textContent.trim(), '');
   assert.ok(reset.querySelector('svg') && close.querySelector('svg'));
   assert.equal(reset.getAttribute('title'), '重置视图');
+});
+
+test('related tools share one plan paragraph per phase and collapsed previews use business text', async () => {
+  const tools = [
+    {id: 'semantic', name: 'Ontology-SemanticQuery', status: 'done', input: {query: '商机分析'},
+      progress: '我先确认商机的定义。再核对适用口径。', entities: [{code: 'BO01', kind: 'BusinessObject', name: '商机获取'}]},
+    {id: 'entity', name: 'Ontology-EntityDescribe', status: 'done', input: {entity: 'BO01'}, progress: '我再次确认定义。'},
+    {id: 'schema', name: 'DescribeTable', status: 'done', input: {table: 'ontology_opportunity_risk_dcc.opportunity'},
+      output: '# ontology_opportunity_risk_dcc.opportunity — 18 columns'},
+    {id: 'data', name: 'Ontology-FactQuery', status: 'done', input: {query_description: '查各阶段商机明细'}},
+    {id: 'table', name: 'TableGenerate', status: 'done', input: {rows: [['商机获取', 2144]], title: '商机阶段分布'}},
+    {id: 'chart', name: 'ChartGenerate', status: 'done', input: {chart_type: 'bar', title: '各阶段商机对比', series: [{data: [2144]}]}},
+  ];
+  const {window} = await boot({activatePayload: {session_id: 'phases', agentkit: {version: 1, turns: [
+    {id: 'turn', status: 'done', user: '看商机阶段分布', assistant: {text: '已整理商机情况。', tools}},
+  ]}}});
+  const {document} = window;
+  document.querySelector('.ak-session').click();
+  const trigger = await waitFor(() => document.querySelector('[data-slot="tool-group-trigger"]'));
+  trigger.click();
+  const phases = await waitFor(() => document.querySelector('.ak-tool-phases'));
+  assert.deepEqual([...phases.children].map((group) => group.querySelectorAll('[data-slot="tool-group-item"]').length), [2, 2, 2]);
+  assert.deepEqual([...phases.children].map((group) => group.firstElementChild.className), Array(3).fill('ak-tool-progress'));
+  assert.match(phases.firstElementChild.textContent, /我先确认商机的定义。再核对适用口径。/);
+  assert.doesNotMatch(phases.textContent, /我再次确认定义。/);
+  const previews = [...phases.querySelectorAll('.ak-tool-preview')].map(({textContent}) => textContent);
+  assert.deepEqual(previews, ['商机分析', '商机获取', '查看数据表结构 · 18 个字段', '查各阶段商机明细', '商机阶段分布 · 1 行', '各阶段商机对比 · 柱状图']);
+  const entity = [...phases.querySelectorAll('summary')].find((summary) => summary.textContent.includes('Ontology-EntityDescribe'));
+  entity.click();
+  assert.match(entity.nextElementSibling.textContent, /"entity": "BO01"/);
+  window.close();
 });
 
 test('historical questions keep their own SOP and open the same conversation ontology graph', async () => {
@@ -584,9 +746,11 @@ test('historical questions keep their own SOP and open the same conversation ont
     const hits = turn.querySelector('[data-agentkit-hits]');
     const tools = hits.nextElementSibling;
     assert.equal(sop.nextElementSibling, hits);
-    assert.ok([sop, hits, tools].every((item) => item.querySelector('button.ak-tools-trigger')));
-    sop.querySelector('button').click();
-    assert.ok(await waitFor(() => sop.querySelector('.ak-sop-steps')));
+    assert.ok([sop.querySelector('button'), hits.querySelector('button'), tools].every((item) => item.matches('button.ak-tools-trigger')));
+    const sopButton = sop.querySelector('button');
+    sopButton.click();
+    const sopSteps = document.getElementById(sopButton.getAttribute('aria-controls'));
+    assert.ok(await waitFor(() => sopSteps.querySelector('.ak-sop-steps')));
     assert.match(hits.textContent, /命中 2 个本体/);
   }
   assert.match(first.textContent, /查找覆盖率口径/);

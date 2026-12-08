@@ -253,11 +253,12 @@
 /* ---------- transcript ---------- */
 
 .ak-transcript {
+  --ak-transcript-inset-top: 20px;
   flex: 1 1 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
-  padding: 20px 24px 8px;
+  padding: var(--ak-transcript-inset-top) 24px 8px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -295,6 +296,24 @@
   overflow-wrap: anywhere;
 }
 
+.ak-turn-activity {
+  min-width: 0;
+  border: 1px solid var(--ak-border);
+  border-radius: var(--ak-radius);
+  background: var(--ak-panel);
+}
+
+.ak-activity-header {
+  position: sticky;
+  top: calc(-1 * var(--ak-transcript-inset-top));
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  border-radius: inherit;
+  background: var(--ak-panel);
+}
+
 .ak-tools-trigger {
   display: flex;
   align-items: center;
@@ -322,8 +341,7 @@
   transition: transform var(--animation-duration, 200ms) ease;
 }
 
-[data-slot="tool-group-root"][data-state="open"] .ak-tools-chevron,
-[data-slot="tool-group-root"][data-state="open"] > .ak-tools-trigger .ak-tools-chevron {
+.ak-tools-trigger[aria-expanded="true"] .ak-tools-chevron {
   transform: rotate(0deg);
 }
 
@@ -335,7 +353,7 @@
 }
 
 .ak-tools-content {
-  margin-top: 8px;
+  padding: 0 8px 8px;
 }
 
 .ak-tools {
@@ -346,7 +364,7 @@
 }
 
 .ak-sop {
-  max-height: min(230px, 34dvh);
+  max-height: min(210px, 27dvh);
   overflow: auto;
 }
 
@@ -386,11 +404,21 @@
 }
 .ak-tool-list {
   list-style: none;
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 9px;
+}
+
+.ak-tool-phases { gap: 14px; }
+
+.ak-tool-progress {
+  margin: 2px 8px 6px;
+  color: var(--ak-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
 }
 
 .ak-tool {
@@ -717,6 +745,76 @@
   font: inherit;
 }
 
+.ak-shell .ak-source-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: start;
+}
+
+.ak-source-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ak-source-select > svg {
+  flex: none;
+  color: var(--ak-text-muted);
+}
+
+.ak-shell .ak-source-select[data-state="open"] {
+  background: var(--ak-hover);
+}
+
+.ak-source-options {
+  display: flex;
+  flex-direction: column;
+  width: var(--radix-select-trigger-width);
+  max-height: min(16rem, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border: 1px solid var(--ak-border);
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-panel);
+  color: var(--ak-text);
+  box-shadow: var(--ak-shadow);
+}
+
+.ak-source-options-list {
+  padding: 4px;
+  overscroll-behavior: contain;
+}
+
+.ak-source-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  outline-offset: -2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ak-source-option[data-highlighted] {
+  background: var(--ak-hover);
+}
+
+.ak-source-option[data-state="checked"] {
+  font-weight: 600;
+}
+
+.ak-source-option[data-disabled] {
+  color: var(--ak-text-muted);
+  cursor: not-allowed;
+}
+
 .ak-settings-check {
   display: flex;
   align-items: center;
@@ -1004,7 +1102,8 @@
   }
 
   .ak-transcript {
-    padding: 16px 16px 8px;
+    --ak-transcript-inset-top: 16px;
+    padding-inline: 16px;
   }
 
   .ak-composer-dock {
@@ -1134,6 +1233,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.ak-graph-layout {
+  min-height: 30px;
+  padding: 3px 6px;
+  border: 1px solid var(--ak-border);
+  border-radius: var(--ak-radius-sm);
+  background: var(--ak-panel);
+  color: var(--ak-text);
+  font: inherit;
 }
 
 /* Icon-only header actions (重置视图 / 关闭): square hit area, no text padding. */
@@ -1498,27 +1607,7 @@
   font-size: 12px !important;
 }
 
-/* Live stage narration while a turn is running (before/inside tool calls). */
-.ak-stage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin: 2px 0 10px;
-  color: var(--ak-muted, #6b756f);
-  font-size: 12px;
-  line-height: 1.6;
-}
-.ak-stage-dot {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--ak-accent, #36745c);
-  animation: ak-stage-pulse 1.4s ease-in-out infinite;
-}
-.ak-stage-text { color: var(--ak-ink, #27332d); }
-.ak-thinking { flex-basis: 100%; }
+.ak-thinking { margin: 0 8px 8px; }
 .ak-thinking > summary {
   cursor: pointer;
   color: var(--ak-muted, #6b756f);
@@ -1533,8 +1622,6 @@
   font-size: 12px;
   line-height: 1.7;
 }
-@keyframes ak-stage-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .ak-stage-dot { animation: none; } }
 .ak-close { font-size: 18px; line-height: 1; padding: 0 6px; }
 
 .ak-shell[data-theme="dark"] {
@@ -1573,8 +1660,42 @@
   color: var(--ak-text);
   background: var(--ak-panel);
 }
-.ak-session-row { display: flex; align-items: center; gap: 4px; }
-.ak-session-row .ak-session { flex: 1; min-width: 0; }
+.ak-session-row { position: relative; }
+.ak-shell .ak-session-row .ak-session { padding-inline-end: 40px; }
+
+.ak-shell .ak-session-row .ak-session-archive {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--ak-text-muted);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ak-shell .ak-session-row:is(:hover, :focus-within) .ak-session-archive {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .ak-shell .ak-session-row .ak-session-archive {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.ak-session-archive-dialog h2 { overflow-wrap: anywhere; }
+.ak-session-archive-dialog p { margin: 0 0 12px; }
+.ak-session-archive-dialog [role="alert"] { color: var(--ak-danger); }
+.ak-archive-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
 .ak-main { position: relative; }
 .ak-divider {
   position: absolute;
