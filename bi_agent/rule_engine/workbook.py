@@ -14,10 +14,11 @@ import io
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from . import catalog, engine, store
+from . import catalog, engine, semantics, store
 
 SHEET = "业务规则"
 SCRIPT_COLUMN = "执行脚本"
+ELEMENT_COLUMN = "输出对象（只读）"
 TEMPLATE_COLUMNS = ("输出模版", "输出模板")
 MAX_BYTES = 20 * 1024 * 1024
 
@@ -39,7 +40,7 @@ def export(ontology_id: str) -> bytes:
     workbook = openpyxl.Workbook()
     sheet = workbook.active
     sheet.title = SHEET
-    header = list(data["ruleColumns"]) + [SCRIPT_COLUMN, TEMPLATE_COLUMNS[0]]
+    header = list(data["ruleColumns"]) + [ELEMENT_COLUMN, SCRIPT_COLUMN, TEMPLATE_COLUMNS[0]]
     sheet.append(header)
     fill = PatternFill("solid", fgColor="FFF4E5")
     for index, name in enumerate(header, start=1):
@@ -49,11 +50,15 @@ def export(ontology_id: str) -> bytes:
             cell.fill = fill
     for rule in data["rules"]:
         item = store.get(ontology_id, rule["code"])
+        targets = chr(10).join(f"{e['type']} {e['code']} {e['name']}｜术语规范：{e['terms']}"
+                             for e in semantics.elements(ontology_id, rule["code"]))
         sheet.append([rule["fields"].get(name, "") for name in data["ruleColumns"]]
-                     + [item.get("script") or "", item.get("template") or ""])
+                     + [targets or "（不对应风险 / 问题 / 根因，无需语义输出）",
+                        item.get("script") or "", item.get("template") or ""])
     for column in sheet.columns:
         letter = column[0].column_letter
-        sheet.column_dimensions[letter].width = 60 if column[0].value in (SCRIPT_COLUMN, TEMPLATE_COLUMNS[0]) else 22
+        sheet.column_dimensions[letter].width = (60 if column[0].value in (SCRIPT_COLUMN, TEMPLATE_COLUMNS[0])
+                                                 else 40 if column[0].value == ELEMENT_COLUMN else 22)
         for cell in column[1:]:
             cell.alignment = Alignment(wrap_text=True, vertical="top")
     sheet.freeze_panes = "B2"
@@ -63,7 +68,11 @@ def export(ontology_id: str) -> bytes:
             f"来源工作簿：{data['source']['file']}",
             "业务规则各列为本体只读属性，导入时不会修改；只导入「执行脚本」「输出模版」两列。",
             "执行脚本：受限 Python，定义 judge(ctx) 并返回 {'status': ..., 'level': ..., 'vars': {...}}。",
-            "输出模版：{{ 表达式 }}、{% if %}…{% endif %}、{% for x in 列表 %}…{% endfor %}；换行与行首尾空白会被忽略。",
+            "输出模版是语义输出：针对「输出对象」列中的风险 / 问题 / 根因，按其术语规范输出一句话"
+            "（成立时沿用本行名称，可写 {{ elementName }}；句号只在结尾出现一次）。",
+            "「输出对象」列为只读参考，导入时忽略。",
+            "输出模版语法：{{ 表达式 }}、{% if %}…{% endif %}、{% for x in 列表 %}…{% endfor %}；换行与行首尾空白会被忽略。",
+            "导入时会在测试输入上检查语义输出，不符合术语规范的行不导入。",
             "两列都为空的行会被跳过；只填一列时，另一列保留规则引擎中的现有内容。"):
         notes.append([line])
     notes.column_dimensions["A"].width = 110
@@ -131,6 +140,11 @@ def preview(ontology_id: str, content: bytes) -> dict:
         script = script if script.strip() else current.get("script") or ""
         tpl = tpl if tpl.strip() else current.get("template") or ""
         problems = engine.check(script, tpl, require_script=False)
+        if not problems and script.strip() and tpl.strip():
+            from .agent import Toolkit
+            tested = Toolkit(ontology_id, code).test(dict(code=code, script=script, template=tpl))
+            if tested.get("status") == "ok" and not tested.get("semanticOk"):
+                problems = [f"语义输出：{p}" for p in tested["semanticProblems"]]
         if problems:
             result["errors"].append(dict(row=number, code=code, message="；".join(problems)))
             continue

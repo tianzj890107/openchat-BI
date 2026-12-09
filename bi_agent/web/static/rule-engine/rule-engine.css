@@ -212,3 +212,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .re-agent { width: auto; border-left: 0; border-top: 1px solid var(--line); min-height: 420px; }
   .re-field select { min-width: 0; width: 100%; }
 }
+
+.re-target { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; line-height: 1.6; }
+.re-target:last-child { margin-bottom: 0; }
+.re-target .row { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.re-target ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted, #667085); }

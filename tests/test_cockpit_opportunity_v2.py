@@ -257,9 +257,10 @@ def test_gap_risk_states_target_progress_and_forecast():
     rk01 = next(risk for risk in value['risks'] if risk['code'] == 'RK01')
     # 缺口 ＝ 目标 −（进度 ＋ 预测）: 100 − (20 + 30) = 50, 100 − (10 + 40) = 50.
     # 1117 1119 template: elapsed months 已签单, remaining months 剩余预测, 全年缺口.
+    # Semantic output: one sentence led by the risk's own name (术语规范).
     assert rk01['description'] == (
-        '金额目标 100.00 亿元，1—10月已签单 20.00 亿元，11—12月剩余预测 30.00 亿元，'
-        '全年缺口 50.00 亿元，缺口率 50.0%。'
+        '商机预测覆盖不足：金额目标 100.00 亿元，1—10月已签单 20.00 亿元，11—12月剩余预测 30.00 亿元，'
+        '全年缺口 50.00 亿元，缺口率 50.0%；'
         '电量目标 100.00 GWh，1—10月已签单 10.00 GWh，11—12月剩余预测 40.00 GWh，'
         '全年缺口 50.00 GWh，缺口率 50.0%。')
     # January has no elapsed months: the 已签单 clause is left out.
@@ -1993,7 +1994,7 @@ def test_rk11_lists_only_severe_overruns_and_states_the_deduplicated_total():
                              stageBandStatus='ok')
     rk11 = next(risk for risk in value['risks'] if risk['code'] == 'RK11')
     # BR-V09: counted once per opportunity across stages, forecast summed once.
-    assert rk11['description'] == '300 条商机出现严重超期，预测金额 123.46 亿元，预测电量 45.60 GWh。'
+    assert rk11['description'] == '商机推进超期，影响签单：300 条商机出现严重超期，预测金额 123.46 亿元，预测电量 45.60 GWh。'
     assert rk11['level'] == '高'  # three stages hit
     # Only the severe band is listed, one line per stage; the < 50% band is not shown.
     assert [(item['code'], item['stage'], item['count']) for item in rk11['metricDetails']] == [
@@ -2020,7 +2021,7 @@ def test_rk01_reads_the_ontology_r01_query_for_the_whole_scope():
     value = evaluate(_data(ontologyResults=dict(R01=r01)), measured=date(2025, 10, 31))
     rk01 = next(risk for risk in value['risks'] if risk['code'] == 'RK01')
     assert rk01['description'].startswith(
-        '金额目标 120.00 亿元，1—9月已签单 20.00 亿元，10—12月剩余预测 40.00 亿元，全年缺口 60.00 亿元，缺口率 50.0%。')
+        '商机预测覆盖不足：金额目标 120.00 亿元，1—9月已签单 20.00 亿元，10—12月剩余预测 40.00 亿元，全年缺口 60.00 亿元，缺口率 50.0%；')
     facts = {item['id']: item for item in value['evidence']['facts']}
     assert facts['opp-v2:metric:B01-AMOUNT']['value'] == 120.0
     # A failed R01 query leaves RK01 undecided rather than using another source.
@@ -2038,7 +2039,7 @@ def test_rk06_is_judged_on_the_r08_positive_gap_summary():
     value = evaluate(_data(ontologyResults=dict(R08=r08)), measured=date(2025, 10, 31))
     rk06 = next(risk for risk in value['risks'] if risk['code'] == 'RK06')
     assert rk06['name'] == '客户预测不足'
-    assert rk06['description'] == ('共 5 家客户存在缺口。金额口径 4 家，目标 50.00 亿元，'
+    assert rk06['description'] == ('客户预测不足：共 5 家客户存在缺口，金额口径 4 家，目标 50.00 亿元，'
                                    '已签单 10.00 亿元，剩余预测 15.00 亿元，缺口合计 25.00 亿元。')
     assert rk06['level'] == '中'  # no strategic customer among the gaps
     assert value['metrics']['R08']['count'] == 5

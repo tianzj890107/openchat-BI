@@ -114,9 +114,10 @@ def test_every_builtin_script_belongs_to_its_ontology_and_runs_on_its_sample():
 
 def test_migrated_rule_words_the_card_sentence():
     item = store.builtin("opportunity-v3", "BR-A11")
-    outcome = engine.execute(item["script"], item["template"], item["sample"])
+    outcome = engine.execute(item["script"], item["template"], item["sample"], ontology="opportunity-v3",
+                             code="BR-A11")
     assert outcome.status == "triggered" and outcome.level == "高"
-    assert outcome.text == "300 条商机出现严重超期，预测金额 123.46 亿元，预测电量 45.60 GWh。"
+    assert outcome.text == "商机推进超期，影响签单：300 条商机出现严重超期，预测金额 123.46 亿元，预测电量 45.60 GWh。"
 
 
 # ---- store ---------------------------------------------------------------------
@@ -153,15 +154,18 @@ def test_export_then_import_updates_only_script_and_template(data_dir):
     content = workbook.export("sales-shipment")
     rows = _rows(content)
     header = rows[0]
-    assert header[-2:] == ["执行脚本", "输出模版"] and header[0] == "规则编码"
+    assert header[-3:] == ["输出对象（只读）", "执行脚本", "输出模版"] and header[0] == "规则编码"
     by_code = {row[0]: row for row in rows[1:]}
     assert by_code["BR-A06"][-2].startswith('"""IS06')
     book = openpyxl.load_workbook(io.BytesIO(content))
     sheet = book["业务规则"]
     for row in sheet.iter_rows(min_row=2):
         if row[0].value == "BR-A06":
-            row[len(header) - 1].value = "履约率 {{ o03|pct }}（导入）"
+            row[len(header) - 1].value = "{{ elementName }}：履约率 {{ o03|pct }}（导入）。"
             row[1].value = "改过的规则名称"
+        elif row[0].value == "BR-A04":
+            # Not one sentence led by the problem's name: breaks the 术语规范.
+            row[len(header) - 1].value = "超期 {{ s05 }}。占比 {{ s08 }}。"
         elif row[0].value == "BR-A08":
             row[len(header) - 2].value = "def judge(ctx):\n    import os"
     buffer = io.BytesIO()
@@ -169,7 +173,8 @@ def test_export_then_import_updates_only_script_and_template(data_dir):
     preview = workbook.preview("sales-shipment", buffer.getvalue())
     changed = [item["code"] for item in preview["apply"] if not item["unchanged"]]
     assert changed == ["BR-A06"]
-    assert [item["code"] for item in preview["errors"]] == ["BR-A08"]
+    assert sorted(item["code"] for item in preview["errors"]) == ["BR-A04", "BR-A08"]
+    assert "语义输出" in next(item["message"] for item in preview["errors"] if item["code"] == "BR-A04")
     assert any(item["code"] == "BR-A06" and "规则名称" in item["message"] for item in preview["warnings"])
     result = workbook.apply("sales-shipment", buffer.getvalue(), author="测试")
     assert result["saved"] == ["BR-A06"]
@@ -206,8 +211,14 @@ def test_agent_toolkit_reads_tests_and_submits_drafts_without_saving(data_dir):
     bad = toolkit.submit(dict(code="BR-A06", script="def judge(ctx):\n    import os", template="", explanation="x"))
     assert bad["status"] == "rejected"
     script = "def judge(ctx):\n    return {'status': 'triggered', 'level': '中', 'vars': {'v': 1}}"
-    ok = toolkit.submit(dict(code="BR-A06", script=script, template="值 {{ v }}", explanation="说明"))
-    assert ok["status"] == "submitted" and ok["test"]["result"]["text"] == "值 1"
+    # The output template is the problem's semantic sentence: without the
+    # problem's own name it breaks the 术语规范 and is rejected.
+    unnamed = toolkit.submit(dict(code="BR-A06", script=script, template="值 {{ v }}", explanation="说明"))
+    assert unnamed["status"] == "rejected" and "订单履约率偏低" in "".join(unnamed["problems"])
+    ok = toolkit.submit(dict(code="BR-A06", script=script, template="{{ elementName }}：值 {{ v }}。",
+                             explanation="说明"))
+    assert ok["status"] == "submitted" and ok["test"]["result"]["text"] == "订单履约率偏低：值 1。"
+    assert ok["test"]["semanticOk"] and ok["test"]["outputElement"]["code"] == "IS06"
     assert toolkit.drafts.list()[0]["code"] == "BR-A06"
     assert store.get("sales-shipment", "BR-A06")["origin"] == "builtin"  # nothing saved
     header = agent.context_header("sales-shipment", "BR-A06")
@@ -245,7 +256,8 @@ def test_api_lists_shows_saves_tests_and_exports(client):
                            json=dict(script="import os", template=""))
     assert rejected.status_code == 422 and rejected.json()["problems"]
     saved = client.post("/api/rule-engine/ontologies/opportunity-v3/rules/BR-A01",
-                        json=dict(script=detail["script"], template=detail["template"] + "（已复核）", note="t"))
+                        json=dict(script=detail["script"], note="t",
+                                  template=detail["template"].replace("{{ elementName }}：", "{{ elementName }}（已复核）：")))
     assert saved.json()["ok"]
     assert client.get("/api/rule-engine/ontologies/opportunity-v3/rules/BR-A01/history").json()["history"]
     assert client.post("/api/rule-engine/ontologies/opportunity-v3/rules/BR-A01/restore-builtin").json()["ok"]
@@ -315,3 +327,62 @@ def test_app_serves_the_page_and_builds_an_ontology_wide_agent_session(data_dir)
     assert web.rule_engine_drafts("rule-engine-test").body == b'{"drafts":[]}'
     with web._RULE_ENGINE_LOCK:
         web._RULE_ENGINE_SESSIONS.clear()
+
+
+# ---- semantic output -----------------------------------------------------------
+
+def test_output_elements_carry_the_ontology_terminology_spec():
+    from bi_agent.rule_engine import semantics
+    # Global v2.1 states 术语规范 on each risk / cause row.
+    risk = semantics.elements("global-360", "BR-A01")
+    assert risk and risk[0]["type"] == "风险" and risk[0]["code"] == "RK01"
+    assert risk[0]["terms"] == "沿用本行风险名称。仅在触发条件成立时输出。" and risk[0]["termsSource"] == "本体术语规范"
+    # V4 has no 术语规范 column: the v2.1 convention for the same type applies.
+    cause = semantics.element_for("sales-shipment", "BR-C04", {"code": "RC04"})
+    assert cause["name"] == "发货周期超标杆" and "待核实" in cause["terms"] and cause["termsSource"].startswith("默认")
+    # 口径规则 decide no element and need no semantic output.
+    assert semantics.elements("global-360", "BR-Q01") == []
+
+
+def test_semantic_lint_follows_the_terminology_spec():
+    from bi_agent.rule_engine import semantics
+    risk = semantics.element_for("opportunity-v3", "BR-A01", {"code": "RK01"})
+    assert semantics.lint("商机预测覆盖不足：缺口 5 亿元。", "triggered", risk) == []
+    assert any("商机预测覆盖不足" in p for p in semantics.lint("缺口 5 亿元。", "triggered", risk))
+    assert any("一句话" in p for p in semantics.lint("商机预测覆盖不足。缺口 5 亿元。", "triggered", risk))
+    assert any("仅在成立时输出" in p for p in semantics.lint("没有缺口。", "not_triggered", risk))
+    assert semantics.lint("", "not_triggered", risk) == []
+    cause = semantics.element_for("sales-shipment", "BR-C04", {"code": "RC04"})
+    assert any("待核实" in p for p in semantics.lint("发货周期未取到。", "insufficient", cause))
+    assert semantics.lint("发货周期超标杆待核实：发货平均周期未取到。", "insufficient", cause) == []
+
+
+def test_every_builtin_template_is_one_sentence_by_the_terminology_spec():
+    for ontology_id in ("opportunity-v3", "sales-shipment"):
+        for code in store.configured(ontology_id):
+            item = store.builtin(ontology_id, code)
+            if not item or not isinstance(item.get("sample"), dict):
+                continue
+            outcome = engine.execute(item["script"], item["template"], item["sample"], ontology=ontology_id, code=code)
+            assert outcome.semantic == [], (ontology_id, code, outcome.text, outcome.semantic)
+            if outcome.status == "triggered" and outcome.text:
+                assert outcome.text.startswith(outcome.element["name"] + "：")
+
+
+def test_saving_a_template_that_breaks_the_terminology_spec_is_refused(data_dir):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from bi_agent.rule_engine.router import build_router
+    app = FastAPI()
+    app.include_router(build_router())
+    client = TestClient(app)
+    detail = client.get("/api/rule-engine/ontologies/sales-shipment/rules/BR-A06").json()
+    assert detail["outputElements"][0]["code"] == "IS06" and detail["outputElements"][0]["requirements"]
+    builtin = store.builtin("sales-shipment", "BR-A06")
+    script = "def judge(ctx):" + chr(10) + "    return {'status': 'triggered', 'level': '中', 'vars': {'v': 1}}"
+    refused = client.post("/api/rule-engine/ontologies/sales-shipment/rules/BR-A06",
+                          json=dict(script=script, template="值 {{ v }}。"))
+    assert refused.status_code == 422 and any("语义输出" in p for p in refused.json()["problems"])
+    saved = client.post("/api/rule-engine/ontologies/sales-shipment/rules/BR-A06",
+                        json=dict(script=builtin["script"], template=builtin["template"]))
+    assert saved.status_code == 200 and saved.json()["ok"]

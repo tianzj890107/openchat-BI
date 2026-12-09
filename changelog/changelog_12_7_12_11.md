@@ -41,7 +41,13 @@
   RK01（BR-A01）、RK06（BR-A06）、RK11（BR-A11）。卡片只准备输入和证据，成立 / 等级 / 文案由规则引擎给出；
   规则无法运行时显示为“数据不足”并写明原因，不回退到代码判断。迁移前后在随机输入上逐项比对一致
   （销售额／出货量 400 组、商机 300 组，0 差异）。修改规则后卡片配置摘要随之变化，下一次刷新即生效。
-- 模版导入 / 导出：下载「业务规则 + 执行脚本 + 输出模版」Excel，或在本体工作簿业务规则页加这两列后导入；
+- 输出模版为**语义输出**（2026-12-09 修订）：针对引用该规则的风险 / 问题 / 根因，按该行「术语规范」输出一句话结论
+  （全局本体 v2.1 的术语规范列，如“沿用本行风险名称。仅在触发条件成立时输出。”“证据不足标记“待核实””；1117、V4 无该列时按
+  v2.1 同类约定）。页面新增「语义输出对象与术语规范」卡片，模版可用 `element` / `elementName` / `elementCode`；试运行显示
+  是否符合术语规范，保存、模版导入、Agent 提交草稿不符合时拒绝（一句话、成立时沿用本行名称、仅成立时输出、证据不足标记待核实）。
+  内置 28 条模版改为“名称：要点。”一句话（如“商机预测覆盖不足：金额目标…，缺口率 50.0%；电量目标…。”），驾驶舱风险 / 问题 /
+  根因描述随之变化；商机卡模型根因校验比较风险结论时去掉开头的风险名称，避免提及风险名称被误判为复述。
+- 模版导入 / 导出：下载「业务规则 + 输出对象（只读）+ 执行脚本 + 输出模版」Excel，或在本体工作簿业务规则页加后两列后导入；
   先预览后导入，只更新两列，本体属性不一致时提示并忽略，错误行不导入。
 - Agent 生成：页面右侧对话框调用 open-claude 新增的 `rule-engine` Agent，以整个本体为上下文（全局本体超长页按
   清单列出、用工具读取），可读取规则与测试输入、测试脚本、提交草稿；草稿由人应用并保存。
@@ -49,7 +55,8 @@
   `RULE_ENGINE_CUSTOMER=1` 时开放。流程360全局本体暂无运行时调用方，脚本仅可编写、测试与导出。
 - 主要文件：`bi_agent/rule_engine/`、`bi_agent/web/static/rule-engine/`、`.claude/agents/rule-engine.md`、
   `scripts/build_rule_engine_catalog.py`、`bi_agent/cockpit/{sales_shipment,opportunity_v2}.py`、
-  `bi_agent/web/{app,customer}.py`、`docs/rule-engine.md`、`DEPLOYMENT.md`、`tests/test_rule_engine.py`。
+  `bi_agent/cockpit/opportunity_judgement.py`、`bi_agent/web/{app,customer}.py`、`docs/rule-engine.md`、`DEPLOYMENT.md`、
+  `tests/test_rule_engine.py`。
 
 ### 2026-12-08 修复：本机新版 Starlette 下所有请求 500
 

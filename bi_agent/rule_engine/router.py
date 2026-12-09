@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
-from . import agent, catalog, engine, store, workbook
+from . import agent, catalog, engine, semantics, store, workbook
 from .sandbox import ScriptError
 
 # Who executes each ontology's rules at runtime (shown on the page).
@@ -118,6 +118,8 @@ def build_router() -> APIRouter:
             updatedAt=item.get("updatedAt") or "", updatedBy=item.get("updatedBy") or "", note=item.get("note") or "",
             hasBuiltin=builtin is not None, migratedFrom=(builtin or {}).get("migratedFrom", ""),
             references=_references(ontology_id, code), runtime=RUNTIME.get(ontology_id, ""),
+            outputElements=[dict(item, requirements=semantics.requirements(item))
+                            for item in semantics.elements(ontology_id, code)],
             sample=sample, sampleSource=source))
 
     @router.post("/ontologies/{ontology_id}/rules/{code}")
@@ -130,9 +132,21 @@ def build_router() -> APIRouter:
         problems = engine.check(payload.script, payload.template, require_script=False)
         if problems:
             return JSONResponse(dict(ok=False, problems=problems), status_code=422)
+        warnings = []
+        if payload.script.strip() and payload.template.strip():
+            # The semantic output is checked on the rule's test input: the
+            # sentence must follow its element's 术语规范.
+            tested = agent.Toolkit(ontology_id, code).test(dict(code=code, script=payload.script,
+                                                                 template=payload.template))
+            if tested.get("status") == "ok" and not tested.get("semanticOk"):
+                return JSONResponse(dict(ok=False, problems=[f"语义输出：{p}" for p in tested["semanticProblems"]]),
+                                    status_code=422)
+            if tested.get("status") == "error":
+                warnings.append(f"在测试输入上运行失败（未阻止保存）：{tested.get('message')}")
         item = store.save(ontology_id, code, script=payload.script, template=payload.template,
                           origin=payload.origin, author=payload.author[:60], note=payload.note[:500])
-        return JSONResponse(dict(ok=True, origin=item.get("origin"), updatedAt=item.get("updatedAt")))
+        return JSONResponse(dict(ok=True, origin=item.get("origin"), updatedAt=item.get("updatedAt"),
+                                 warnings=warnings))
 
     @router.post("/ontologies/{ontology_id}/rules/{code}/restore-builtin")
     def restore(ontology_id: str, code: str) -> JSONResponse:

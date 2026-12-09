@@ -10,8 +10,13 @@ Script contract (``judge(ctx) -> dict``)::
     records  evidence records [{id, label, value, unit, …}]  (optional)
     data     anything else the calling card reads            (optional)
 
-The template is rendered with ``vars`` plus ``status``, ``level``,
-``subject``, ``missing`` and ``codes``; its text is returned as ``text``.
+The template is the rule's *semantic output*: one sentence about the
+ontology element the rule decides (the risk / problem / cause whose rule column
+names it), following that element's 术语规范 (see ``semantics``).  It is
+rendered with ``vars`` plus ``status``, ``level``, ``subject``, ``missing``,
+``codes``, ``element`` (type / code / name / terms / levelRule),
+``elementName`` and ``elementCode``; its text is returned as ``text`` and the
+sentence's problems against the 术语规范 as ``semantic``.
 """
 from __future__ import annotations
 
@@ -19,7 +24,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import catalog, store, template
+from . import catalog, semantics, store, template
 from .sandbox import ScriptError, compile_script, run_script
 
 STATUSES = ("triggered", "not_triggered", "insufficient", "not_applicable")
@@ -46,12 +51,14 @@ class Outcome:
     records: list = field(default_factory=list)
     data: dict = field(default_factory=dict)
     origin: str = ""
+    element: dict = field(default_factory=dict)
+    semantic: list = field(default_factory=list)
 
     def as_dict(self):
         return dict(ontology=self.ontology, code=self.code, status=self.status,
                     statusLabel=STATUS_LABELS.get(self.status, self.status), level=self.level, text=self.text,
                     vars=self.vars, codes=self.codes, missing=self.missing, records=self.records, data=self.data,
-                    origin=self.origin)
+                    origin=self.origin, element=self.element, semantic=self.semantic)
 
 
 def _compiled(script: str):
@@ -95,14 +102,24 @@ def normalise_result(raw) -> dict:
                 missing=[str(c) for c in _list(raw.get("missing"), "missing")], records=records, data=data)
 
 
-def execute(script: str, tpl: str, ctx: dict, *, ontology: str = "", code: str = "", origin: str = "") -> Outcome:
-    """Run ``script`` on ``ctx`` and render ``tpl``; raises ScriptError."""
+def execute(script: str, tpl: str, ctx: dict, *, ontology: str = "", code: str = "", origin: str = "",
+            element=None) -> Outcome:
+    """Run ``script`` on ``ctx`` and render ``tpl``; raises ScriptError.
+
+    ``element`` is the risk / problem / cause being worded; when omitted it is
+    resolved from the rule and ``ctx['subject']``.
+    """
+    if element is None and ontology and code:
+        element = semantics.element_for(ontology, code, ctx.get("subject"))
     result = normalise_result(run_script(_compiled(script), ctx))
     names = dict(result["vars"])
     names.update(status=result["status"], level=result["level"], subject=ctx.get("subject") or {},
                  missing=result["missing"], codes=result["codes"])
+    names.update(semantics.template_names(element))
     text = template.render(tpl, names) if (tpl or "").strip() else ""
-    return Outcome(ontology=ontology, code=code, text=text, origin=origin, **result)
+    return Outcome(ontology=ontology, code=code, text=text, origin=origin,
+                   element=semantics.template_names(element)["element"],
+                   semantic=semantics.lint(text, result["status"], element), **result)
 
 
 def has_script(ontology_id: str, code: str) -> bool:

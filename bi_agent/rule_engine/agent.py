@@ -13,7 +13,7 @@ import datetime as dt
 import json
 import threading
 
-from . import catalog, engine, helpers, store, template
+from . import catalog, engine, helpers, semantics, store, template
 from .sandbox import ALLOWED_ATTRS, SAFE_BUILTINS, ScriptError
 
 TOOL_NAMES = ["RuleOntologySheet", "RuleGet", "RuleTest", "RuleSubmitDraft"]
@@ -53,14 +53,23 @@ def judge(ctx):
 - 缺失值不能当 0：必要输入为 None 时返回 insufficient 并在 missing 中列出。
 - 阈值优先读 ctx 中的 params / thresholds（来自本体），不要把本体已经给出的数字写死。
 
-## 输出模版约定
+## 输出模版约定（语义输出）
 
-- `{{{{ 表达式 }}}}` 输出变量或表达式，例如 `{{{{ fmt(gap, '亿元') }}}}`、`{{{{ rate|pct }}}}`；
-- `{{% if 条件 %}}…{{% elif 条件 %}}…{{% else %}}…{{% endif %}}`、`{{% for x in 列表 %}}…{{% endfor %}}`、`{{# 注释 #}}`；
-- 可用名称：脚本返回的 vars，以及 status、level、subject、missing、codes；表达式中可用上面的辅助函数；
+- 输出模版不是 SQL 或数据模版，而是**语义输出**：针对该规则对应的本体元素（「风险」页的异常判定规则、「问题」页的判定规则、
+  「根因」页的根因成立规则引用到本规则的那一行），按该行的「术语规范」输出**一句话**结论。
+- 术语规范逐条落实：「沿用本行…名称」→ 成立时句子使用本行名称（用 `{{{{ elementName }}}}`，不要另起名字）；
+  「仅在…成立时输出」→ 不成立 / 数据不足 / 不适用时什么都不输出；「证据不足标记“待核实”」→ 数据不足时输出中含“待核实”。
+  本体某页没有术语规范列时按全局本体 v2.1 同类约定（风险 / 问题：沿用名称、仅成立时输出；根因：沿用名称、证据不足标记“待核实”）。
+- 一句话：句号（。！？）只能在结尾出现一次，分句用逗号或分号；数字必须来自脚本 vars，不要编造。
+  推荐写法：`{{{{ elementName }}}}：<关键数字与依据>。`
+- 语法：`{{{{ 表达式 }}}}` 输出变量或表达式，例如 `{{{{ fmt(gap, '亿元') }}}}`、`{{{{ rate|pct }}}}`；
+  `{{% if 条件 %}}…{{% elif 条件 %}}…{{% else %}}…{{% endif %}}`、`{{% for x in 列表 %}}…{{% endfor %}}`（可写 `for i, x in enumerate(列表)`）、`{{# 注释 #}}`；
+- 可用名称：脚本返回的 vars，以及 status、level、subject、missing、codes，和输出对象 `element`（type / code / name / terms / levelRule）、
+  `elementName`、`elementCode`；表达式中可用上面的辅助函数；
 - 过滤器：
 {filter_lines}
 - 模版中的换行和每行首尾空白会被忽略，最终输出为一段文字；需要空格请写在行内。
+- 试运行、保存和 Agent 提交草稿都会按术语规范检查输出，不通过的不能保存 / 提交。
 """
 
 
@@ -138,6 +147,8 @@ class Toolkit:
         include_sample = bool(params.get("include_sample", True))
         return dict(
             status="ok", code=code, attributes=rule["fields"],
+            outputElements=[dict(item, requirements=semantics.requirements(item))
+                            for item in semantics.elements(self.ontology_id, code)],
             script=item.get("script") or "", template=item.get("template") or "",
             origin=store.ORIGINS.get(item.get("origin") or "", "未配置"), note=item.get("note") or "",
             inputSource=source or "无（该规则还没有运行过，也没有内置样例；请按调用方约定自行构造 ctx）",
@@ -165,7 +176,11 @@ class Toolkit:
             outcome = engine.execute(script, tpl, ctx, ontology=self.ontology_id, code=code)
         except ScriptError as exc:
             return dict(status="error", message=str(exc), inputSource=source)
-        return dict(status="ok", inputSource=source, result=outcome.as_dict())
+        element = semantics.element_for(self.ontology_id, code, ctx.get("subject"))
+        return dict(status="ok", inputSource=source, result=outcome.as_dict(),
+                    semanticOk=not outcome.semantic, semanticProblems=outcome.semantic,
+                    requirements=semantics.requirements(element),
+                    outputElement=semantics.template_names(element)["element"] or None)
 
     def submit(self, params):
         code = str(params.get("code") or self.focus or "").strip()
@@ -176,6 +191,9 @@ class Toolkit:
         if problems:
             return dict(status="rejected", problems=problems, message="草稿未通过校验，请修正后重新提交。")
         tested = self.test(dict(code=code, script=script, template=tpl, ctx=params.get("ctx")))
+        if tested.get("status") == "ok" and not tested.get("semanticOk"):
+            return dict(status="rejected", problems=tested["semanticProblems"], test=tested,
+                        message="输出不符合输出对象的术语规范（语义输出必须是一句话并遵守术语规范），请修正后重新提交。")
         draft = self.drafts.add(dict(code=code, name=catalog.rule_name(self.ontology_id, code), script=script,
                                      template=tpl, explanation=str(params.get("explanation") or "")[:4000],
                                      test=tested))
@@ -192,13 +210,15 @@ SCHEMAS = [
              offset=dict(type="integer", description="起始行，缺省 0"),
              limit=dict(type="integer", description="行数，缺省 200，最多 300")))),
     dict(name="RuleGet",
-         description="读取一条业务规则：本体属性（只读）、当前执行脚本和输出模版、来源，以及测试输入（最近一次实际运行输入或内置样例）"
+         description="读取一条业务规则：本体属性（只读）、输出对象（引用该规则的风险 / 问题 / 根因及其术语规范）、"
+                     "当前执行脚本和输出模版、来源，以及测试输入（最近一次实际运行输入或内置样例）"
                      "和它的结构。写脚本前先用它确认 ctx 里有哪些键。",
          input_schema=dict(type="object", properties=dict(
              code=dict(type="string", description="规则编码，缺省为当前聚焦的规则"),
              include_sample=dict(type="boolean", description="是否返回完整输入样例，缺省 true")))),
     dict(name="RuleTest",
-         description="在测试输入上运行执行脚本并渲染输出模版，返回 status / level / 输出文字 / vars 或错误。"
+         description="在测试输入上运行执行脚本并渲染输出模版，返回 status / level / 输出文字 / vars 或错误，"
+                     "以及语义输出检查（semanticOk / semanticProblems：是否一句话、是否符合输出对象的术语规范）。"
                      "不传 script / template 时测试当前已保存的版本；不传 ctx 时使用规则的测试输入。",
          input_schema=dict(type="object", properties=dict(
              code=dict(type="string", description="规则编码"),
@@ -211,7 +231,7 @@ SCHEMAS = [
          input_schema=dict(type="object", required=["code", "script", "template", "explanation"], properties=dict(
              code=dict(type="string", description="规则编码"),
              script=dict(type="string", description="执行脚本（定义 judge(ctx)）"),
-             template=dict(type="string", description="输出模版"),
+             template=dict(type="string", description="输出模版：按输出对象术语规范输出的一句话语义结论"),
              explanation=dict(type="string", description="向用户说明：判定逻辑、用到的本体元素、阈值来源、与规则描述的对应关系"),
              ctx=dict(type="object", description="用于测试的输入（可选，缺省用规则的测试输入）")))),
 ]

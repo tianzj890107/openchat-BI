@@ -148,6 +148,17 @@
     const refs = rule.references.length
       ? rule.references.map((item) => badge(`${item.sheet} ${item.code} ${item.name}`, "info")).join("")
       : '<span class="re-muted">本体中没有风险、问题、根因或指标直接引用这条规则</span>';
+    const elements = rule.outputElements || [];
+    const targets = elements.length
+      ? elements.map((item) => `
+          <div class="re-target">
+            <div class="row">${badge(item.type, "info")}<strong>${esc(item.code)} ${esc(item.name)}</strong></div>
+            <div><span class="re-muted">术语规范：</span>${esc(item.terms)}
+              <span class="re-muted">（${esc(item.termsSource)}）</span></div>
+            ${item.levelRule ? `<div><span class="re-muted">等级规则：</span>${esc(item.levelRule)}</div>` : ""}
+            <ul>${item.requirements.map((text) => `<li>${esc(text)}</li>`).join("")}</ul>
+          </div>`).join("")
+      : '<span class="re-muted">本体中没有风险、问题或根因引用这条规则：它是口径 / 计算类规则，不需要语义输出模版。</span>';
     const origin = rule.origin ? badge(rule.originLabel, rule.origin === "builtin" ? "info" : "ok") : badge("未配置");
     const updated = rule.updatedAt ? `${rule.updatedAt}${rule.updatedBy ? ` · ${rule.updatedBy}` : ""}` : "";
     $("detail").innerHTML = `
@@ -170,6 +181,12 @@
       </section>
 
       <section class="re-card">
+        <header><h2>语义输出对象与术语规范</h2>
+          <span class="re-sub">输出模版针对下列本体元素，按其术语规范输出一句话结论；模版中可用 {{ elementName }}</span></header>
+        <div class="re-card-body">${targets}</div>
+      </section>
+
+      <section class="re-card">
         <header>
           <h2>执行脚本与输出模版 <span class="re-badge ok">可编辑</span></h2>
           <span class="re-sub">${rule.migratedFrom ? `内置版本${esc(rule.migratedFrom)}` : ""}</span>
@@ -181,7 +198,7 @@
               <textarea id="script" class="re-code" spellcheck="false"></textarea>
             </div>
             <div class="re-editor">
-              <label for="template">输出模版 <small>{{ 表达式 }} · {% if %} · {% for %}</small></label>
+              <label for="template">输出模版 <small>语义输出 · 按术语规范输出一句话 · {{ elementName }}</small></label>
               <textarea id="template" class="re-code light" spellcheck="false"></textarea>
             </div>
           </div>
@@ -264,7 +281,7 @@
       toast("保存失败：未通过校验", true);
       return;
     }
-    toast("已保存，下次卡片刷新时生效");
+    toast((body.warnings || []).length ? `已保存；${body.warnings.join("；")}` : "已保存，下次卡片刷新时生效");
     await loadRules();
     await selectRule(state.code, true);
   }
@@ -308,6 +325,11 @@
         ${result.missing.length ? badge(`缺失 ${result.missing.join("、")}`, "warn") : ""}
         <span class="re-muted">输入：${esc(body.inputSource || "")}</span></div>
       <div class="text">${esc(result.text) || '<span class="re-muted">模版输出为空</span>'}</div>
+      ${result.element && result.element.code
+        ? `<div class="row">${body.semanticOk ? badge("语义输出符合术语规范", "ok") : badge("语义输出不符合术语规范", "warn")}
+            <span class="re-muted">输出对象：${esc(result.element.type)} ${esc(result.element.code)} ${esc(result.element.name)}</span></div>`
+        : ""}
+      ${(body.semanticProblems || []).length ? `<div class="re-problems">${esc(body.semanticProblems.join("；"))}</div>` : ""}
       <pre>${esc(JSON.stringify({ vars: result.vars, codes: result.codes, records: result.records }, null, 2))}</pre>`;
   }
 
