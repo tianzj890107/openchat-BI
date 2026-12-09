@@ -50,3 +50,12 @@
 - 主要文件：`bi_agent/rule_engine/`、`bi_agent/web/static/rule-engine/`、`.claude/agents/rule-engine.md`、
   `scripts/build_rule_engine_catalog.py`、`bi_agent/cockpit/{sales_shipment,opportunity_v2}.py`、
   `bi_agent/web/{app,customer}.py`、`docs/rule-engine.md`、`DEPLOYMENT.md`、`tests/test_rule_engine.py`。
+
+### 2026-12-08 修复：本机新版 Starlette 下所有请求 500
+
+- `_AppRootPathStripMiddleware` 的构造参数由 `inner` 改名为 `app`：Starlette 以 `cls(app=..., **options)`
+  构建中间件，旧参数名导致 fastapi 0.111 / starlette 0.37 环境下 `/healthz`、`/workbench`、`/rule-engine`
+  等全部返回 500（`unexpected keyword argument 'app'`）。行为不变。
+- 本机无 Doris 配置时可用 `python -m bi_agent.web --port 8765 --db dataset/databases/HyperFusion.db` 启动；
+  已验证 `/healthz`、`/workbench`、`/rule-engine`、`/api/rule-engine/*` 返回 200。
+- 主要文件：`bi_agent/web/app.py`。

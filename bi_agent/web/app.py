@@ -805,8 +805,9 @@ class _AppRootPathStripMiddleware:
     ``/static`` files resolve with a duplicated ``static/`` segment and 404.
     """
 
-    def __init__(self, inner: Any, prefix: str) -> None:
-        self.inner = inner
+    def __init__(self, app: Any, prefix: str) -> None:
+        # Starlette builds middleware as ``cls(app=..., **options)``.
+        self.inner = app
         self.prefix = prefix
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
