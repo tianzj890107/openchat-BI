@@ -52,6 +52,8 @@
 
 - `.env`、API key、`~/.claude/` 下的运行配置；
 - `dataset/conversations/`、`dataset/uploaded_reports/`、`dataset/charts/`、`dataset/logs/`；
+- `dataset/rule_engine/`（规则引擎页面保存、导入或应用 Agent 草稿后的执行脚本 / 输出模版及其修改历史，
+  驾驶舱判定依赖它；目录可用 `RULE_ENGINE_DIR` 指定）；
 - `__pycache__/`、`.venv/`、`frontend/node_modules/`、临时文件和编辑器文件。
 
 这些目录可能在服务器上有大量新增文件，但它们是用户数据或运行产物，不是需要提交的代码。部署前应先备份需要保留的数据，不要直接删除或用 `git clean` 清理。
@@ -261,6 +263,19 @@ MCP_PUBLIC_BASE_URL=                # 反向代理后的外部基址，用于拼
 ONTOLOGY_MCP_TOOL_PROFILE=          # general | process360；按连接器固定工具白名单
 ONTOLOGY_MCP_EXPOSED_TOOLS=         # 逗号分隔的工具白名单；优先于 profile，仅作用于 /api/mcp
 ```
+
+### 规则引擎（`/rule-engine`）
+
+规则引擎页面和接口（`/api/rule-engine/*`）挂在主服务同一端口，无需单独进程；说明见
+`docs/rule-engine.md`。驾驶舱「商机获取」风险卡与「销售额／出货量共同问题分析」卡的风险 / 问题 / 根因
+判定和文案由规则引擎执行：
+
+- 内置脚本随代码发布（`bi_agent/rule_engine/assets/scripts/`）；页面保存的版本在 `dataset/rule_engine/`，
+  优先于内置版本，部署和回滚不得覆盖或清空；
+- 本体工作簿更新后运行 `python scripts/build_rule_engine_catalog.py` 重新生成规则目录并随代码发布；
+- 客户交付面默认不开放规则引擎，需要时设置 `RULE_ENGINE_CUSTOMER=1`（页面可修改驾驶舱判定规则，
+  开放前先确认访问控制）；
+- Agent 生成使用 `.claude/agents/rule-engine.md` 和团队模型配置（`TEAM_*`），与其他 Agent 相同。
 
 ### 智能分析与 360 智能分析分开接入
 

@@ -88,6 +88,13 @@ REPORT_AGENT_NAME = "report-analyst"
 ANALYSIS360_AGENT_NAME = "analysis360"
 _ANALYSIS360_SESSIONS: dict[str, dict] = {}
 REPORTGEN_AGENT_NAME = "report-generator"
+# 规则引擎: the rule-writing Agent of the /rule-engine page.  Its sessions are
+# kept apart from the chat sessions (own registry, own turn-slot mode).
+RULE_ENGINE_AGENT_NAME = "rule-engine"
+RULE_ENGINE_MODE = "rule-engine"
+_RULE_ENGINE_SESSIONS: "dict[str, tuple[Any, Any]]" = {}
+_RULE_ENGINE_LOCK = threading.Lock()
+_RULE_ENGINE_SESSION_CAP = 30
 
 # Hard cap so the multi-report system prompt doesn't blow past the model's
 # context window. 5 × ~12k chars/report ≈ 60k chars total — same budget as
@@ -674,6 +681,15 @@ def configure(
     for _schema in _analysis360_tools.schemas():
         _register_tool(_schema, _analysis360_tools.unbound_executor)
     _ANALYSIS360_SESSIONS.clear()
+    # 规则引擎: saved scripts live under <cwd>/dataset/rule_engine (or
+    # RULE_ENGINE_DIR); the Agent's tools bind per rule-engine session.
+    from ..rule_engine import agent as _rule_engine_agent
+    from ..rule_engine import store as _rule_engine_store
+    _rule_engine_store.configure(cwd)
+    for _schema in _rule_engine_agent.schemas():
+        _register_tool(_schema, _rule_engine_agent.unbound_executor)
+    with _RULE_ENGINE_LOCK:
+        _RULE_ENGINE_SESSIONS.clear()
 
     # Report store (PDF/Word uploads for the report-analysis mode)
     STATE.report_store = ReportStore(cwd)
@@ -4595,6 +4611,95 @@ def _cockpit_main_runner(context,cancel,progress):
 
 app.include_router(build_cockpit_router(get_cwd=lambda: STATE.cwd or os.getcwd(),
     main_runner=_cockpit_main_runner,main_context=_cockpit_main_context))
+
+
+# ---------------------------------------------------------------- 规则引擎
+from ..rule_engine.router import build_router as _build_rule_engine_router  # noqa: E402
+
+app.include_router(_build_rule_engine_router())
+
+
+class RuleEngineChatRequest(BaseModel):
+    message: str
+    session_id: str
+    ontology: str
+    rule: Optional[str] = None
+
+
+def _rule_engine_session(key: str, ontology: str, focus: str):
+    """The rule-writing Agent session of ``key``, bound to one ontology."""
+    from ..rule_engine import agent as re_agent
+    from ..rule_engine import catalog as re_catalog
+    with _RULE_ENGINE_LOCK:
+        entry = _RULE_ENGINE_SESSIONS.get(key)
+        if entry is not None and entry[1].ontology_id == ontology:
+            entry[1].focus = focus or entry[1].focus
+            _RULE_ENGINE_SESSIONS[key] = _RULE_ENGINE_SESSIONS.pop(key)
+            return entry
+    agent_def = get_agent_def_registry().get(RULE_ENGINE_AGENT_NAME)
+    if agent_def is None:
+        raise HTTPException(500, "规则引擎 Agent 未配置：缺少 rule-engine Agent 定义")
+    try:
+        toolkit = re_agent.Toolkit(ontology, focus)
+        header = re_agent.context_header(ontology, focus)
+    except re_catalog.CatalogUnavailable as exc:
+        raise HTTPException(404, str(exc)) from exc
+    session = WebSession(
+        cwd=STATE.cwd,
+        agent_def=agent_def,
+        ontology_store=_source_for_session(key).ontology_store,
+        context_header=header,
+        tool_executors=re_agent.build_executors(toolkit),
+    )
+    with _RULE_ENGINE_LOCK:
+        _RULE_ENGINE_SESSIONS[key] = (session, toolkit)
+        while len(_RULE_ENGINE_SESSIONS) > _RULE_ENGINE_SESSION_CAP:
+            _RULE_ENGINE_SESSIONS.pop(next(iter(_RULE_ENGINE_SESSIONS)))
+    return session, toolkit
+
+
+@app.post("/api/rule-engine/chat")
+def rule_engine_chat(req: RuleEngineChatRequest):
+    """Talk to the rule-writing Agent; the whole ontology is its context."""
+    from ..rule_engine import catalog as re_catalog
+    message = (req.message or "").strip()
+    key = _session_key(req.session_id)
+    if not message or not key:
+        raise HTTPException(400, "message 和 session_id 不能为空")
+    focus = (req.rule or "").strip()
+    session, _ = _rule_engine_session(key, req.ontology, focus)
+    prompt = message
+    if focus:
+        prompt = f"[当前规则：{focus} {re_catalog.rule_name(req.ontology, focus)}]\n{message}"
+    try:
+        slot, lease, turn_id, ticket, cancel = _begin_turn(RULE_ENGINE_MODE, key)
+    except HTTPException as exc:
+        return _turn_guard_json_response(exc)
+    return _run_turn_stream(session, session.generate_turn(prompt, message), slot, lease, turn_id, ticket, cancel)
+
+
+@app.get("/api/rule-engine/chat/{session_id}/drafts")
+def rule_engine_drafts(session_id: str) -> JSONResponse:
+    with _RULE_ENGINE_LOCK:
+        entry = _RULE_ENGINE_SESSIONS.get(_session_key(session_id))
+    return JSONResponse({"drafts": entry[1].drafts.list() if entry else []})
+
+
+def _rule_engine_html() -> HTMLResponse:
+    folder = STATIC_DIR / "rule-engine"
+    html = (folder / "index.html").read_text(encoding="utf-8")
+    try:
+        version = str(int(max(path.stat().st_mtime for path in folder.iterdir() if path.is_file())))
+    except (OSError, ValueError):
+        version = "1"
+    html = html.replace("@@APP_ROOT_PATH@@", APP_ROOT_PATH).replace("@@RULE_ENGINE_VERSION@@", version)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/rule-engine", response_class=HTMLResponse)
+@app.get("/rule-engine/", response_class=HTMLResponse)
+def rule_engine_page() -> HTMLResponse:
+    return _rule_engine_html()
 
 
 COCKPIT_PAGES = frozenset({"overview", "operations", "analysis"})

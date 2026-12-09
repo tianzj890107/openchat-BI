@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>规则引擎</title>
+  <link rel="stylesheet" href="@@APP_ROOT_PATH@@/static/rule-engine/rule-engine.css?v=@@RULE_ENGINE_VERSION@@">
+  <script>window.APP_ROOT_PATH = "@@APP_ROOT_PATH@@";</script>
+</head>
+<body>
+  <header class="re-top">
+    <div class="re-brand">
+      <span class="re-logo">RE</span>
+      <div>
+        <h1>规则引擎</h1>
+        <p>本体业务规则只读；执行脚本与输出模版可人工编写、模版导入或由 Agent 生成</p>
+      </div>
+    </div>
+    <div class="re-top-actions">
+      <label class="re-field">
+        <span>本体</span>
+        <select id="ontology"></select>
+      </label>
+      <a class="re-btn" id="export" href="#" download>下载模版</a>
+      <label class="re-btn" for="import-file">导入模版</label>
+      <input type="file" id="import-file" accept=".xlsx" hidden>
+      <button class="re-btn" id="toggle-help" type="button">脚本约定</button>
+      <button class="re-btn re-primary" id="toggle-agent" type="button">Agent 生成</button>
+    </div>
+  </header>
+  <div class="re-runtime" id="runtime"></div>
+
+  <main class="re-main">
+    <aside class="re-list">
+      <input id="search" type="search" placeholder="搜索规则编码、名称、类别">
+      <div class="re-filter">
+        <label><input type="checkbox" id="only-scripted"> 只看已配置脚本</label>
+        <span id="count"></span>
+      </div>
+      <ul id="rules"></ul>
+    </aside>
+
+    <section class="re-detail" id="detail">
+      <div class="re-empty">从左侧选择一条业务规则</div>
+    </section>
+
+    <aside class="re-agent" id="agent" hidden>
+      <div class="re-agent-head">
+        <div>
+          <h2>规则 Agent</h2>
+          <p id="agent-scope">以完整本体为上下文</p>
+        </div>
+        <button class="re-icon" id="agent-new" type="button" title="新对话">新对话</button>
+      </div>
+      <div class="re-agent-log" id="agent-log"></div>
+      <div class="re-drafts" id="drafts"></div>
+      <form class="re-agent-form" id="agent-form">
+        <div class="re-quick">
+          <button type="button" data-prompt="请依据完整本体，把当前规则的规则描述转成执行脚本和输出模版，测试成立、不成立、数据不足等分支后提交草稿。">生成脚本与模版</button>
+          <button type="button" data-prompt="请检查当前已保存的执行脚本和输出模版是否与本体中的规则描述、风险等级规则和阈值一致，列出不一致之处；需要修改时提交草稿。">核对现有脚本</button>
+        </div>
+        <textarea id="agent-input" rows="3" placeholder="描述要求，例如：等级改为按缺口金额分档；Enter 发送，Shift+Enter 换行"></textarea>
+        <div class="re-agent-actions">
+          <span id="agent-status"></span>
+          <button class="re-btn re-primary" type="submit" id="agent-send">发送</button>
+        </div>
+      </form>
+    </aside>
+  </main>
+
+  <dialog id="help" class="re-dialog">
+    <div class="re-dialog-head"><h2>执行脚本与输出模版约定</h2><button class="re-icon" data-close>关闭</button></div>
+    <div class="re-markdown" id="help-body"></div>
+  </dialog>
+
+  <dialog id="import-dialog" class="re-dialog">
+    <div class="re-dialog-head"><h2>导入模版</h2><button class="re-icon" data-close>关闭</button></div>
+    <div id="import-body"></div>
+    <div class="re-dialog-actions">
+      <button class="re-btn" data-close>取消</button>
+      <button class="re-btn re-primary" id="import-apply">确认导入</button>
+    </div>
+  </dialog>
+
+  <dialog id="history-dialog" class="re-dialog re-wide">
+    <div class="re-dialog-head"><h2>修改历史</h2><button class="re-icon" data-close>关闭</button></div>
+    <div id="history-body"></div>
+  </dialog>
+
+  <div class="re-toast" id="toast" role="status"></div>
+  <script src="@@APP_ROOT_PATH@@/static/rule-engine/rule-engine.js?v=@@RULE_ENGINE_VERSION@@"></script>
+</body>
+</html>

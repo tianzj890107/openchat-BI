@@ -29,3 +29,24 @@
   `.claude/agents/analysis360.md`、`docs/analysis360.md`、`tests/test_analysis360.py`。
 - 验证：`tests/test_analysis360.py` 非端点用例 34 项通过；`TestHandoffEndpoints` 5 项与
   `test_customer_cockpit_entrypoint.py` 1 项在改动前即因本机 starlette 版本不兼容失败，与本次无关。
+
+### 2026-12-08 规则引擎：业务规则只读展示，执行脚本 / 输出模版迁出代码并可编辑、导入、由 Agent 生成
+
+- 新增规则引擎页面 `/rule-engine`（主服务同一端口，接口 `/api/rule-engine/*`）：按本体列出「业务规则」页全部规则，
+  规则属性只读展示（全部列）并列出引用它的风险 / 问题 / 根因 / 指标；执行脚本（受限 Python `judge(ctx)`）和
+  输出模版（`{{ }}` / `{% if %}` / `{% for %}`）可编辑、校验、试运行、保存、查看修改历史、恢复内置版本。
+  覆盖三个本体：商机获取节点 V3（1117）、销售额／出货量共同问题分析 V4、流程360全局本体 v2.1。
+- 驾驶舱写死在代码中的规则判断和文案迁入规则引擎：「销售额／出货量共同问题分析」卡的 14 个问题
+  （IS01～IS13、DQ01～DQ05）和 11 个根因（RC01～RC06、RC08～RC12）共 25 条规则，「商机获取」风险卡的
+  RK01（BR-A01）、RK06（BR-A06）、RK11（BR-A11）。卡片只准备输入和证据，成立 / 等级 / 文案由规则引擎给出；
+  规则无法运行时显示为“数据不足”并写明原因，不回退到代码判断。迁移前后在随机输入上逐项比对一致
+  （销售额／出货量 400 组、商机 300 组，0 差异）。修改规则后卡片配置摘要随之变化，下一次刷新即生效。
+- 模版导入 / 导出：下载「业务规则 + 执行脚本 + 输出模版」Excel，或在本体工作簿业务规则页加这两列后导入；
+  先预览后导入，只更新两列，本体属性不一致时提示并忽略，错误行不导入。
+- Agent 生成：页面右侧对话框调用 open-claude 新增的 `rule-engine` Agent，以整个本体为上下文（全局本体超长页按
+  清单列出、用工具读取），可读取规则与测试输入、测试脚本、提交草稿；草稿由人应用并保存。
+- 保存内容写入 `dataset/rule_engine/`（`RULE_ENGINE_DIR` 可改），每次保存追加历史；客户交付面默认不开放，
+  `RULE_ENGINE_CUSTOMER=1` 时开放。流程360全局本体暂无运行时调用方，脚本仅可编写、测试与导出。
+- 主要文件：`bi_agent/rule_engine/`、`bi_agent/web/static/rule-engine/`、`.claude/agents/rule-engine.md`、
+  `scripts/build_rule_engine_catalog.py`、`bi_agent/cockpit/{sales_shipment,opportunity_v2}.py`、
+  `bi_agent/web/{app,customer}.py`、`docs/rule-engine.md`、`DEPLOYMENT.md`、`tests/test_rule_engine.py`。

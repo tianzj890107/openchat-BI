@@ -1,0 +1,48 @@
+{
+ "note": "判定 RK06 客户预测不足",
+ "migratedFrom": "bi_agent/cockpit/opportunity_v2.py evaluate()（2026-12-08 迁移）",
+ "sample": {
+  "summary": {
+   "任一口径正缺口客户数": 5,
+   "金额口径": {
+    "缺口客户数": 4,
+    "战略客户数": 1,
+    "客户等级未知数": 0,
+    "目标金额_亿元": 50.0,
+    "进度金额_亿元": 10.0,
+    "剩余预测金额_亿元": 15.0,
+    "缺口金额_亿元": 25.0
+   },
+   "电量口径": {
+    "缺口客户数": 0
+   }
+  },
+  "subject": {
+   "kind": "risk",
+   "code": "RK06",
+   "name": "客户预测不足",
+   "rule": "BR-A06"
+  },
+  "thresholds": {
+   "gapRateHigh": 0.1,
+   "gapRateMedium": 0.05,
+   "signLagExtremePoints": null,
+   "signLagHighPoints": null,
+   "annualCoverageRatio": null,
+   "productGapRate": null,
+   "productRiskAmountHigh": null,
+   "productRiskAmountMedium": null,
+   "impactAmountHigh": null,
+   "focusTrackingRatio": null,
+   "productPendingRatio": null,
+   "otherPendingRatio": 0.3,
+   "stageBandStagesHigh": 2.0,
+   "stageBandAmountHigh": 10.0
+  },
+  "measured": {
+   "date": "2026-11-11",
+   "month": 11
+  }
+ },
+ "sampleSource": "单元测试夹具（tests/test_cockpit_*.py）的一次运行输入"
+}

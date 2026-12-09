@@ -1,0 +1,70 @@
+{
+ "note": "判定 RK11 商机推进超期，影响签单",
+ "migratedFrom": "bi_agent/cockpit/opportunity_v2.py evaluate()（2026-12-08 迁移）",
+ "sample": {
+  "severeHits": [
+   "R13",
+   "R15",
+   "R17"
+  ],
+  "severeTotal": {
+   "count": 300,
+   "records": 358,
+   "amount": 123.456,
+   "energy": 45.6,
+   "stages": 3,
+   "missingAmount": 0,
+   "missingEnergy": 0
+  },
+  "bands": {
+   "R13": {
+    "count": 200,
+    "amount": 100.0,
+    "energy": 20.0,
+    "missingAmount": null,
+    "missingEnergy": null
+   },
+   "R15": {
+    "count": 100,
+    "amount": 50.0,
+    "energy": 10.0,
+    "missingAmount": null,
+    "missingEnergy": null
+   },
+   "R17": {
+    "count": 58,
+    "amount": 29.0,
+    "energy": 5.800000000000001,
+    "missingAmount": null,
+    "missingEnergy": null
+   }
+  },
+  "subject": {
+   "kind": "risk",
+   "code": "RK11",
+   "name": "商机推进超期，影响签单",
+   "rule": "BR-A11"
+  },
+  "thresholds": {
+   "gapRateHigh": 0.1,
+   "gapRateMedium": 0.05,
+   "signLagExtremePoints": null,
+   "signLagHighPoints": null,
+   "annualCoverageRatio": null,
+   "productGapRate": null,
+   "productRiskAmountHigh": null,
+   "productRiskAmountMedium": null,
+   "impactAmountHigh": null,
+   "focusTrackingRatio": null,
+   "productPendingRatio": null,
+   "otherPendingRatio": 0.3,
+   "stageBandStagesHigh": 2.0,
+   "stageBandAmountHigh": 10.0
+  },
+  "measured": {
+   "date": "2026-11-11",
+   "month": 11
+  }
+ },
+ "sampleSource": "单元测试夹具（tests/test_cockpit_*.py）的一次运行输入"
+}
