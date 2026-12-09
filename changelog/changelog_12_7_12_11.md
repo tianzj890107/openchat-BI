@@ -38,3 +38,14 @@
   handoff URL 往返一致、缺 anchor 的激活交接必须 invalid、任意查询串解析不抛异常、
   storage key 稳定且按 handoffId 唯一、会话恢复幂等。
 - 这些性质对应此前真实修复过的问题（预填/交接/缓存失效），失败可复现（固定 LCG 种子）。
+
+### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调
+
+- 新增 `POST /api/cockpit/ai-components/query`。风险卡片组、总结卡片、风险洞察和风险分析
+  共用接口，按组件放置路径、视角、筛选和业务节点精确读取已发布数据。
+- 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。提供 20 组原型
+  联调请求、导入脚本和接口说明，覆盖总裁与产品部视角。
+- 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、
+  `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
+- 验证通过 74 项相关测试，另用独立 PostgreSQL 经导入脚本、真实 HTTP 和查询接口验证了全部
+  20 组原型请求。

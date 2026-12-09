@@ -1,0 +1,1473 @@
+{
+  "requests": [
+    {
+      "request": {
+        "componentType": "ai-risk-cards",
+        "componentId": "ai-risk-cards-x55tkj2z",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-bc6wp3k2",
+            "templateId": "2127598330674642947"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "overview-risks"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-cards",
+        "componentId": "ai-risk-cards-tqr85e6x",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-bc6wp3k2",
+            "templateId": "2127642876896837634"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "overview-risks"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-a5ds22n1",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "growth-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-bw9vmeqd",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "conversion-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-tv3x81b4",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127598330674642949"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "sales-shipment-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-dmhelswb",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127642876896837635"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "sales-shipment-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-w2rksrk1",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127598330674642949"
+          },
+          {
+            "containerId": "ai-risk-analysis-cards-1a6ugwos",
+            "kind": "template",
+            "templateId": "2127294298512916481"
+          },
+          {
+            "containerId": "tab-container-xd4h0sn6",
+            "kind": "tab",
+            "tabId": "tab-0b2kje47",
+            "templateId": "2127654774954491905"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "strategic-customers-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-w2rksrk1",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127642876896837635"
+          },
+          {
+            "containerId": "ai-risk-analysis-cards-kvlojaq0",
+            "kind": "template",
+            "templateId": "2127294298512916481"
+          },
+          {
+            "containerId": "tab-container-xd4h0sn6",
+            "kind": "tab",
+            "tabId": "tab-0b2kje47",
+            "templateId": "2127654774954491905"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "strategic-customers-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-insight-cards",
+        "componentId": "ai-risk-insight-cards-1wsipkbx",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "growth-insight"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-insight-cards",
+        "componentId": "ai-risk-insight-cards-m4pkcay0",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "conversion-insight"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-analysis-cards",
+        "componentId": "ai-risk-analysis-cards-kvlojaq0",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127642876896837635"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        },
+        "node": {
+          "nodeId": "2109840325158682625",
+          "nodeName": "商机"
+        }
+      },
+      "payload": "opportunity-product"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-analysis-cards",
+        "componentId": "ai-risk-analysis-cards-1a6ugwos",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127598330674642949"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        },
+        "node": {
+          "nodeId": "2109840573998350338",
+          "nodeName": "订单"
+        }
+      },
+      "payload": "order"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-analysis-cards",
+        "componentId": "ai-risk-analysis-cards-kvlojaq0",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127642876896837635"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        },
+        "node": {
+          "nodeId": "2109840573998350338",
+          "nodeName": "订单"
+        }
+      },
+      "payload": "order"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-analysis-cards",
+        "componentId": "ai-risk-analysis-cards-1a6ugwos",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127598330674642949"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        },
+        "node": {
+          "nodeId": "2109840696539136002",
+          "nodeName": "交付"
+        }
+      },
+      "payload": "delivery"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-analysis-cards",
+        "componentId": "ai-risk-analysis-cards-kvlojaq0",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127642876896837635"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        },
+        "node": {
+          "nodeId": "2109840696539136002",
+          "nodeName": "交付"
+        }
+      },
+      "payload": "delivery"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-a5ds22n1",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "growth-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-summary-card",
+        "componentId": "ai-summary-card-bw9vmeqd",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "conversion-summary"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-insight-cards",
+        "componentId": "ai-risk-insight-cards-1wsipkbx",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "growth-insight"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-insight-cards",
+        "componentId": "ai-risk-insight-cards-m4pkcay0",
+        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "conversion-insight"
+    },
+    {
+      "request": {
+        "componentType": "ai-risk-analysis-cards",
+        "componentId": "ai-risk-analysis-cards-1a6ugwos",
+        "embedPath": [
+          {
+            "containerId": "tab-container-zm9eyxne",
+            "kind": "tab",
+            "tabId": "tab-1suxx5hd",
+            "templateId": "2127598330674642949"
+          }
+        ],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        },
+        "node": {
+          "nodeId": "2109840325158682625",
+          "nodeName": "商机"
+        }
+      },
+      "payload": "opportunity-president"
+    }
+  ],
+  "payloads": {
+    "overview-risks": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "growth",
+            "title": "增长风险",
+            "formattedValue": "87.8",
+            "unit": "%",
+            "metricLabel": "有效商机覆盖率",
+            "note": "有效商机预测 **79.9GWh**，覆盖年度目标 **87.8%**。建议值 **120%**。",
+            "footerLinkLabel": "查看风险分析",
+            "targetUrl": "/dashboard/release/2127702380372000769?pure=true"
+          },
+          {
+            "id": "conversion",
+            "title": "转化风险",
+            "formattedValue": "96",
+            "unit": "天",
+            "metricLabel": "平均转化周期",
+            "note": "环比增加 **9.1%**；商机获取严重超期 **5.0GWh**。",
+            "footerLinkLabel": "查看风险分析",
+            "targetUrl": "/dashboard/release/2127702524114993154?pure=true"
+          },
+          {
+            "id": "profit",
+            "title": "盈利风险（待开发）",
+            "formattedValue": "--",
+            "unit": "%",
+            "metricLabel": "毛利率连续下降",
+            "note": "8—10月毛利率 --%→--%→--%；红区报价占比 --%，环比上升 --个百分点。"
+          },
+          {
+            "id": "fulfillment",
+            "title": "履约风险（待开发）",
+            "formattedValue": "--",
+            "unit": "%",
+            "metricLabel": "发货计划达成率",
+            "note": "建议值：--%；10月计划外发货占比 --%（建议值：--%）。"
+          },
+          {
+            "id": "cash",
+            "title": "现金风险（待开发）",
+            "formattedValue": "--",
+            "unit": "亿元",
+            "metricLabel": "应收账款金额",
+            "note": "环比增加 --%，已逾期未核销占比 --%。"
+          }
+        ]
+      }
+    },
+    "growth-summary": {
+      "code": 200,
+      "data": {
+        "title": "AI 分析 · 有效商机覆盖率",
+        "content": "市场：有效线索 **2356** 个，金额 **500.0 亿元**、对应 **142.6 GWh**，金额缺口 **457.0 亿元**、电量缺口 **130.4 GWh**。客户：**7** 家战略客户无有效商机，**13** 家已有商机但未进入投标。商机：有效商机预测 **79.9 GWh**，覆盖年度目标 **87.8%**（建议值：**120%**）。推新：系统类占比 **12%**，重点产品商机／订单覆盖率 **42%**，TOP3 型号集中度 **86%**。"
+      }
+    },
+    "conversion-summary": {
+      "code": 200,
+      "data": {
+        "title": "AI 分析 · 平均转化周期",
+        "content": "【商机获取】超期未完成 **2.95** GWh，其中 **1.23** GWh 严重超期。【技术交流】超期未完成 **2.53** GWh。【报价】**1.38** GWh 的报价周期超过 7 天。【方案推动】超期未完成 **2.38** GWh。【投标】按项目数计算的中标率由上期 **60.0%** 降至 **49.0%**（24/49 项），低于目标 **80.0%** 共 **31.0** 个百分点；丢标 **1.01** GWh，弃标 **0.27** GWh。【合同签订】未签合同 **0.71** GWh，重点跟踪签约周期超过上期基数的项目；已签合同满 30 天仍未形成正式订单 **3** 份，涉及 **0.12** GWh／**0.43** 亿元，平均停留 **37.0** 天。"
+      }
+    },
+    "sales-shipment-summary": {
+      "code": 200,
+      "data": {
+        "title": "AI 总结",
+        "content": "【商机】销售额缺口 **127.6** 亿元，出货缺口 **36.4** GWh；商机预测 **79.9** GWh，仅覆盖年度目标 **87.8%**（建议值：120%）；商机转化订单平均周期 **97** 天。\n【订单】平均售价呈波动下降趋势，其中红区订单产品平均售价也环比下降 **2.1%**；10 月发货集中于电芯，PACK 占比回落。\n【交付】1–10 月实际订单电量比销售预测少 **12.4** GWh；**8.4** 亿元待确认（模拟）。"
+      }
+    },
+    "strategic-customers-summary": {
+      "code": 0,
+      "data": {
+        "title": "AI 总结",
+        "content": "当前筛选共 **20** 家客户，目标 **15.00 GWh**，商机预测 **8.27 GWh**，覆盖率 **55.1%**。预测缺口 **6.73 GWh**。\n**7** 家尚无商机。缺口优先关注 S8 (0.80 GWh)、S20 (0.70 GWh)、S15 (0.60 GWh)。未签单商机预测合计 **5.30 GWh**，可逐项确认投标和签约节点。",
+        "datasets": {
+          "table": {
+            "slots": {
+              "tableFields": [
+                {
+                  "identifierCode": "客户",
+                  "label": "客户"
+                },
+                {
+                  "identifierCode": "客户分级",
+                  "label": "客户分级"
+                },
+                {
+                  "identifierCode": "规划目标",
+                  "label": "规划目标"
+                },
+                {
+                  "identifierCode": "已签单商机预测 (GWh／亿元)",
+                  "label": "已签单商机预测 (GWh／亿元)"
+                },
+                {
+                  "identifierCode": "未签单商机预测 (GWh／亿元)",
+                  "label": "未签单商机预测 (GWh／亿元)"
+                },
+                {
+                  "identifierCode": "商机预测合计",
+                  "label": "商机预测合计"
+                },
+                {
+                  "identifierCode": "目标差距",
+                  "label": "目标差距"
+                },
+                {
+                  "identifierCode": "覆盖率 (已签／未签／总)",
+                  "label": "覆盖率 (已签／未签／总)"
+                },
+                {
+                  "identifierCode": "已下单",
+                  "label": "已下单"
+                },
+                {
+                  "identifierCode": "订单缺口",
+                  "label": "订单缺口"
+                },
+                {
+                  "identifierCode": "销售代表",
+                  "label": "销售代表"
+                },
+                {
+                  "identifierCode": "风险提示",
+                  "label": "风险提示"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "客户": "S1",
+                "客户分级": "战略客户",
+                "规划目标": "1.2GWh",
+                "已签单商机预测 (GWh／亿元)": "0.6／2.1",
+                "未签单商机预测 (GWh／亿元)": "0.45／1.58",
+                "商机预测合计": "1.05GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "50.0%／37.5%／87.5%",
+                "已下单": "0.5GWh",
+                "订单缺口": "0.1GWh",
+                "销售代表": "销售代表01",
+                "风险提示": "商机未进入投标",
+                "商机列表": [
+                  {
+                    "商机 ID": "SJ-S1-01",
+                    "客户": "S1",
+                    "项目名称": "整站储能PACK项目",
+                    "所属销售中心": "集成商二部",
+                    "产品类型": "PACK",
+                    "电芯型号": "MB31",
+                    "电量": "0.20GWh",
+                    "预测金额": "7,110万元",
+                    "所处阶段": "P0 商机获取",
+                    "销售代表": "销售代表01"
+                  },
+                  {
+                    "商机 ID": "SJ-S1-02",
+                    "客户": "S1",
+                    "项目名称": "电力储能电芯项目",
+                    "所属销售中心": "集成商三部",
+                    "产品类型": "电芯",
+                    "电芯型号": "LF280K",
+                    "电量": "0.15GWh",
+                    "预测金额": "5,214万元",
+                    "所处阶段": "P1 技术交流",
+                    "销售代表": "销售代表01"
+                  },
+                  {
+                    "商机 ID": "SJ-S1-03",
+                    "客户": "S1",
+                    "项目名称": "工商业储能配套项目",
+                    "所属销售中心": "集成商四部",
+                    "产品类型": "PACK",
+                    "电芯型号": "MB56",
+                    "电量": "0.10GWh",
+                    "预测金额": "3,476万元",
+                    "所处阶段": "P2 方案推动",
+                    "销售代表": "销售代表01"
+                  }
+                ]
+              },
+              {
+                "客户": "S2",
+                "客户分级": "战略客户",
+                "规划目标": "1GWh",
+                "已签单商机预测 (GWh／亿元)": "0.35／1.23",
+                "未签单商机预测 (GWh／亿元)": "0.6／2.1",
+                "商机预测合计": "0.95GWh",
+                "目标差距": "-0.05GWh",
+                "覆盖率 (已签／未签／总)": "12%／21%／33%",
+                "已下单": "0.3GWh",
+                "订单缺口": "0.05GWh",
+                "销售代表": "销售代表02",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S3",
+                "客户分级": "战略客户",
+                "规划目标": "1GWh",
+                "已签单商机预测 (GWh／亿元)": "0.3／1.05",
+                "未签单商机预测 (GWh／亿元)": "0.55／1.93",
+                "商机预测合计": "0.85GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "11%／19%／30%",
+                "已下单": "0.26GWh",
+                "订单缺口": "0.04GWh",
+                "销售代表": "销售代表03",
+                "风险提示": "优先产品部商机未进入投标"
+              },
+              {
+                "客户": "S4",
+                "客户分级": "战略客户",
+                "规划目标": "0.9GWh",
+                "已签单商机预测 (GWh／亿元)": "0.25／0.88",
+                "未签单商机预测 (GWh／亿元)": "0.5／1.75",
+                "商机预测合计": "0.75GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "10%／19%／29%",
+                "已下单": "0.22GWh",
+                "订单缺口": "0.03GWh",
+                "销售代表": "销售代表04",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S5",
+                "客户分级": "战略客户",
+                "规划目标": "0.9GWh",
+                "已签单商机预测 (GWh／亿元)": "0.25／0.88",
+                "未签单商机预测 (GWh／亿元)": "0.45／1.58",
+                "商机预测合计": "0.7GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "10%／18%／28%",
+                "已下单": "0.22GWh",
+                "订单缺口": "0.03GWh",
+                "销售代表": "销售代表05",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S6",
+                "客户分级": "战略客户",
+                "规划目标": "0.8GWh",
+                "已签单商机预测 (GWh／亿元)": "0.2／0.7",
+                "未签单商机预测 (GWh／亿元)": "0.45／1.58",
+                "商机预测合计": "0.65GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "9%／20%／28%",
+                "已下单": "0.17GWh",
+                "订单缺口": "0.03GWh",
+                "销售代表": "销售代表06",
+                "风险提示": "优先产品部商机未进入投标"
+              },
+              {
+                "客户": "S7",
+                "客户分级": "战略客户",
+                "规划目标": "0.8GWh",
+                "已签单商机预测 (GWh／亿元)": "0.2／0.7",
+                "未签单商机预测 (GWh／亿元)": "0.4／1.4",
+                "商机预测合计": "0.6GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "9%／18%／26%",
+                "已下单": "0.17GWh",
+                "订单缺口": "0.03GWh",
+                "销售代表": "销售代表07",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S8",
+                "客户分级": "战略客户",
+                "规划目标": "0.8GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.8GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表08",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S9",
+                "客户分级": "战略客户",
+                "规划目标": "0.8GWh",
+                "已签单商机预测 (GWh／亿元)": "0.18／0.63",
+                "未签单商机预测 (GWh／亿元)": "0.35／1.23",
+                "商机预测合计": "0.53GWh",
+                "目标差距": "-0.27GWh",
+                "覆盖率 (已签／未签／总)": "8%／15%／23%",
+                "已下单": "0.15GWh",
+                "订单缺口": "0.03GWh",
+                "销售代表": "销售代表09",
+                "风险提示": "优先产品部商机未进入投标"
+              },
+              {
+                "客户": "S10",
+                "客户分级": "战略客户",
+                "规划目标": "0.7GWh",
+                "已签单商机预测 (GWh／亿元)": "0.15／0.53",
+                "未签单商机预测 (GWh／亿元)": "0.35／1.23",
+                "商机预测合计": "0.5GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "7%／17%／24%",
+                "已下单": "0.13GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表10",
+                "风险提示": "优先产品部商机未进入投标"
+              },
+              {
+                "客户": "S11",
+                "客户分级": "战略客户",
+                "规划目标": "0.7GWh",
+                "已签单商机预测 (GWh／亿元)": "0.15／0.53",
+                "未签单商机预测 (GWh／亿元)": "0.3／1.05",
+                "商机预测合计": "0.45GWh",
+                "目标差距": "-0.25GWh",
+                "覆盖率 (已签／未签／总)": "7%／15%／22%",
+                "已下单": "0.13GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表11",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S12",
+                "客户分级": "战略客户",
+                "规划目标": "0.7GWh",
+                "已签单商机预测 (GWh／亿元)": "0.12／0.42",
+                "未签单商机预测 (GWh／亿元)": "0.3／1.05",
+                "商机预测合计": "0.42GWh",
+                "目标差距": "-0.28GWh",
+                "覆盖率 (已签／未签／总)": "6%／15%／20%",
+                "已下单": "0.1GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表12",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S13",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0.12／0.42",
+                "未签单商机预测 (GWh／亿元)": "0.3／1.05",
+                "商机预测合计": "0.42GWh",
+                "目标差距": "-0.18GWh",
+                "覆盖率 (已签／未签／总)": "7%／17%／23%",
+                "已下单": "0.1GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表13",
+                "风险提示": "优先产品部商机未进入投标"
+              },
+              {
+                "客户": "S14",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0.1／0.35",
+                "未签单商机预测 (GWh／亿元)": "0.3／1.05",
+                "商机预测合计": "0.4GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "6%／17%／22%",
+                "已下单": "0.08GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表14",
+                "风险提示": "商机未进入投标"
+              },
+              {
+                "客户": "S15",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.6GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表15",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S16",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.6GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表16",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S17",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.6GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表17",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S18",
+                "客户分级": "战略客户",
+                "规划目标": "0.5GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.5GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表18",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S19",
+                "客户分级": "战略客户",
+                "规划目标": "0.5GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.5GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表19",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S20",
+                "客户分级": "战略客户",
+                "规划目标": "0.7GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.7GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表20",
+                "风险提示": "无商机，需限期建立商机"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "growth-insight": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "market",
+            "title": "【市场】",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "risk": "有效线索 **2356** 个，金额 **500.0** 亿元、对应 **142.6** GWh；按年度销售目标至少 3 倍的建议储备，金额缺口 **457.0** 亿元、电量缺口 **130.4** GWh。",
+            "rootCause": "线索金额仅为年度销售目标的 **1.57** 倍，低于 3 倍建议值；重点区域线索覆盖不足，渠道获客未能匹配目标增量。"
+          },
+          {
+            "id": "customer",
+            "title": "【客户】",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "risk": "**7** 家战略客户无有效商机；**13** 家已有商机但未进入投标，影响年度目标覆盖。",
+            "rootCause": "客户关键采购窗口与决策关系覆盖不足，部分客户需求尚未转为可投标方案。"
+          },
+          {
+            "id": "opportunity",
+            "title": "【商机】",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "risk": "有效商机预测 **79.9** GWh，覆盖年度目标 **87.8%**（建议值：**120%**）。",
+            "rootCause": "当前储备即使全部兑现，仍有 **11.1** GWh 缺口。"
+          },
+          {
+            "id": "launch",
+            "title": "【推新】",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "risk": "系统类占比 **12%**，重点产品（MB56、MB31、LF100L）商机／订单覆盖率 **42%**，TOP3 型号集中度 **86%**（阈值：系统类占比＜20%、重点产品覆盖率＜50%、TOP3 型号集中度＞80%）。",
+            "rootCause": "商机与订单向少数型号集中，系统类方案适配、重点产品客户认证进度滞后，导致产品结构与拓展方向不匹配。"
+          }
+        ]
+      }
+    },
+    "conversion-insight": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "opp-acquire",
+            "title": "【商机获取】",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "risk": "超期未完成 **12.0** GWh，其中 **5.0** GWh 严重超期。",
+            "rootCause": "商机获取阶段推进滞后；其中18个项目存在关键需求字段缺失或版本冲突，涉及4.2 GWh，客户需求与预算未同步确认，销售预测更新滞后。"
+          },
+          {
+            "id": "tech-exchange",
+            "title": "【技术交流】",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "risk": "超期未完成 **10.3** GWh。",
+            "rootCause": "12个准入项目超期，涉及6.1 GWh；8个立项项目超期，涉及4.2 GWh，最长超期35天。样品测试排期、资质资料补齐及技术输入影响节点推进。"
+          },
+          {
+            "id": "quote",
+            "title": "【报价】",
+            "level": 2,
+            "levelLabel": "L2（关注）",
+            "confidence": "中",
+            "risk": "**5.6** GWh 的报价周期超过 **7** 天。",
+            "rootCause": "成本测算和例外审批耗时较长，最长超期19天；另有9个项目在30天内改价3次及以上，涉及2.8亿元，缺少相应需求变更记录。"
+          },
+          {
+            "id": "solution-push",
+            "title": "【方案推动】",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "risk": "超期未完成 **9.7** GWh。",
+            "rootCause": "11个项目技术协议超期未签，涉及5.5 GWh；7个项目质保协议超期未签，涉及4.2 GWh。性能承诺、质保责任和信保条件未达成一致。"
+          },
+          {
+            "id": "bid",
+            "title": "【投标】",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "risk": "按项目数计算的中标率由上期**60.0%**降至**49.0%**（**24/49**项），低于目标**80.0%**共**31.0**个百分点；丢标**4.1** GWh，弃标**1.1** GWh。",
+            "rootCause": "中标率环比下降11.0个百分点，报价竞争力、技术方案适配及承诺交期是丢标、弃标的主要影响因素。"
+          },
+          {
+            "id": "contract-sign",
+            "title": "【合同签订】",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "risk": "未签合同**2.3** GWh，重点跟踪签约周期超过上期基数的项目；已签合同满**30**天仍未形成正式订单**3**份，涉及**0.50** GWh / **1.75**亿元，平均停留**37.0**天。",
+            "rootCause": "最终价格与合同条款未达成一致影响签约，订单审批异常影响已签合同转为正式订单。"
+          }
+        ]
+      }
+    },
+    "opportunity-president": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "target",
+            "title": "目标达成风险",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "metric": "销售额缺口 **127.6** 亿元，出货缺口 **36.4** GWh",
+            "templateId": "2127294253386399745",
+            "analysis": [
+              {
+                "label": "产品部",
+                "detail": "AIDC 缺口最大（35.0 亿元，达成率 48.2%），国内电力达成率最低（41.6%）。"
+              },
+              {
+                "label": "区域",
+                "detail": "美洲缺口最大（22.2 亿元，达成率 52.8%），东北达成率最低（66.3%）。"
+              },
+              {
+                "label": "客户",
+                "detail": "S1 战略客户缺口最大（18.8 亿元，达成率 50.5%）。"
+              },
+              {
+                "label": "产品型号",
+                "detail": "MB56 缺口最大（33.0 亿元，达成率 52.9%），LF100 达成率最低（57.1%）。"
+              }
+            ]
+          },
+          {
+            "id": "coverage",
+            "title": "商机覆盖风险",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "metric": "商机预测 **79.9** GWh，仅覆盖年度目标 **87.8%**（建议值：120%）",
+            "templateId": "2127294298512916481",
+            "analysis": [
+              {
+                "label": "客户分级",
+                "detail": "战略客户缺口最大，目标 15.0 GWh，总预测 5.3 GWh，差 9.7 GWh。"
+              },
+              {
+                "label": "客户突破",
+                "detail": "20 家战略客户中，7 家无商机，另有 13 家已有商机但尚未进入投标。"
+              }
+            ]
+          },
+          {
+            "id": "conversion",
+            "title": "商机转化风险",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "metric": "商机转化订单平均周期 **97** 天",
+            "templateId": "2127294376489222145",
+            "analysis": [
+              {
+                "label": "阶段周期",
+                "detail": "商机获取平均 39 天，为最长阶段，其中 5.0 GWh 严重超期。"
+              },
+              {
+                "label": "商机流失",
+                "detail": "商机获取丢单电量最高，为 1.00 GWh，主要涉及客户取消项目或冻结预算。"
+              },
+              {
+                "label": "未签商机",
+                "detail": "TOP5 合计 0.90 GWh。S3 的「非构网型电力储能项目」电量最大，为 0.23 GWh，尚待签约。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "opportunity-product": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "target",
+            "title": "目标达成风险",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "metric": "销售额缺口 **127.6** 亿元，出货缺口 **36.4** GWh",
+            "templateId": "2128368298215309313",
+            "analysis": [
+              {
+                "label": "产品部",
+                "detail": "AIDC 缺口最大（35.0 亿元，达成率 48.2%），国内电力达成率最低（41.6%）。"
+              },
+              {
+                "label": "区域",
+                "detail": "美洲缺口最大（22.2 亿元，达成率 52.8%），东北达成率最低（66.3%）。"
+              },
+              {
+                "label": "客户",
+                "detail": "S1 战略客户缺口最大（18.8 亿元，达成率 50.5%）。"
+              },
+              {
+                "label": "产品型号",
+                "detail": "MB56 缺口最大（33.0 亿元，达成率 52.9%），LF100 达成率最低（57.1%）。"
+              }
+            ]
+          },
+          {
+            "id": "coverage",
+            "title": "商机覆盖风险",
+            "level": 4,
+            "levelLabel": "L4（重大）",
+            "confidence": "中",
+            "metric": "商机预测 **79.9** GWh，仅覆盖年度目标 **87.8%**（建议值：120%）",
+            "templateId": "2127294298512916481",
+            "analysis": [
+              {
+                "label": "客户分级",
+                "detail": "战略客户缺口最大，目标 15.0 GWh，总预测 5.3 GWh，差 9.7 GWh。"
+              },
+              {
+                "label": "客户突破",
+                "detail": "20 家战略客户中，7 家无商机，另有 13 家已有商机但尚未进入投标。"
+              }
+            ]
+          },
+          {
+            "id": "conversion",
+            "title": "商机转化风险",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "metric": "商机转化订单平均周期 **97** 天",
+            "templateId": "2127294376489222145",
+            "analysis": [
+              {
+                "label": "阶段周期",
+                "detail": "商机获取平均 39 天，为最长阶段，其中 5.0 GWh 严重超期。"
+              },
+              {
+                "label": "商机流失",
+                "detail": "商机获取丢单电量最高，为 1.00 GWh，主要涉及客户取消项目或冻结预算。"
+              },
+              {
+                "label": "未签商机",
+                "detail": "TOP5 合计 0.90 GWh。S3 的「非构网型电力储能项目」电量最大，为 0.23 GWh，尚待签约。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "order": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "price",
+            "title": "价格恶化风险",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "metric": "平均售价呈波动下降趋势，其中红区订单产品平均售价也环比下降 **2.1%**",
+            "templateId": "2127294570450616322",
+            "analysis": [
+              {
+                "label": "产品售价",
+                "detail": "1–10 月三款产品降幅居前，LF280K 降幅居产品型号首位。"
+              },
+              {
+                "label": "红区订单",
+                "detail": "红区均价逐月下降；S1 战略客户降幅居大客户样本首位。"
+              },
+              {
+                "label": "大客户量价",
+                "detail": "战略与核心客户样本销售额较 1 月增长，加权均价下降，头部客户降幅最大。"
+              }
+            ]
+          },
+          {
+            "id": "structure",
+            "title": "结构变化风险",
+            "level": 2,
+            "levelLabel": "L2（关注）",
+            "confidence": "中",
+            "metric": "10 月发货集中于电芯，**PACK** 占比回落",
+            "templateId": "2127294461654564866",
+            "analysis": [
+              {
+                "label": "产品结构变化",
+                "detail": "10 月电芯仍是主要出货类型；PACK 占比相对 1 月有所回落。"
+              },
+              {
+                "label": "客户结构变化",
+                "detail": "战略、重要、一般客户发货占比波动；战略客户集中度偏高。"
+              },
+              {
+                "label": "区域结构变化",
+                "detail": "国内发货占比回落，国外占比抬升。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "delivery": {
+      "code": 200,
+      "data": {
+        "items": [
+          {
+            "id": "coordination",
+            "title": "产销协同风险",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "metric": "1–10 月实际订单电量比销售预测少 **12.4** GWh",
+            "templateId": "2127294667360010241",
+            "analysis": [
+              {
+                "label": "订单变动",
+                "detail": "S8 战略客户取消电量最高；S10 战略客户变更电量最高。"
+              },
+              {
+                "label": "计划偏差",
+                "detail": "S1 战略客户缺口最大，少 1.2 GWh。"
+              },
+              {
+                "label": "产能偏差",
+                "detail": "国际电力产品部缺口最大，少 1.5 GWh，销售额达成率 53.4%。"
+              },
+              {
+                "label": "生产偏差",
+                "detail": "MB56、LF668 计划外少发，MB31 计划外多发。"
+              }
+            ]
+          },
+          {
+            "id": "recognition",
+            "title": "收入确认风险",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "metric": "**15.7** 亿元待确认（模拟）",
+            "templateId": "2127294779075297281",
+            "analysis": [
+              {
+                "label": "待确认状态",
+                "detail": "已生产未发货金额最高（8.4 亿元）；已发货未验收、已签合同未成单、已验收未达确认条件分别为 3.1、2.6、1.6 亿元。"
+              },
+              {
+                "label": "待建单合同",
+                "detail": "涉及待建单合同电量与停留天数偏高；头部客户滞留最久。"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
