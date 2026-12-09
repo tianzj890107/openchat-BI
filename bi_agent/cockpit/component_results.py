@@ -67,6 +67,7 @@ class ComponentNode(BaseModel):
 
 
 class ComponentRequest(BaseModel):
+    cardId: Identifier = Field(description="卡片业务 ID，由前端查询和后端发布共用")
     componentType: ComponentType
     componentId: Identifier
     embedPath: list[Placement] = Field(max_length=16)
@@ -83,6 +84,7 @@ class ComponentRequest(BaseModel):
 
     def scope_key(self) -> str:
         return digest({
+            "cardId": self.cardId,
             "componentType": self.componentType,
             "componentId": self.componentId,
             "embedPath": [item.model_dump(exclude_none=True) for item in self.embedPath],

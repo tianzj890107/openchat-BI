@@ -2,6 +2,7 @@
   "requests": [
     {
       "request": {
+        "cardId": "overview-risks",
         "componentType": "ai-risk-cards",
         "componentId": "ai-risk-cards-x55tkj2z",
         "embedPath": [
@@ -35,6 +36,7 @@
     },
     {
       "request": {
+        "cardId": "overview-risks",
         "componentType": "ai-risk-cards",
         "componentId": "ai-risk-cards-tqr85e6x",
         "embedPath": [
@@ -68,6 +70,7 @@
     },
     {
       "request": {
+        "cardId": "growth-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-a5ds22n1",
         "embedPath": [],
@@ -94,6 +97,7 @@
     },
     {
       "request": {
+        "cardId": "conversion-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-bw9vmeqd",
         "embedPath": [],
@@ -120,6 +124,7 @@
     },
     {
       "request": {
+        "cardId": "sales-shipment-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-tv3x81b4",
         "embedPath": [
@@ -153,6 +158,7 @@
     },
     {
       "request": {
+        "cardId": "sales-shipment-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-dmhelswb",
         "embedPath": [
@@ -186,6 +192,7 @@
     },
     {
       "request": {
+        "cardId": "strategic-customers-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-w2rksrk1",
         "embedPath": [
@@ -230,6 +237,7 @@
     },
     {
       "request": {
+        "cardId": "strategic-customers-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-w2rksrk1",
         "embedPath": [
@@ -274,6 +282,7 @@
     },
     {
       "request": {
+        "cardId": "growth-insight",
         "componentType": "ai-risk-insight-cards",
         "componentId": "ai-risk-insight-cards-1wsipkbx",
         "embedPath": [],
@@ -300,6 +309,7 @@
     },
     {
       "request": {
+        "cardId": "conversion-insight",
         "componentType": "ai-risk-insight-cards",
         "componentId": "ai-risk-insight-cards-m4pkcay0",
         "embedPath": [],
@@ -326,6 +336,7 @@
     },
     {
       "request": {
+        "cardId": "opportunity-analysis",
         "componentType": "ai-risk-analysis-cards",
         "componentId": "ai-risk-analysis-cards-kvlojaq0",
         "embedPath": [
@@ -363,6 +374,7 @@
     },
     {
       "request": {
+        "cardId": "order-analysis",
         "componentType": "ai-risk-analysis-cards",
         "componentId": "ai-risk-analysis-cards-1a6ugwos",
         "embedPath": [
@@ -400,6 +412,7 @@
     },
     {
       "request": {
+        "cardId": "order-analysis",
         "componentType": "ai-risk-analysis-cards",
         "componentId": "ai-risk-analysis-cards-kvlojaq0",
         "embedPath": [
@@ -437,6 +450,7 @@
     },
     {
       "request": {
+        "cardId": "delivery-analysis",
         "componentType": "ai-risk-analysis-cards",
         "componentId": "ai-risk-analysis-cards-1a6ugwos",
         "embedPath": [
@@ -474,6 +488,7 @@
     },
     {
       "request": {
+        "cardId": "delivery-analysis",
         "componentType": "ai-risk-analysis-cards",
         "componentId": "ai-risk-analysis-cards-kvlojaq0",
         "embedPath": [
@@ -511,6 +526,7 @@
     },
     {
       "request": {
+        "cardId": "growth-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-a5ds22n1",
         "embedPath": [],
@@ -537,6 +553,7 @@
     },
     {
       "request": {
+        "cardId": "conversion-summary",
         "componentType": "ai-summary-card",
         "componentId": "ai-summary-card-bw9vmeqd",
         "embedPath": [],
@@ -563,6 +580,7 @@
     },
     {
       "request": {
+        "cardId": "growth-insight",
         "componentType": "ai-risk-insight-cards",
         "componentId": "ai-risk-insight-cards-1wsipkbx",
         "embedPath": [],
@@ -589,6 +607,7 @@
     },
     {
       "request": {
+        "cardId": "conversion-insight",
         "componentType": "ai-risk-insight-cards",
         "componentId": "ai-risk-insight-cards-m4pkcay0",
         "embedPath": [],
@@ -615,6 +634,7 @@
     },
     {
       "request": {
+        "cardId": "opportunity-analysis",
         "componentType": "ai-risk-analysis-cards",
         "componentId": "ai-risk-analysis-cards-1a6ugwos",
         "embedPath": [

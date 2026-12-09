@@ -42,10 +42,11 @@
 ### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调
 
 - 新增 `POST /api/cockpit/ai-components/query`。风险卡片组、总结卡片、风险洞察和风险分析
-  共用接口，按组件放置路径、视角、筛选和业务节点精确读取已发布数据。
+  共用接口，按必填的卡片业务 ID（`cardId`）、组件放置路径、视角、筛选和业务节点精确读取
+  已发布数据。同一组件位置可按不同 `cardId` 读取各自的结果。
 - 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。提供 20 组原型
   联调请求、导入脚本和接口说明，覆盖总裁与产品部视角。
 - 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、
   `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
-- 验证通过 74 项相关测试，另用独立 PostgreSQL 经导入脚本、真实 HTTP 和查询接口验证了全部
-  20 组原型请求。
+- 验证通过 75 项相关测试，覆盖同一位置不同卡片 ID 的独立读写，另用独立 PostgreSQL 经导入脚本
+  和真实 HTTP 验证了全部 20 组原型请求。

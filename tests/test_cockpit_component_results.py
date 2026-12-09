@@ -32,6 +32,7 @@ def client(tmp_path):
 def test_fixture_covers_the_documented_component_contract():
     cases = PUBLICATIONS
     assert len(cases) == len({case.request.scope_key() for case in cases}) == 20
+    assert len({case.request.cardId for case in cases}) == 10
     assert {case.request.componentType for case in cases} == {
         "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards",
     }
@@ -74,6 +75,13 @@ def test_invalid_request_uses_component_error_envelope(client):
     assert "node.nodeId" in response.json()["message"]
     request["node"] = node_case.request.node.model_dump()
     request["filters"][0]["value"] = ["2025-02-30", "2025-12-31"]
+    assert client.post(API, json=request).status_code == 422
+
+    request = PUBLICATIONS[0].request.model_dump(mode="json", exclude={"cardId"})
+    response = client.post(API, json=request)
+    assert response.status_code == 422
+    assert "cardId" in response.json()["message"]
+    request["cardId"] = " "
     assert client.post(API, json=request).status_code == 422
 
 
@@ -133,6 +141,7 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres,
 
     original = PUBLICATIONS[0].request.model_dump(mode="json")
     mutations = [
+        lambda body: body.update(cardId="unknown-card"),
         lambda body: body["filters"][0].update(value=["2024-01-01", "2024-12-31"]),
         lambda body: body["viewpoint"].update(value="产品部视角"),
         lambda body: body["embedPath"][0].update(tabId="different-placement"),
@@ -148,6 +157,21 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres,
     order_request["node"]["nodeId"] = "unknown-node"
     assert client.post(API, json=order_request).status_code == 404
     assert conversation_pg.count() == 1
+
+
+def test_postgres_distinguishes_card_ids_at_the_same_location(client, postgres, monkeypatch):
+    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
+    original = next(case for case in PUBLICATIONS if case.request.cardId == "growth-summary")
+    request = original.request.model_dump(mode="json")
+    other = component_results.ComponentPublication(
+        request={**request, "cardId": "growth-summary-extra"},
+        data={"title": "另一张增长卡", "content": "另一张卡的分析内容"},
+    )
+    assert component_results.publish_components(postgres, [original, other], dataset="prototype") == 2
+    for case in (original, other):
+        response = client.post(API, json=case.request.model_dump(mode="json"))
+        assert response.status_code == 200
+        assert response.json()["data"] == case.data
 
 
 def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, postgres, monkeypatch):
