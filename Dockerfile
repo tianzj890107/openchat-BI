@@ -8,10 +8,11 @@
 # 失败，避免静默连到其它环境或用错本体库。
 # ONTOLOGY_APP_ID 两个环境取值相同且非密钥，保留为共享默认值；ONTOLOGY_AUTH_TOKEN
 # 是密钥，只能由各环境注入。
-# 依赖基础镜像（Dockerfile.deps，由 scripts/build_deps_image.sh 构建推送）。
-# 默认指向按当前 lock 哈希打好的依赖镜像；镜像不存在时仍可用
-# --build-arg BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/python:3.13-slim 回退到在线安装。
-ARG BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/eimosp-ontology-agentic-analytics-deps:deps-ee207690b3e8
+# 默认从 SWR 的 python 基础镜像构建，依赖由下面的 lock 层安装：普通 docker build
+# 会缓存这一层，源码改动不再重装依赖。需要连首次构建也免下载时，可改用预装依赖镜像：
+#   docker build -f Dockerfile.deps -t eimosp-deps:deps-ee207690b3e8 .
+#   docker build --build-arg BASE_IMAGE=eimosp-deps:deps-ee207690b3e8 -t <app> .
+ARG BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/python:3.13-slim
 FROM ${BASE_IMAGE}
 
 ENV PYTHONUNBUFFERED=1 \

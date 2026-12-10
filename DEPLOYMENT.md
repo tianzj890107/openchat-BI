@@ -18,10 +18,10 @@ bash scripts/build_deps_image.sh
 # 生成并推送 …/eimosp-ontology-agentic-analytics-deps:deps-<hash>
 ```
 
-- `Dockerfile` 默认 `BASE_IMAGE` 指向按当前 lock 哈希命名的依赖镜像，构建时只复制源码并离线安装本包；
-- lock 变化（升级依赖）时重新执行一次脚本并更新 `Dockerfile` 里的默认 tag；
-- 回退：构建时传 `--build-arg BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/python:3.13-slim`，
-  Dockerfile 会按同一份 lock 在线安装依赖（慢，但可用）。
+- 直接在构建机上 `docker build` 时不需要镜像仓库：默认从 SWR 的 python 镜像构建，依赖层会被本机 Docker 缓存，
+  源码改动后只重跑最后两层；如需连首次构建也免下载，在本机构建依赖镜像并用 `--build-arg BASE_IMAGE=eimosp-deps:<tag>` 指定即可；
+- lock 变化（升级依赖）时重新执行一次脚本，并按新 tag 重新构建依赖镜像；
+- 只有多台构建机/CI 之间需要共享依赖层时，才要把依赖镜像推送到 SWR。
 
 ## 0. 应用信息清单（部署清单）
 
