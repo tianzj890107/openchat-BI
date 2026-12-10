@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -56,6 +57,25 @@ def test_fixture_covers_the_documented_component_contract():
     }
     assert "覆盖年度目标87.8%" in growth_summary["总裁视角"]["content"]
     assert "覆盖年度目标75.6%" in growth_summary["产品部视角"]["content"]
+
+
+def test_plan_deviation_line_uses_prototype_amounts_and_injected_slots():
+    cases = {
+        case.request.viewpoint.value: case.data for case in PUBLICATIONS
+        if case.request.cardId == "order-cancellation-change-trend"
+    }
+    assert set(cases) == {"总裁视角", "产品部视角"}
+    for viewpoint, totals in {"总裁视角": ("51.9", "101.7"), "产品部视角": ("12.7", "25.0")}.items():
+        data = cases[viewpoint]
+        line = data["datasets"]["line"]
+        assert [axis["identifierCode"] for axis in line["slots"]["categoryAxis"]] == ["月份"]
+        assert [axis["identifierCode"] for axis in line["slots"]["valueAxis"]] == ["计划内减量", "计划外增量"]
+        assert [row["月份"] for row in line["rows"]] == [f"{month}月" for month in range(1, 11)]
+        for series, total in zip(("计划内减量", "计划外增量"), totals):
+            cells = [row[series] for row in line["rows"]]
+            assert all(cell["unit"] == "亿元" and cell["value"] > 0 for cell in cells)
+            assert sum(Decimal(str(cell["value"])) for cell in cells).quantize(Decimal("0.1")) == Decimal(total)
+            assert f"本年度累计{series}：{total}亿元" in data["content"]
 
 
 def test_scope_uses_filter_values_and_excludes_display_metadata():
@@ -145,7 +165,7 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres)
         assert request.keys() == {"cardId", "filters", "viewpoint"}
         response = client.post(API, json=request)
         assert response.status_code == 200
-        assert response.json() == {"success": True, "code": 0, "message": "ok", "data": case.data}
+        assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
 
     original = PUBLICATIONS[0].request.model_dump(mode="json")
     mutations = [
@@ -195,7 +215,7 @@ def test_postgres_reads_existing_results_with_the_new_request(client, postgres):
             (Jsonb(older_request), Jsonb(case.data), now))
     response = client.post(API, json=request)
     assert response.status_code == 200
-    assert response.json() == {"success": True, "code": 0, "message": "ok", "data": case.data}
+    assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
     request["filters"][0]["value"] = ["2025-01-01", "2025-12-31"]
     no_result = client.post(API, json=request)
     assert no_result.status_code == 200 and no_result.json()["code"] == 10003
