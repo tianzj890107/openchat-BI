@@ -39,6 +39,15 @@ BUSINESS_CODES = {
 }
 
 
+def _filter_identity(item: ComponentFilter) -> dict:
+    payload = item.model_dump(mode="json")
+    payload.pop("alias", None)
+    code = payload.get("identifierCode")
+    if code in IDENTIFIER_ALIASES:
+        payload["identifierCode"] = IDENTIFIER_ALIASES[code]
+    return payload
+
+
 def business_code(name: str) -> int:
     return BUSINESS_CODES[name]
 
@@ -49,8 +58,16 @@ class FilterOperator(BaseModel):
     type: Identifier
 
 
+# PDT sends its own dimension code ("time") and a display alias; both are
+# normalised here so one published row serves the page and direct callers.
+IDENTIFIER_ALIASES = {"time": "YWLN_D044"}
+
+
 class ComponentFilter(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # `alias` is display metadata from the page; unknown extras are ignored so a
+    # harmless label never turns a read into a 422.
+    model_config = ConfigDict(extra="ignore")
+    alias: str | None = None
     identifierCode: Identifier
     operator: FilterOperator
     value: JsonValue
@@ -81,7 +98,7 @@ class ComponentRequest(BaseModel):
     def scope_key(self) -> str:
         return digest({
             "cardId": self.cardId,
-            "filters": sorted(digest(item.model_dump(mode="json")) for item in self.filters),
+            "filters": sorted(digest(_filter_identity(item)) for item in self.filters),
             "viewpoint": self.viewpoint.value,
         })
 

@@ -265,3 +265,21 @@ def test_empty_filters_stay_unmatched_when_publishes_are_ambiguous_or_absent():
     assert component_results._request_with_published_filters(request, two_variants) is None
     assert component_results._request_with_published_filters(request, []) is None
     assert component_results._request_with_published_filters(request, [{"filters": []}]) is None
+
+
+def test_page_alias_and_time_identifier_match_the_published_scope():
+    page = component_results.ComponentRequest(
+        cardId="overview-risks",
+        filters=[{"alias": "年度", "identifierCode": "time",
+                  "operator": {"code": "BETWEEN", "type": "DATE"},
+                  "value": ["2025-01-01", "2025-12-31"], "valueType": "ABSOLUTE"}],
+        viewpoint=component_results.Viewpoint(value="产品部视角", label="产品部视角"),
+    )
+    stored = component_results.ComponentRequest(
+        cardId="overview-risks",
+        filters=[{"identifierCode": "YWLN_D044",
+                  "operator": {"code": "BETWEEN", "type": "DATE"},
+                  "value": ["2025-01-01", "2025-12-31"], "valueType": "ABSOLUTE"}],
+        viewpoint=component_results.Viewpoint(value="产品部视角"),
+    )
+    assert page.scope_key() == stored.scope_key()

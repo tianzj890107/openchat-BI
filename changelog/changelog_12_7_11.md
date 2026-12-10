@@ -67,3 +67,9 @@
 ## 原型夹具生成器与原型数据落库
 
 - 2026-12-10，原型夹具生成和 PDT 数据恢复的最终状态见 [本周驾驶舱联调记录](changelog_12_7_12_11.md)。
+
+## 卡片读取：接受页面 alias 与 time 维度码
+
+- 2026-12-10，PDT 页面在 filters 里带 `alias` 且年度维度编码为 `time`，此前触发 422（`alias` Extra inputs are not permitted）。
+  `ComponentFilter` 改为忽略未知展示字段，`identifierCode` 的 `time` 归一化为 `YWLN_D044` 后再算 scope，
+  页面请求与已发布数据命中同一行；补纯函数用例。
