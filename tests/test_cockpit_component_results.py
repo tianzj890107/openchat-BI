@@ -43,14 +43,19 @@ def test_fixture_covers_the_documented_component_contract():
         table = case.data["datasets"]["table"]
         rows = table["rows"]
         assert [row["客户"] for row in rows] == [f"S{number}" for number in range(1, 21)]
-        assert len(rows[0]["商机列表"]) == 3
+        assert len(rows[0]["商机列表"]) == 6
         assert table["children"]["slots"]["tableFields"][0]["identifierCode"] == "商机 ID"
     no_opportunity = next(case for case in cases if case.request.cardId == "no-opportunity-summary")
-    assert len(no_opportunity.data["datasets"]["table"]["rows"]) == 7
+    assert len(no_opportunity.data["datasets"]["table"]["rows"]) == 10
     details = [case for case in cases if case.componentType == "table"]
     assert len(details) == 4
     assert all(case.data["slots"]["tableFields"] and len(case.data["rows"]) == 6 for case in details)
-    assert any(case.data.get("title") == "AI 分析 · 有效商机覆盖率" for case in cases)
+    growth_summary = {
+        case.request.viewpoint.value: case.data for case in cases
+        if case.request.cardId == "growth-summary"
+    }
+    assert "覆盖年度目标87.8%" in growth_summary["总裁视角"]["content"]
+    assert "覆盖年度目标75.6%" in growth_summary["产品部视角"]["content"]
 
 
 def test_scope_uses_filter_values_and_excludes_display_metadata():

@@ -1,4 +1,4 @@
-"""Rebuild the prototype fixture from API/AI组件出入参定义.md.
+"""Align documented requests with the complete prototype responses.
 
 Pairing rules (see the incident on 2026-12-10 where a shared pending list let a
 request in section 2 match a response from section 3):
@@ -6,10 +6,10 @@ request in section 2 match a response from section 3):
 * the document is split into per-card units: every ``###`` subsection, plus the
   ``## 1.`` block (首页五类风险) that has no ``###``;
 * requests and responses only pair inside their own unit;
-* one response may serve several requests in the same unit (总裁/产品部视角共用),
-  and that is reported explicitly;
-* unpaired requests, duplicate query scopes, missing ``componentType`` and
-  payloads that do not match the component schema are hard errors.
+* documented examples validate the response shape. The complete prototype
+  fixture provides the rows and copy delivered to the frontend;
+* every prototype scope must match a documented request, including explicitly
+  shared viewpoints. Validation errors block every output path.
 
 Usage:
     python scripts/build_cockpit_prototype_fixture.py --check   # validate only
@@ -26,7 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "API/AI组件出入参定义.md"
 OUT = ROOT / "API/fixtures/cockpit-component-prototype.json"
-VIEWPOINTS = {"总裁视角", "产品部视角"}
+VIEWPOINTS = ("总裁视角", "产品部视角")
+SHARED_VIEWPOINTS = "总裁视角和产品部视角只有viewpoint不一样"
 
 
 def strip_comments(text: str) -> str:
@@ -153,23 +154,35 @@ def check_component(component_type: str, data) -> str | None:
     return None
 
 
-def build(text: str):
+def build(text: str, prototype: dict):
     fixture = {"requests": [], "payloads": {}}
-    errors, shared = [], []
+    errors, notes = [], []
+    complete_cases = {scope_key(case["request"]): case for case in prototype["requests"]}
+    if len(complete_cases) != len(prototype["requests"]):
+        return fixture, ["完整原型样例中存在重复查询范围"], notes
     seen: dict[str, str] = {}
+    accepted = {}
     for title, body in units(text):
         blocks = parse_blocks(body)
         requests = [block for _, block in blocks if "cardId" in block and block.get("success") is not True]
         responses = [block for _, block in blocks if block.get("success") is True]
         if not requests:
             continue
+        if len({request["cardId"] for request in requests}) != 1:
+            errors.append(f"{title}: 同一章节含多个 cardId，无法确认出参归属")
+            continue
+        if len(requests) == 1 and len(responses) == 1 and SHARED_VIEWPOINTS in body:
+            declared_view = (requests[0].get("viewpoint") or {}).get("value")
+            if declared_view in VIEWPOINTS:
+                other_view = next(view for view in VIEWPOINTS if view != declared_view)
+                requests.append({**requests[0], "viewpoint": {"label": other_view, "value": other_view}})
         if not responses:
             errors.append(f"{title}: 有 {len(requests)} 个请求，但没有出参")
             continue
         if len(responses) == 1:
             pairs = [(request, responses[0]) for request in requests]
             if len(requests) > 1:
-                shared.append(f"{title}: {len(requests)} 个请求共用 1 个出参")
+                notes.append(f"{title}: {len(requests)} 个请求共用 1 个出参示例")
         elif len(responses) == len(requests):
             pairs = list(zip(requests, responses))
         else:
@@ -179,44 +192,71 @@ def build(text: str):
             card_id = request.get("cardId", "")
             viewpoint = (request.get("viewpoint") or {}).get("value", "")
             if viewpoint not in VIEWPOINTS:
-                errors.append(f"{title}: {card_id} 的 viewpoint={viewpoint!r} 不在 {sorted(VIEWPOINTS)}")
+                errors.append(f"{title}: {card_id} 的 viewpoint={viewpoint!r} 不在 {VIEWPOINTS}")
                 continue
             key = scope_key(request)
             if key in seen:
                 errors.append(f"{title}: {card_id}/{viewpoint} 与 {seen[key]} 的查询范围重复")
                 continue
             seen[key] = title
-            problem = check_component(request.get("componentType", ""), response.get("data"))
+            complete_case = complete_cases.get(key)
+            if complete_case is None:
+                errors.append(f"{title}: {card_id}/{viewpoint} 缺少相同查询范围的完整原型样例")
+                continue
+            payload_key = complete_case["payload"]
+            complete_payload = prototype["payloads"][payload_key]
+            component_type = complete_payload["componentType"]
+            declared_type = request.get("componentType")
+            if declared_type and declared_type != component_type:
+                errors.append(f"{title}: {card_id}/{viewpoint} 的 componentType 与原型不符"
+                              f"（{declared_type} / {component_type}）")
+                continue
+            if not declared_type:
+                notes.append(f"{title}: {card_id}/{viewpoint} 使用完整原型定义的 {component_type}")
+            problem = check_component(component_type, response.get("data"))
             if problem:
                 errors.append(f"{title}: {card_id}/{viewpoint} 出参结构不符：{problem}")
                 continue
-            payload_key = f"{card_id}-{viewpoint}"
-            fixture["requests"].append({
+            problem = check_component(component_type, complete_payload["data"])
+            if problem:
+                errors.append(f"{title}: {card_id}/{viewpoint} 完整原型结构不符：{problem}")
+                continue
+            if response["data"] != complete_payload["data"]:
+                notes.append(f"{title}: {card_id}/{viewpoint} 保留完整原型出参")
+            accepted[key] = {
                 "request": {name: request[name] for name in ("cardId", "filters", "viewpoint")},
                 "payload": payload_key,
-            })
-            fixture["payloads"][payload_key] = {
-                "componentType": request["componentType"],
-                "data": response["data"],
             }
-    return fixture, errors, shared
+
+    for key in complete_cases.keys() - seen.keys():
+        request = complete_cases[key]["request"]
+        errors.append(f"{request['cardId']}/{request['viewpoint']['value']} 缺少文档入参")
+    fixture["requests"] = [accepted[key] for key in complete_cases if key in accepted]
+    referenced = {case["payload"] for case in fixture["requests"]}
+    fixture["payloads"] = {
+        key: payload for key, payload in prototype["payloads"].items() if key in referenced
+    }
+    return fixture, errors, notes
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true", help="rewrite the fixture")
-    parser.add_argument("--out", help="write the fixture to this path instead of the repo default")
+    parser.add_argument("--out", help="write the validated fixture to this path")
     parser.add_argument("--check", action="store_true", help="validate only (default)")
     args = parser.parse_args()
+    if args.check and (args.write or args.out):
+        parser.error("--check cannot be combined with --write or --out")
     text = DOC.read_text(encoding="utf-8")
-    fixture, errors, shared = build(text)
-    for line in shared:
-        print(f"shared: {line}")
+    prototype = json.loads(OUT.read_text(encoding="utf-8"))
+    fixture, errors, notes = build(text, prototype)
+    for line in notes:
+        print(f"note: {line}")
     for line in errors:
         print(f"error: {line}")
     cards = sorted({item["request"]["cardId"] for item in fixture["requests"]})
     print(f"cases={len(fixture['requests'])} cards={len(cards)} errors={len(errors)}")
-    if errors and not args.out:
+    if errors:
         return 1
     if args.write or args.out:
         target = Path(args.out) if args.out else OUT
