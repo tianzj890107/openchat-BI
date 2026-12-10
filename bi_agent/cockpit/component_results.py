@@ -18,17 +18,10 @@ from .publications import digest
 logger = logging.getLogger(__name__)
 TABLE = "bi_agent_cockpit_component_results"
 ComponentType = Literal[
-    "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards"
+    "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table"
 ]
 Dataset = Literal["prototype", "published"]
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
-
-
-class Placement(BaseModel):
-    containerId: Identifier
-    kind: Identifier
-    templateId: Identifier
-    tabId: Identifier | None = None
 
 
 class FilterOperator(BaseModel):
@@ -61,36 +54,16 @@ class Viewpoint(BaseModel):
     label: str | None = None
 
 
-class ComponentNode(BaseModel):
-    nodeId: Identifier
-    nodeName: str | None = None
-
-
 class ComponentRequest(BaseModel):
     cardId: Identifier = Field(description="卡片业务 ID，由前端查询和后端发布共用")
-    componentType: ComponentType
-    componentId: Identifier
-    embedPath: list[Placement] = Field(max_length=16)
     filters: list[ComponentFilter] = Field(max_length=64)
     viewpoint: Viewpoint
-    node: ComponentNode | None = None
-    description: str | None = None
-
-    @model_validator(mode="after")
-    def require_analysis_node(self):
-        if self.componentType == "ai-risk-analysis-cards" and self.node is None:
-            raise ValueError("风险分析卡必须传 node.nodeId")
-        return self
 
     def scope_key(self) -> str:
         return digest({
             "cardId": self.cardId,
-            "componentType": self.componentType,
-            "componentId": self.componentId,
-            "embedPath": [item.model_dump(exclude_none=True) for item in self.embedPath],
             "filters": sorted(digest(item.model_dump(mode="json")) for item in self.filters),
             "viewpoint": self.viewpoint.value,
-            "nodeId": self.node.nodeId if self.node else None,
         })
 
 
@@ -103,14 +76,20 @@ class ComponentResponse(BaseModel):
 
 class ComponentPublication(BaseModel):
     request: ComponentRequest
+    componentType: ComponentType
     data: dict[str, JsonValue]
-    code: Literal[0, 200] = 200
 
     @model_validator(mode="after")
     def validate_component_data(self):
-        if self.request.componentType == "ai-summary-card":
+        if self.componentType == "ai-summary-card":
             if not isinstance(self.data.get("content"), str):
                 raise ValueError("总结卡须包含字符串 content")
+        elif self.componentType == "table":
+            slots = self.data.get("slots")
+            if not isinstance(slots, dict) or not isinstance(slots.get("tableFields"), list):
+                raise ValueError("明细表须包含 slots.tableFields 数组")
+            if not isinstance(self.data.get("rows"), list):
+                raise ValueError("明细表须包含 rows 数组")
         elif not isinstance(self.data.get("items"), list):
             raise ValueError("卡片组须包含 items 数组")
         return self
@@ -164,7 +143,7 @@ def publish_components(
             WHERE stored.published_at < EXCLUDED.published_at
         """).format(table), [
             (dataset, scope, Jsonb(publication.request.model_dump(mode="json", exclude_none=True)),
-             Jsonb(publication.data), publication.code, timestamp)
+             Jsonb(publication.data), 200, timestamp)
             for scope, publication in zip(scopes, publications)
         ])
         return cur.rowcount
@@ -175,9 +154,26 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
 
     with conversation_pg._connect(config) as conn, conn.cursor() as cur:
         conn.read_only = True
-        cur.execute(sql.SQL("SELECT code, data FROM {} WHERE dataset = %s AND scope_key = %s").format(
-            _table(config)), (dataset, request.scope_key()))
-        return cur.fetchone()
+        table = _table(config)
+        scope = request.scope_key()
+        cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
+            table), (dataset, scope))
+        row = cur.fetchone()
+        if row is not None:
+            return row[0]
+
+        # Earlier releases included placement in the key. Saved results still
+        # carry the card ID and business scope needed to read them safely.
+        cur.execute(sql.SQL("""
+            SELECT request, data FROM {}
+            WHERE dataset = %s AND request ? 'componentId'
+                AND request->>'cardId' = %s AND request->'viewpoint'->>'value' = %s
+            ORDER BY published_at DESC, scope_key
+        """).format(table), (dataset, request.cardId, request.viewpoint.value))
+        for stored_request, data in cur:
+            if ComponentRequest.model_validate(stored_request).scope_key() == scope:
+                return data
+        return None
 
 
 def _failure(code: int, message: str) -> JSONResponse:
@@ -222,11 +218,10 @@ def query_component(request: ComponentRequest):
     if config is None:
         return _failure(503, "卡片结果库未配置")
     try:
-        row = read_component(config, request, dataset)
+        data = read_component(config, request, dataset)
     except Error as exc:
         logger.warning("Cockpit component read failed (%s)", type(exc).__name__)
         return _failure(503, "卡片结果库暂不可用")
-    if row is None:
+    if data is None:
         return _failure(404, "当前组件及筛选范围暂无已发布结果")
-    code, data = row
-    return ComponentResponse(success=True, code=code, message="ok", data=data)
+    return ComponentResponse(success=True, code=200, message="ok", data=data)

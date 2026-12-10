@@ -3,16 +3,6 @@
     {
       "request": {
         "cardId": "overview-risks",
-        "componentType": "ai-risk-cards",
-        "componentId": "ai-risk-cards-x55tkj2z",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-bc6wp3k2",
-            "templateId": "2127598330674642947"
-          }
-        ],
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -37,16 +27,6 @@
     {
       "request": {
         "cardId": "overview-risks",
-        "componentType": "ai-risk-cards",
-        "componentId": "ai-risk-cards-tqr85e6x",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-bc6wp3k2",
-            "templateId": "2127642876896837634"
-          }
-        ],
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -71,9 +51,6 @@
     {
       "request": {
         "cardId": "growth-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-a5ds22n1",
-        "embedPath": [],
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -94,442 +71,10 @@
         }
       },
       "payload": "growth-summary"
-    },
-    {
-      "request": {
-        "cardId": "conversion-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-bw9vmeqd",
-        "embedPath": [],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "conversion-summary"
-    },
-    {
-      "request": {
-        "cardId": "sales-shipment-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-tv3x81b4",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127598330674642949"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "sales-shipment-summary"
-    },
-    {
-      "request": {
-        "cardId": "sales-shipment-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-dmhelswb",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127642876896837635"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        }
-      },
-      "payload": "sales-shipment-summary"
-    },
-    {
-      "request": {
-        "cardId": "strategic-customers-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-w2rksrk1",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127598330674642949"
-          },
-          {
-            "containerId": "ai-risk-analysis-cards-1a6ugwos",
-            "kind": "template",
-            "templateId": "2127294298512916481"
-          },
-          {
-            "containerId": "tab-container-xd4h0sn6",
-            "kind": "tab",
-            "tabId": "tab-0b2kje47",
-            "templateId": "2127654774954491905"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "strategic-customers-summary"
-    },
-    {
-      "request": {
-        "cardId": "strategic-customers-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-w2rksrk1",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127642876896837635"
-          },
-          {
-            "containerId": "ai-risk-analysis-cards-kvlojaq0",
-            "kind": "template",
-            "templateId": "2127294298512916481"
-          },
-          {
-            "containerId": "tab-container-xd4h0sn6",
-            "kind": "tab",
-            "tabId": "tab-0b2kje47",
-            "templateId": "2127654774954491905"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        }
-      },
-      "payload": "strategic-customers-summary"
-    },
-    {
-      "request": {
-        "cardId": "growth-insight",
-        "componentType": "ai-risk-insight-cards",
-        "componentId": "ai-risk-insight-cards-1wsipkbx",
-        "embedPath": [],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "growth-insight"
-    },
-    {
-      "request": {
-        "cardId": "conversion-insight",
-        "componentType": "ai-risk-insight-cards",
-        "componentId": "ai-risk-insight-cards-m4pkcay0",
-        "embedPath": [],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "conversion-insight"
-    },
-    {
-      "request": {
-        "cardId": "opportunity-analysis",
-        "componentType": "ai-risk-analysis-cards",
-        "componentId": "ai-risk-analysis-cards-kvlojaq0",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127642876896837635"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        },
-        "node": {
-          "nodeId": "2109840325158682625",
-          "nodeName": "商机"
-        }
-      },
-      "payload": "opportunity-product"
-    },
-    {
-      "request": {
-        "cardId": "order-analysis",
-        "componentType": "ai-risk-analysis-cards",
-        "componentId": "ai-risk-analysis-cards-1a6ugwos",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127598330674642949"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        },
-        "node": {
-          "nodeId": "2109840573998350338",
-          "nodeName": "订单"
-        }
-      },
-      "payload": "order"
-    },
-    {
-      "request": {
-        "cardId": "order-analysis",
-        "componentType": "ai-risk-analysis-cards",
-        "componentId": "ai-risk-analysis-cards-kvlojaq0",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127642876896837635"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        },
-        "node": {
-          "nodeId": "2109840573998350338",
-          "nodeName": "订单"
-        }
-      },
-      "payload": "order"
-    },
-    {
-      "request": {
-        "cardId": "delivery-analysis",
-        "componentType": "ai-risk-analysis-cards",
-        "componentId": "ai-risk-analysis-cards-1a6ugwos",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127598330674642949"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        },
-        "node": {
-          "nodeId": "2109840696539136002",
-          "nodeName": "交付"
-        }
-      },
-      "payload": "delivery"
-    },
-    {
-      "request": {
-        "cardId": "delivery-analysis",
-        "componentType": "ai-risk-analysis-cards",
-        "componentId": "ai-risk-analysis-cards-kvlojaq0",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127642876896837635"
-          }
-        ],
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2025-01-01",
-              "2025-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        },
-        "node": {
-          "nodeId": "2109840696539136002",
-          "nodeName": "交付"
-        }
-      },
-      "payload": "delivery"
     },
     {
       "request": {
         "cardId": "growth-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-a5ds22n1",
-        "embedPath": [],
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -554,9 +99,30 @@
     {
       "request": {
         "cardId": "conversion-summary",
-        "componentType": "ai-summary-card",
-        "componentId": "ai-summary-card-bw9vmeqd",
-        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "conversion-summary"
+    },
+    {
+      "request": {
+        "cardId": "conversion-summary",
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -580,10 +146,847 @@
     },
     {
       "request": {
+        "cardId": "sales-shipment-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "sales-shipment-summary"
+    },
+    {
+      "request": {
+        "cardId": "sales-shipment-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "sales-shipment-summary"
+    },
+    {
+      "request": {
+        "cardId": "strategic-customers-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "strategic-customers-summary"
+    },
+    {
+      "request": {
+        "cardId": "strategic-customers-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "strategic-customers-summary"
+    },
+    {
+      "request": {
+        "cardId": "key-customers-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "key-customers-summary"
+    },
+    {
+      "request": {
+        "cardId": "key-customers-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "key-customers-summary"
+    },
+    {
+      "request": {
+        "cardId": "no-opportunity-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "no-opportunity-summary"
+    },
+    {
+      "request": {
+        "cardId": "no-opportunity-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "no-opportunity-summary"
+    },
+    {
+      "request": {
+        "cardId": "average-price-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "average-price-trend"
+    },
+    {
+      "request": {
+        "cardId": "average-price-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "average-price-trend"
+    },
+    {
+      "request": {
+        "cardId": "red-zone-average-price-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "red-zone-average-price-trend"
+    },
+    {
+      "request": {
+        "cardId": "red-zone-average-price-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "red-zone-average-price-trend"
+    },
+    {
+      "request": {
+        "cardId": "key-customer-sales-price-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "key-customer-sales-price-trend"
+    },
+    {
+      "request": {
+        "cardId": "key-customer-sales-price-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "key-customer-sales-price-trend"
+    },
+    {
+      "request": {
+        "cardId": "product-mix-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "product-mix-summary"
+    },
+    {
+      "request": {
+        "cardId": "product-mix-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "product-mix-summary"
+    },
+    {
+      "request": {
+        "cardId": "customer-mix-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "customer-mix-summary"
+    },
+    {
+      "request": {
+        "cardId": "customer-mix-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "customer-mix-summary"
+    },
+    {
+      "request": {
+        "cardId": "regional-sales-mix-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "regional-sales-mix-summary"
+    },
+    {
+      "request": {
+        "cardId": "regional-sales-mix-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "regional-sales-mix-summary-product"
+    },
+    {
+      "request": {
+        "cardId": "order-cancellation-change-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "order-cancellation-change-trend"
+    },
+    {
+      "request": {
+        "cardId": "order-cancellation-change-trend",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "order-cancellation-change-trend"
+    },
+    {
+      "request": {
+        "cardId": "plan-deviation-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "plan-deviation-summary"
+    },
+    {
+      "request": {
+        "cardId": "plan-deviation-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "plan-deviation-summary"
+    },
+    {
+      "request": {
+        "cardId": "capacity-deviation-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "capacity-deviation-summary"
+    },
+    {
+      "request": {
+        "cardId": "capacity-deviation-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "capacity-deviation-summary"
+    },
+    {
+      "request": {
+        "cardId": "production-deviation-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "production-deviation-summary"
+    },
+    {
+      "request": {
+        "cardId": "production-deviation-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "production-deviation-summary"
+    },
+    {
+      "request": {
+        "cardId": "top5-pending-orders-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "top5-pending-orders-summary"
+    },
+    {
+      "request": {
+        "cardId": "top5-pending-orders-summary",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "top5-pending-orders-summary"
+    },
+    {
+      "request": {
+        "cardId": "opportunity-conversion-details",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "opportunity-conversion-details"
+    },
+    {
+      "request": {
+        "cardId": "opportunity-conversion-details",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "opportunity-conversion-details"
+    },
+    {
+      "request": {
+        "cardId": "opportunity-loss-details",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "opportunity-loss-details"
+    },
+    {
+      "request": {
+        "cardId": "opportunity-loss-details",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "opportunity-loss-details"
+    },
+    {
+      "request": {
         "cardId": "growth-insight",
-        "componentType": "ai-risk-insight-cards",
-        "componentId": "ai-risk-insight-cards-1wsipkbx",
-        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "growth-insight"
+    },
+    {
+      "request": {
+        "cardId": "growth-insight",
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -608,9 +1011,30 @@
     {
       "request": {
         "cardId": "conversion-insight",
-        "componentType": "ai-risk-insight-cards",
-        "componentId": "ai-risk-insight-cards-m4pkcay0",
-        "embedPath": [],
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "conversion-insight"
+    },
+    {
+      "request": {
+        "cardId": "conversion-insight",
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -635,16 +1059,6 @@
     {
       "request": {
         "cardId": "opportunity-analysis",
-        "componentType": "ai-risk-analysis-cards",
-        "componentId": "ai-risk-analysis-cards-1a6ugwos",
-        "embedPath": [
-          {
-            "containerId": "tab-container-zm9eyxne",
-            "kind": "tab",
-            "tabId": "tab-1suxx5hd",
-            "templateId": "2127598330674642949"
-          }
-        ],
         "filters": [
           {
             "identifierCode": "YWLN_D044",
@@ -662,18 +1076,134 @@
         "viewpoint": {
           "label": "总裁视角",
           "value": "总裁视角"
-        },
-        "node": {
-          "nodeId": "2109840325158682625",
-          "nodeName": "商机"
         }
       },
-      "payload": "opportunity-president"
+      "payload": "opportunity-analysis"
+    },
+    {
+      "request": {
+        "cardId": "opportunity-analysis",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "opportunity-analysis-product"
+    },
+    {
+      "request": {
+        "cardId": "order-analysis",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "order-analysis"
+    },
+    {
+      "request": {
+        "cardId": "order-analysis",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "order-analysis-product"
+    },
+    {
+      "request": {
+        "cardId": "delivery-analysis",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "delivery-analysis"
+    },
+    {
+      "request": {
+        "cardId": "delivery-analysis",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2025-01-01",
+              "2025-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "delivery-analysis"
     }
   ],
   "payloads": {
     "overview-risks": {
-      "code": 200,
+      "componentType": "ai-risk-cards",
       "data": {
         "items": [
           {
@@ -724,28 +1254,28 @@
       }
     },
     "growth-summary": {
-      "code": 200,
+      "componentType": "ai-summary-card",
       "data": {
         "title": "AI 分析 · 有效商机覆盖率",
         "content": "市场：有效线索 **2356** 个，金额 **500.0 亿元**、对应 **142.6 GWh**，金额缺口 **457.0 亿元**、电量缺口 **130.4 GWh**。客户：**7** 家战略客户无有效商机，**13** 家已有商机但未进入投标。商机：有效商机预测 **79.9 GWh**，覆盖年度目标 **87.8%**（建议值：**120%**）。推新：系统类占比 **12%**，重点产品商机／订单覆盖率 **42%**，TOP3 型号集中度 **86%**。"
       }
     },
     "conversion-summary": {
-      "code": 200,
+      "componentType": "ai-summary-card",
       "data": {
         "title": "AI 分析 · 平均转化周期",
         "content": "【商机获取】超期未完成 **2.95** GWh，其中 **1.23** GWh 严重超期。【技术交流】超期未完成 **2.53** GWh。【报价】**1.38** GWh 的报价周期超过 7 天。【方案推动】超期未完成 **2.38** GWh。【投标】按项目数计算的中标率由上期 **60.0%** 降至 **49.0%**（24/49 项），低于目标 **80.0%** 共 **31.0** 个百分点；丢标 **1.01** GWh，弃标 **0.27** GWh。【合同签订】未签合同 **0.71** GWh，重点跟踪签约周期超过上期基数的项目；已签合同满 30 天仍未形成正式订单 **3** 份，涉及 **0.12** GWh／**0.43** 亿元，平均停留 **37.0** 天。"
       }
     },
     "sales-shipment-summary": {
-      "code": 200,
+      "componentType": "ai-summary-card",
       "data": {
         "title": "AI 总结",
         "content": "【商机】销售额缺口 **127.6** 亿元，出货缺口 **36.4** GWh；商机预测 **79.9** GWh，仅覆盖年度目标 **87.8%**（建议值：120%）；商机转化订单平均周期 **97** 天。\n【订单】平均售价呈波动下降趋势，其中红区订单产品平均售价也环比下降 **2.1%**；10 月发货集中于电芯，PACK 占比回落。\n【交付】1–10 月实际订单电量比销售预测少 **12.4** GWh；**8.4** 亿元待确认（模拟）。"
       }
     },
     "strategic-customers-summary": {
-      "code": 0,
+      "componentType": "ai-summary-card",
       "data": {
         "title": "AI 总结",
         "content": "当前筛选共 **20** 家客户，目标 **15.00 GWh**，商机预测 **8.27 GWh**，覆盖率 **55.1%**。预测缺口 **6.73 GWh**。\n**7** 家尚无商机。缺口优先关注 S8 (0.80 GWh)、S20 (0.70 GWh)、S15 (0.60 GWh)。未签单商机预测合计 **5.30 GWh**，可逐项确认投标和签约节点。",
@@ -803,6 +1333,52 @@
                 }
               ]
             },
+            "children": {
+              "slots": {
+                "tableFields": [
+                  {
+                    "identifierCode": "商机 ID",
+                    "label": "商机 ID"
+                  },
+                  {
+                    "identifierCode": "客户",
+                    "label": "客户"
+                  },
+                  {
+                    "identifierCode": "项目名称",
+                    "label": "项目名称"
+                  },
+                  {
+                    "identifierCode": "所属销售中心",
+                    "label": "所属销售中心"
+                  },
+                  {
+                    "identifierCode": "产品类型",
+                    "label": "产品类型"
+                  },
+                  {
+                    "identifierCode": "电芯型号",
+                    "label": "电芯型号"
+                  },
+                  {
+                    "identifierCode": "电量",
+                    "label": "电量"
+                  },
+                  {
+                    "identifierCode": "预测金额",
+                    "label": "预测金额"
+                  },
+                  {
+                    "identifierCode": "所处阶段",
+                    "label": "所处阶段"
+                  },
+                  {
+                    "identifierCode": "销售代表",
+                    "label": "销售代表"
+                  }
+                ]
+              }
+            },
             "rows": [
               {
                 "客户": "S1",
@@ -815,7 +1391,7 @@
                 "覆盖率 (已签／未签／总)": "50.0%／37.5%／87.5%",
                 "已下单": "0.5GWh",
                 "订单缺口": "0.1GWh",
-                "销售代表": "销售代表01",
+                "销售代表": "销售代表示例01",
                 "风险提示": "商机未进入投标",
                 "商机列表": [
                   {
@@ -828,7 +1404,7 @@
                     "电量": "0.20GWh",
                     "预测金额": "7,110万元",
                     "所处阶段": "P0 商机获取",
-                    "销售代表": "销售代表01"
+                    "销售代表": "销售代表示例01"
                   },
                   {
                     "商机 ID": "SJ-S1-02",
@@ -840,7 +1416,7 @@
                     "电量": "0.15GWh",
                     "预测金额": "5,214万元",
                     "所处阶段": "P1 技术交流",
-                    "销售代表": "销售代表01"
+                    "销售代表": "销售代表示例01"
                   },
                   {
                     "商机 ID": "SJ-S1-03",
@@ -852,7 +1428,7 @@
                     "电量": "0.10GWh",
                     "预测金额": "3,476万元",
                     "所处阶段": "P2 方案推动",
-                    "销售代表": "销售代表01"
+                    "销售代表": "销售代表示例01"
                   }
                 ]
               },
@@ -1127,8 +1703,2748 @@
         }
       }
     },
+    "key-customers-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 总结",
+        "content": "当前筛选共 **10** 家客户，目标 **3.5 GWh**，商机预测 **1.72 GWh**，覆盖率 **49.1%**。预测缺口 **1.78 GWh**。\n全部客户均有商机但尚未进入投标。缺口优先关注 K5 (0.24 GWh)、K8 (0.22 GWh)、K2 (0.2 GWh)。未签单商机预测合计 **1.07 GWh**，可逐项确认投标和签约节点。",
+        "datasets": {
+          "table": {
+            "slots": {
+              "tableFields": [
+                {
+                  "identifierCode": "客户",
+                  "label": "客户"
+                },
+                {
+                  "identifierCode": "客户分级",
+                  "label": "客户分级"
+                },
+                {
+                  "identifierCode": "规划目标",
+                  "label": "规划目标"
+                },
+                {
+                  "identifierCode": "已签单商机预测 (GWh／亿元)",
+                  "label": "已签单商机预测 (GWh／亿元)"
+                },
+                {
+                  "identifierCode": "未签单商机预测 (GWh／亿元)",
+                  "label": "未签单商机预测 (GWh／亿元)"
+                },
+                {
+                  "identifierCode": "商机预测合计",
+                  "label": "商机预测合计"
+                },
+                {
+                  "identifierCode": "目标差距",
+                  "label": "目标差距"
+                },
+                {
+                  "identifierCode": "覆盖率 (已签／未签／总)",
+                  "label": "覆盖率 (已签／未签／总)"
+                },
+                {
+                  "identifierCode": "已下单",
+                  "label": "已下单"
+                },
+                {
+                  "identifierCode": "订单缺口",
+                  "label": "订单缺口"
+                },
+                {
+                  "identifierCode": "销售代表",
+                  "label": "销售代表"
+                },
+                {
+                  "identifierCode": "风险提示",
+                  "label": "风险提示"
+                }
+              ]
+            },
+            "children": {
+              "slots": {
+                "tableFields": [
+                  {
+                    "identifierCode": "商机 ID",
+                    "label": "商机 ID"
+                  },
+                  {
+                    "identifierCode": "客户",
+                    "label": "客户"
+                  },
+                  {
+                    "identifierCode": "项目名称",
+                    "label": "项目名称"
+                  },
+                  {
+                    "identifierCode": "所属销售中心",
+                    "label": "所属销售中心"
+                  },
+                  {
+                    "identifierCode": "产品类型",
+                    "label": "产品类型"
+                  },
+                  {
+                    "identifierCode": "电芯型号",
+                    "label": "电芯型号"
+                  },
+                  {
+                    "identifierCode": "电量",
+                    "label": "电量"
+                  },
+                  {
+                    "identifierCode": "预测金额",
+                    "label": "预测金额"
+                  },
+                  {
+                    "identifierCode": "所处阶段",
+                    "label": "所处阶段"
+                  },
+                  {
+                    "identifierCode": "销售代表",
+                    "label": "销售代表"
+                  }
+                ]
+              }
+            },
+            "rows": [
+              {
+                "客户": "K1",
+                "客户分级": "重点客户",
+                "规划目标": "0.5GWh",
+                "已签单商机预测 (GWh／亿元)": "0.15／0.53",
+                "未签单商机预测 (GWh／亿元)": "0.2／0.70",
+                "商机预测合计": "0.35GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "30.0%／40.0%／70.0%",
+                "已下单": "0.13GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表示例01",
+                "风险提示": "商机未进入投标",
+                "商机列表": [
+                  {
+                    "商机 ID": "SJ-K1-01",
+                    "客户": "K1",
+                    "项目名称": "整站储能PACK项目",
+                    "所属销售中心": "集成商二部",
+                    "产品类型": "PACK",
+                    "电芯型号": "MB31",
+                    "电量": "0.09GWh",
+                    "预测金额": "3,200万元",
+                    "所处阶段": "P0 商机获取",
+                    "销售代表": "销售代表示例01"
+                  },
+                  {
+                    "商机 ID": "SJ-K1-02",
+                    "客户": "K1",
+                    "项目名称": "电力储能电芯项目",
+                    "所属销售中心": "集成商三部",
+                    "产品类型": "电芯",
+                    "电芯型号": "LF280K",
+                    "电量": "0.07GWh",
+                    "预测金额": "2,300万元",
+                    "所处阶段": "P1 技术交流",
+                    "销售代表": "销售代表示例01"
+                  },
+                  {
+                    "商机 ID": "SJ-K1-03",
+                    "客户": "K1",
+                    "项目名称": "工商业储能配套项目",
+                    "所属销售中心": "集成商四部",
+                    "产品类型": "PACK",
+                    "电芯型号": "MB56",
+                    "电量": "0.04GWh",
+                    "预测金额": "1,500万元",
+                    "所处阶段": "P2 方案推动",
+                    "销售代表": "销售代表示例01"
+                  }
+                ]
+              },
+              {
+                "客户": "K2",
+                "客户分级": "重点客户",
+                "规划目标": "0.5GWh",
+                "已签单商机预测 (GWh／亿元)": "0.12／0.42",
+                "未签单商机预测 (GWh／亿元)": "0.18／0.63",
+                "商机预测合计": "0.3GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "24%／36%／60%",
+                "已下单": "0.1GWh",
+                "订单缺口": "0.02GWh",
+                "销售代表": "销售代表示例02",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K3",
+                "客户分级": "重点客户",
+                "规划目标": "0.4GWh",
+                "已签单商机预测 (GWh／亿元)": "0.1／0.35",
+                "未签单商机预测 (GWh／亿元)": "0.15／0.53",
+                "商机预测合计": "0.25GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "25%／38%／63%",
+                "已下单": "0.09GWh",
+                "订单缺口": "0.01GWh",
+                "销售代表": "销售代表示例03",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K4",
+                "客户分级": "重点客户",
+                "规划目标": "0.4GWh",
+                "已签单商机预测 (GWh／亿元)": "0.08／0.28",
+                "未签单商机预测 (GWh／亿元)": "0.12／0.42",
+                "商机预测合计": "0.2GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "20%／30%／50%",
+                "已下单": "0.07GWh",
+                "订单缺口": "0.01GWh",
+                "销售代表": "销售代表示例04",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K5",
+                "客户分级": "重点客户",
+                "规划目标": "0.4GWh",
+                "已签单商机预测 (GWh／亿元)": "0.06／0.21",
+                "未签单商机预测 (GWh／亿元)": "0.1／0.35",
+                "商机预测合计": "0.16GWh",
+                "目标差距": "-0.24GWh",
+                "覆盖率 (已签／未签／总)": "15%／25%／40%",
+                "已下单": "0.05GWh",
+                "订单缺口": "0.01GWh",
+                "销售代表": "销售代表示例05",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K6",
+                "客户分级": "重点客户",
+                "规划目标": "0.3GWh",
+                "已签单商机预测 (GWh／亿元)": "0.05／0.18",
+                "未签单商机预测 (GWh／亿元)": "0.08／0.28",
+                "商机预测合计": "0.13GWh",
+                "目标差距": "-0.17GWh",
+                "覆盖率 (已签／未签／总)": "17%／27%／43%",
+                "已下单": "0.04GWh",
+                "订单缺口": "0.01GWh",
+                "销售代表": "销售代表示例06",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K7",
+                "客户分级": "重点客户",
+                "规划目标": "0.3GWh",
+                "已签单商机预测 (GWh／亿元)": "0.04／0.14",
+                "未签单商机预测 (GWh／亿元)": "0.06／0.21",
+                "商机预测合计": "0.1GWh",
+                "目标差距": "-0.2GWh",
+                "覆盖率 (已签／未签／总)": "13%／20%／33%",
+                "已下单": "0.03GWh",
+                "订单缺口": "0.01GWh",
+                "销售代表": "销售代表示例07",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K8",
+                "客户分级": "重点客户",
+                "规划目标": "0.3GWh",
+                "已签单商机预测 (GWh／亿元)": "0.03／0.11",
+                "未签单商机预测 (GWh／亿元)": "0.05／0.18",
+                "商机预测合计": "0.08GWh",
+                "目标差距": "-0.22GWh",
+                "覆盖率 (已签／未签／总)": "10%／17%／27%",
+                "已下单": "0.02GWh",
+                "订单缺口": "0.01GWh",
+                "销售代表": "销售代表示例08",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K9",
+                "客户分级": "重点客户",
+                "规划目标": "0.2GWh",
+                "已签单商机预测 (GWh／亿元)": "0.02／0.07",
+                "未签单商机预测 (GWh／亿元)": "0.03／0.11",
+                "商机预测合计": "0.05GWh",
+                "目标差距": "-0.15GWh",
+                "覆盖率 (已签／未签／总)": "10%／15%／25%",
+                "已下单": "0.02GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表示例09",
+                "风险提示": "按产品部跟踪存量与新增商机"
+              },
+              {
+                "客户": "K10",
+                "客户分级": "重点客户",
+                "规划目标": "0.2GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0.1／0.35",
+                "商机预测合计": "0.1GWh",
+                "目标差距": "-0.1GWh",
+                "覆盖率 (已签／未签／总)": "0%／50%／50%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表示例10",
+                "风险提示": "仅有未签单商机，需推进进入投标"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "no-opportunity-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 总结",
+        "content": "当前筛选共 **7** 家客户，目标 **4.30 GWh**，商机预测 **0.00 GWh**，覆盖率 **0.0%**。预测缺口 **4.30 GWh**。\n**7** 家尚无商机。缺口优先关注 S8 (0.80 GWh)、S20 (0.70 GWh)、S15 (0.60 GWh)。",
+        "datasets": {
+          "table": {
+            "slots": {
+              "tableFields": [
+                {
+                  "identifierCode": "客户",
+                  "label": "客户"
+                },
+                {
+                  "identifierCode": "客户分级",
+                  "label": "客户分级"
+                },
+                {
+                  "identifierCode": "规划目标",
+                  "label": "规划目标"
+                },
+                {
+                  "identifierCode": "已签单商机预测 (GWh／亿元)",
+                  "label": "已签单商机预测 (GWh／亿元)"
+                },
+                {
+                  "identifierCode": "未签单商机预测 (GWh／亿元)",
+                  "label": "未签单商机预测 (GWh／亿元)"
+                },
+                {
+                  "identifierCode": "商机预测合计",
+                  "label": "商机预测合计"
+                },
+                {
+                  "identifierCode": "目标差距",
+                  "label": "目标差距"
+                },
+                {
+                  "identifierCode": "覆盖率 (已签／未签／总)",
+                  "label": "覆盖率 (已签／未签／总)"
+                },
+                {
+                  "identifierCode": "已下单",
+                  "label": "已下单"
+                },
+                {
+                  "identifierCode": "订单缺口",
+                  "label": "订单缺口"
+                },
+                {
+                  "identifierCode": "销售代表",
+                  "label": "销售代表"
+                },
+                {
+                  "identifierCode": "风险提示",
+                  "label": "风险提示"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "客户": "S8",
+                "客户分级": "战略客户",
+                "规划目标": "0.8GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.8GWh",
+                "覆盖率 (已签／未签／总)": "0.0%／0.0%／0.0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表示例11",
+                "风险提示": "无商机"
+              },
+              {
+                "客户": "S15",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.6GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表15",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S16",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.6GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表16",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S17",
+                "客户分级": "战略客户",
+                "规划目标": "0.6GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.6GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表17",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S18",
+                "客户分级": "战略客户",
+                "规划目标": "0.5GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.5GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表18",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S19",
+                "客户分级": "战略客户",
+                "规划目标": "0.5GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.5GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表19",
+                "风险提示": "无商机，需限期建立商机"
+              },
+              {
+                "客户": "S20",
+                "客户分级": "战略客户",
+                "规划目标": "0.7GWh",
+                "已签单商机预测 (GWh／亿元)": "0／0",
+                "未签单商机预测 (GWh／亿元)": "0／0",
+                "商机预测合计": "0GWh",
+                "目标差距": "-0.7GWh",
+                "覆盖率 (已签／未签／总)": "0%／0%／0%",
+                "已下单": "0GWh",
+                "订单缺口": "0GWh",
+                "销售代表": "销售代表20",
+                "风险提示": "无商机，需限期建立商机"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "average-price-trend": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "按 10 月相对 1 月的降幅比较，以下三个型号降幅最大（示例数据）。\n**LF280K 降 22.0%**，平均售价由 0.422 降至 0.329 元／Wh，减少 0.093 元／Wh。\n**MB31 降 18.7%**，平均售价由 0.461 降至 0.375 元／Wh，减少 0.086 元／Wh。\n**MB56 降 16.5%**，平均售价由 0.515 降至 0.430 元／Wh，减少 0.085 元／Wh。",
+        "datasets": {
+          "line": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "month",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "price",
+                  "label": "产品平均售价",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "month": "1月",
+                "price": {
+                  "value": 0.45,
+                  "unit": "元／Wh",
+                  "formatValue": "0.450"
+                }
+              },
+              {
+                "month": "2月",
+                "price": {
+                  "value": 0.427,
+                  "unit": "元／Wh",
+                  "formatValue": "0.427"
+                }
+              },
+              {
+                "month": "3月",
+                "price": {
+                  "value": 0.448,
+                  "unit": "元／Wh",
+                  "formatValue": "0.448"
+                }
+              },
+              {
+                "month": "4月",
+                "price": {
+                  "value": 0.406,
+                  "unit": "元／Wh",
+                  "formatValue": "0.406"
+                }
+              },
+              {
+                "month": "5月",
+                "price": {
+                  "value": 0.431,
+                  "unit": "元／Wh",
+                  "formatValue": "0.431"
+                }
+              },
+              {
+                "month": "6月",
+                "price": {
+                  "value": 0.395,
+                  "unit": "元／Wh",
+                  "formatValue": "0.395"
+                }
+              },
+              {
+                "month": "7月",
+                "price": {
+                  "value": 0.413,
+                  "unit": "元／Wh",
+                  "formatValue": "0.413"
+                }
+              },
+              {
+                "month": "8月",
+                "price": {
+                  "value": 0.379,
+                  "unit": "元／Wh",
+                  "formatValue": "0.379"
+                }
+              },
+              {
+                "month": "9月",
+                "price": {
+                  "value": 0.394,
+                  "unit": "元／Wh",
+                  "formatValue": "0.394"
+                }
+              },
+              {
+                "month": "10月",
+                "price": {
+                  "value": 0.377,
+                  "unit": "元／Wh",
+                  "formatValue": "0.377"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "red-zone-average-price-trend": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "**按产品型号** MB56 平均售价从 1 月到 10 月逐月下降，由 0.515 降至 0.430 元／Wh，降幅 16.5%。LF280K 从 6 月到 10 月逐月下降 14.1%，红区订单电量占比从 1 月的 10.5% 升至 10 月的 23.8%。\n**按客户** S1 战略客户 的订单均价从 1 月到 10 月逐月下降，由 0.451 降至 0.341 元／Wh，降幅 24.4%。K1 核心客户 的订单均价从 1 月到 10 月逐月下降，由 0.438 降至 0.350 元／Wh，降幅 20.1%。",
+        "datasets": {
+          "line": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "month",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "price",
+                  "label": "红区订单产品平均售价",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "month": "1月",
+                "price": {
+                  "value": 0.422,
+                  "unit": "元／Wh",
+                  "formatValue": "0.422"
+                }
+              },
+              {
+                "month": "2月",
+                "price": {
+                  "value": 0.415,
+                  "unit": "元／Wh",
+                  "formatValue": "0.415"
+                }
+              },
+              {
+                "month": "3月",
+                "price": {
+                  "value": 0.408,
+                  "unit": "元／Wh",
+                  "formatValue": "0.408"
+                }
+              },
+              {
+                "month": "4月",
+                "price": {
+                  "value": 0.398,
+                  "unit": "元／Wh",
+                  "formatValue": "0.398"
+                }
+              },
+              {
+                "month": "5月",
+                "price": {
+                  "value": 0.389,
+                  "unit": "元／Wh",
+                  "formatValue": "0.389"
+                }
+              },
+              {
+                "month": "6月",
+                "price": {
+                  "value": 0.384,
+                  "unit": "元／Wh",
+                  "formatValue": "0.384"
+                }
+              },
+              {
+                "month": "7月",
+                "price": {
+                  "value": 0.378,
+                  "unit": "元／Wh",
+                  "formatValue": "0.378"
+                }
+              },
+              {
+                "month": "8月",
+                "price": {
+                  "value": 0.367,
+                  "unit": "元／Wh",
+                  "formatValue": "0.367"
+                }
+              },
+              {
+                "month": "9月",
+                "price": {
+                  "value": 0.358,
+                  "unit": "元／Wh",
+                  "formatValue": "0.358"
+                }
+              },
+              {
+                "month": "10月",
+                "price": {
+                  "value": 0.349,
+                  "unit": "元／Wh",
+                  "formatValue": "0.349"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "key-customer-sales-price-trend": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "战略与核心客户样本的月销售额由 3.67 增至 4.73 亿元，较 1 月增长 **28.9%**。同期加权平均售价由 0.453 降至 0.370 元／Wh，降幅 **18.2%**。\n**S1 战略客户 降幅最大**，均价由 0.451 降至 0.341 元／Wh，下降 24.4%。同期月销售额由 1.18 增至 1.56 亿元。K1 核心客户 价格降幅为 20.1%，在样本中排第二。",
+        "datasets": {
+          "dual-line": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "month",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "leftAxis": [
+                {
+                  "identifierCode": "growth",
+                  "label": "销售额较 1 月增长",
+                  "fieldType": "Indicator",
+                  "seriesType": "line"
+                }
+              ],
+              "rightAxis": [
+                {
+                  "identifierCode": "price",
+                  "label": "平均售价",
+                  "fieldType": "Indicator",
+                  "seriesType": "line"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "month": "1月",
+                "growth": {
+                  "value": 0,
+                  "unit": "%",
+                  "formatValue": "0"
+                },
+                "price": {
+                  "value": 0.453,
+                  "unit": "元／Wh",
+                  "formatValue": "0.453"
+                }
+              },
+              {
+                "month": "2月",
+                "growth": {
+                  "value": 4.9,
+                  "unit": "%",
+                  "formatValue": "4.9"
+                },
+                "price": {
+                  "value": 0.442,
+                  "unit": "元／Wh",
+                  "formatValue": "0.442"
+                }
+              },
+              {
+                "month": "3月",
+                "growth": {
+                  "value": 2.7,
+                  "unit": "%",
+                  "formatValue": "2.7"
+                },
+                "price": {
+                  "value": 0.447,
+                  "unit": "元／Wh",
+                  "formatValue": "0.447"
+                }
+              },
+              {
+                "month": "4月",
+                "growth": {
+                  "value": 11.4,
+                  "unit": "%",
+                  "formatValue": "11.4"
+                },
+                "price": {
+                  "value": 0.423,
+                  "unit": "元／Wh",
+                  "formatValue": "0.423"
+                }
+              },
+              {
+                "month": "5月",
+                "growth": {
+                  "value": 9.5,
+                  "unit": "%",
+                  "formatValue": "9.5"
+                },
+                "price": {
+                  "value": 0.424,
+                  "unit": "元／Wh",
+                  "formatValue": "0.424"
+                }
+              },
+              {
+                "month": "6月",
+                "growth": {
+                  "value": 17.4,
+                  "unit": "%",
+                  "formatValue": "17.4"
+                },
+                "price": {
+                  "value": 0.405,
+                  "unit": "元／Wh",
+                  "formatValue": "0.405"
+                }
+              },
+              {
+                "month": "7月",
+                "growth": {
+                  "value": 14.4,
+                  "unit": "%",
+                  "formatValue": "14.4"
+                },
+                "price": {
+                  "value": 0.404,
+                  "unit": "元／Wh",
+                  "formatValue": "0.404"
+                }
+              },
+              {
+                "month": "8月",
+                "growth": {
+                  "value": 24,
+                  "unit": "%",
+                  "formatValue": "24"
+                },
+                "price": {
+                  "value": 0.386,
+                  "unit": "元／Wh",
+                  "formatValue": "0.386"
+                }
+              },
+              {
+                "month": "9月",
+                "growth": {
+                  "value": 22.9,
+                  "unit": "%",
+                  "formatValue": "22.9"
+                },
+                "price": {
+                  "value": 0.383,
+                  "unit": "元／Wh",
+                  "formatValue": "0.383"
+                }
+              },
+              {
+                "month": "10月",
+                "growth": {
+                  "value": 28.9,
+                  "unit": "%",
+                  "formatValue": "28.9"
+                },
+                "price": {
+                  "value": 0.37,
+                  "unit": "元／Wh",
+                  "formatValue": "0.370"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "product-mix-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "10 月电芯占 **86%**，仍是主要出货类型。PACK 占比从 1 月的 7.1% 升至 10 月的 12%，在 7 月达到最高的 **25.3%**。",
+        "datasets": {
+          "stacked-bar": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "电芯",
+                  "label": "电芯",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                },
+                {
+                  "identifierCode": "PACK",
+                  "label": "PACK",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                },
+                {
+                  "identifierCode": "其他",
+                  "label": "其他",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "电芯": {
+                  "value": 91.6,
+                  "unit": "%",
+                  "formatValue": "91.6"
+                },
+                "PACK": {
+                  "value": 7.1,
+                  "unit": "%",
+                  "formatValue": "7.1"
+                },
+                "其他": {
+                  "value": 1.3,
+                  "unit": "%",
+                  "formatValue": "1.3"
+                }
+              },
+              {
+                "月份": "2月",
+                "电芯": {
+                  "value": 91.9,
+                  "unit": "%",
+                  "formatValue": "91.9"
+                },
+                "PACK": {
+                  "value": 7.1,
+                  "unit": "%",
+                  "formatValue": "7.1"
+                },
+                "其他": {
+                  "value": 1,
+                  "unit": "%",
+                  "formatValue": "1"
+                }
+              },
+              {
+                "月份": "3月",
+                "电芯": {
+                  "value": 85.3,
+                  "unit": "%",
+                  "formatValue": "85.3"
+                },
+                "PACK": {
+                  "value": 13.7,
+                  "unit": "%",
+                  "formatValue": "13.7"
+                },
+                "其他": {
+                  "value": 1,
+                  "unit": "%",
+                  "formatValue": "1"
+                }
+              },
+              {
+                "月份": "4月",
+                "电芯": {
+                  "value": 76.5,
+                  "unit": "%",
+                  "formatValue": "76.5"
+                },
+                "PACK": {
+                  "value": 21,
+                  "unit": "%",
+                  "formatValue": "21"
+                },
+                "其他": {
+                  "value": 2.5,
+                  "unit": "%",
+                  "formatValue": "2.5"
+                }
+              },
+              {
+                "月份": "5月",
+                "电芯": {
+                  "value": 82.1,
+                  "unit": "%",
+                  "formatValue": "82.1"
+                },
+                "PACK": {
+                  "value": 16.9,
+                  "unit": "%",
+                  "formatValue": "16.9"
+                },
+                "其他": {
+                  "value": 1,
+                  "unit": "%",
+                  "formatValue": "1"
+                }
+              },
+              {
+                "月份": "6月",
+                "电芯": {
+                  "value": 77.9,
+                  "unit": "%",
+                  "formatValue": "77.9"
+                },
+                "PACK": {
+                  "value": 19.9,
+                  "unit": "%",
+                  "formatValue": "19.9"
+                },
+                "其他": {
+                  "value": 2.2,
+                  "unit": "%",
+                  "formatValue": "2.2"
+                }
+              },
+              {
+                "月份": "7月",
+                "电芯": {
+                  "value": 73.2,
+                  "unit": "%",
+                  "formatValue": "73.2"
+                },
+                "PACK": {
+                  "value": 25.3,
+                  "unit": "%",
+                  "formatValue": "25.3"
+                },
+                "其他": {
+                  "value": 1.5,
+                  "unit": "%",
+                  "formatValue": "1.5"
+                }
+              },
+              {
+                "月份": "8月",
+                "电芯": {
+                  "value": 77.8,
+                  "unit": "%",
+                  "formatValue": "77.8"
+                },
+                "PACK": {
+                  "value": 20.9,
+                  "unit": "%",
+                  "formatValue": "20.9"
+                },
+                "其他": {
+                  "value": 1.3,
+                  "unit": "%",
+                  "formatValue": "1.3"
+                }
+              },
+              {
+                "月份": "9月",
+                "电芯": {
+                  "value": 77.7,
+                  "unit": "%",
+                  "formatValue": "77.7"
+                },
+                "PACK": {
+                  "value": 21.2,
+                  "unit": "%",
+                  "formatValue": "21.2"
+                },
+                "其他": {
+                  "value": 1.1,
+                  "unit": "%",
+                  "formatValue": "1.1"
+                }
+              },
+              {
+                "月份": "10月",
+                "电芯": {
+                  "value": 86,
+                  "unit": "%",
+                  "formatValue": "86"
+                },
+                "PACK": {
+                  "value": 12,
+                  "unit": "%",
+                  "formatValue": "12"
+                },
+                "其他": {
+                  "value": 2,
+                  "unit": "%",
+                  "formatValue": "2"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "customer-mix-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "10 月战略、重要和一般客户的发货占比分别为 **43%、37%、20%**。战略客户占比在 4 月最低（42%），在 6 月最高（**46%**）。",
+        "datasets": {
+          "stacked-bar": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "战略",
+                  "label": "战略",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                },
+                {
+                  "identifierCode": "重要",
+                  "label": "重要",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                },
+                {
+                  "identifierCode": "一般",
+                  "label": "一般",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "战略": {
+                  "value": 43,
+                  "unit": "%",
+                  "formatValue": "43"
+                },
+                "重要": {
+                  "value": 36,
+                  "unit": "%",
+                  "formatValue": "36"
+                },
+                "一般": {
+                  "value": 21,
+                  "unit": "%",
+                  "formatValue": "21"
+                }
+              },
+              {
+                "月份": "2月",
+                "战略": {
+                  "value": 44,
+                  "unit": "%",
+                  "formatValue": "44"
+                },
+                "重要": {
+                  "value": 35,
+                  "unit": "%",
+                  "formatValue": "35"
+                },
+                "一般": {
+                  "value": 21,
+                  "unit": "%",
+                  "formatValue": "21"
+                }
+              },
+              {
+                "月份": "3月",
+                "战略": {
+                  "value": 45,
+                  "unit": "%",
+                  "formatValue": "45"
+                },
+                "重要": {
+                  "value": 35,
+                  "unit": "%",
+                  "formatValue": "35"
+                },
+                "一般": {
+                  "value": 20,
+                  "unit": "%",
+                  "formatValue": "20"
+                }
+              },
+              {
+                "月份": "4月",
+                "战略": {
+                  "value": 42,
+                  "unit": "%",
+                  "formatValue": "42"
+                },
+                "重要": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                },
+                "一般": {
+                  "value": 21,
+                  "unit": "%",
+                  "formatValue": "21"
+                }
+              },
+              {
+                "月份": "5月",
+                "战略": {
+                  "value": 44,
+                  "unit": "%",
+                  "formatValue": "44"
+                },
+                "重要": {
+                  "value": 36,
+                  "unit": "%",
+                  "formatValue": "36"
+                },
+                "一般": {
+                  "value": 20,
+                  "unit": "%",
+                  "formatValue": "20"
+                }
+              },
+              {
+                "月份": "6月",
+                "战略": {
+                  "value": 46,
+                  "unit": "%",
+                  "formatValue": "46"
+                },
+                "重要": {
+                  "value": 35,
+                  "unit": "%",
+                  "formatValue": "35"
+                },
+                "一般": {
+                  "value": 19,
+                  "unit": "%",
+                  "formatValue": "19"
+                }
+              },
+              {
+                "月份": "7月",
+                "战略": {
+                  "value": 43,
+                  "unit": "%",
+                  "formatValue": "43"
+                },
+                "重要": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                },
+                "一般": {
+                  "value": 20,
+                  "unit": "%",
+                  "formatValue": "20"
+                }
+              },
+              {
+                "月份": "8月",
+                "战略": {
+                  "value": 45,
+                  "unit": "%",
+                  "formatValue": "45"
+                },
+                "重要": {
+                  "value": 35,
+                  "unit": "%",
+                  "formatValue": "35"
+                },
+                "一般": {
+                  "value": 20,
+                  "unit": "%",
+                  "formatValue": "20"
+                }
+              },
+              {
+                "月份": "9月",
+                "战略": {
+                  "value": 44,
+                  "unit": "%",
+                  "formatValue": "44"
+                },
+                "重要": {
+                  "value": 36,
+                  "unit": "%",
+                  "formatValue": "36"
+                },
+                "一般": {
+                  "value": 20,
+                  "unit": "%",
+                  "formatValue": "20"
+                }
+              },
+              {
+                "月份": "10月",
+                "战略": {
+                  "value": 43,
+                  "unit": "%",
+                  "formatValue": "43"
+                },
+                "重要": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                },
+                "一般": {
+                  "value": 20,
+                  "unit": "%",
+                  "formatValue": "20"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "regional-sales-mix-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "国内发货占比从 1 月的 65% 降至 10 月的 **61%**，在 8 月最低（**60%**）。同期国外占比由 35% 升至 39%。",
+        "datasets": {
+          "stacked-bar": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "国内",
+                  "label": "国内",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                },
+                {
+                  "identifierCode": "国外",
+                  "label": "国外",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "国内": {
+                  "value": 65,
+                  "unit": "%",
+                  "formatValue": "65"
+                },
+                "国外": {
+                  "value": 35,
+                  "unit": "%",
+                  "formatValue": "35"
+                }
+              },
+              {
+                "月份": "2月",
+                "国内": {
+                  "value": 64,
+                  "unit": "%",
+                  "formatValue": "64"
+                },
+                "国外": {
+                  "value": 36,
+                  "unit": "%",
+                  "formatValue": "36"
+                }
+              },
+              {
+                "月份": "3月",
+                "国内": {
+                  "value": 66,
+                  "unit": "%",
+                  "formatValue": "66"
+                },
+                "国外": {
+                  "value": 34,
+                  "unit": "%",
+                  "formatValue": "34"
+                }
+              },
+              {
+                "月份": "4月",
+                "国内": {
+                  "value": 63,
+                  "unit": "%",
+                  "formatValue": "63"
+                },
+                "国外": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                }
+              },
+              {
+                "月份": "5月",
+                "国内": {
+                  "value": 62,
+                  "unit": "%",
+                  "formatValue": "62"
+                },
+                "国外": {
+                  "value": 38,
+                  "unit": "%",
+                  "formatValue": "38"
+                }
+              },
+              {
+                "月份": "6月",
+                "国内": {
+                  "value": 63,
+                  "unit": "%",
+                  "formatValue": "63"
+                },
+                "国外": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                }
+              },
+              {
+                "月份": "7月",
+                "国内": {
+                  "value": 61,
+                  "unit": "%",
+                  "formatValue": "61"
+                },
+                "国外": {
+                  "value": 39,
+                  "unit": "%",
+                  "formatValue": "39"
+                }
+              },
+              {
+                "月份": "8月",
+                "国内": {
+                  "value": 60,
+                  "unit": "%",
+                  "formatValue": "60"
+                },
+                "国外": {
+                  "value": 40,
+                  "unit": "%",
+                  "formatValue": "40"
+                }
+              },
+              {
+                "月份": "9月",
+                "国内": {
+                  "value": 62,
+                  "unit": "%",
+                  "formatValue": "62"
+                },
+                "国外": {
+                  "value": 38,
+                  "unit": "%",
+                  "formatValue": "38"
+                }
+              },
+              {
+                "月份": "10月",
+                "国内": {
+                  "value": 61,
+                  "unit": "%",
+                  "formatValue": "61"
+                },
+                "国外": {
+                  "value": 39,
+                  "unit": "%",
+                  "formatValue": "39"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "regional-sales-mix-summary-product": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "运营商销售部发货占比从 1 月的 65% 降至 10 月的 **61%**，在 8 月最低（**60%**）。同期集成商销售部占比由 35% 升至 39%。",
+        "datasets": {
+          "stacked-bar": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "运营商销售部",
+                  "label": "运营商销售部",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                },
+                {
+                  "identifierCode": "集成商销售部",
+                  "label": "集成商销售部",
+                  "fieldType": "Indicator",
+                  "stack": "stack"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "运营商销售部": {
+                  "value": 65,
+                  "unit": "%",
+                  "formatValue": "65"
+                },
+                "集成商销售部": {
+                  "value": 35,
+                  "unit": "%",
+                  "formatValue": "35"
+                }
+              },
+              {
+                "月份": "2月",
+                "运营商销售部": {
+                  "value": 64,
+                  "unit": "%",
+                  "formatValue": "64"
+                },
+                "集成商销售部": {
+                  "value": 36,
+                  "unit": "%",
+                  "formatValue": "36"
+                }
+              },
+              {
+                "月份": "3月",
+                "运营商销售部": {
+                  "value": 66,
+                  "unit": "%",
+                  "formatValue": "66"
+                },
+                "集成商销售部": {
+                  "value": 34,
+                  "unit": "%",
+                  "formatValue": "34"
+                }
+              },
+              {
+                "月份": "4月",
+                "运营商销售部": {
+                  "value": 63,
+                  "unit": "%",
+                  "formatValue": "63"
+                },
+                "集成商销售部": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                }
+              },
+              {
+                "月份": "5月",
+                "运营商销售部": {
+                  "value": 62,
+                  "unit": "%",
+                  "formatValue": "62"
+                },
+                "集成商销售部": {
+                  "value": 38,
+                  "unit": "%",
+                  "formatValue": "38"
+                }
+              },
+              {
+                "月份": "6月",
+                "运营商销售部": {
+                  "value": 63,
+                  "unit": "%",
+                  "formatValue": "63"
+                },
+                "集成商销售部": {
+                  "value": 37,
+                  "unit": "%",
+                  "formatValue": "37"
+                }
+              },
+              {
+                "月份": "7月",
+                "运营商销售部": {
+                  "value": 61,
+                  "unit": "%",
+                  "formatValue": "61"
+                },
+                "集成商销售部": {
+                  "value": 39,
+                  "unit": "%",
+                  "formatValue": "39"
+                }
+              },
+              {
+                "月份": "8月",
+                "运营商销售部": {
+                  "value": 60,
+                  "unit": "%",
+                  "formatValue": "60"
+                },
+                "集成商销售部": {
+                  "value": 40,
+                  "unit": "%",
+                  "formatValue": "40"
+                }
+              },
+              {
+                "月份": "9月",
+                "运营商销售部": {
+                  "value": 62,
+                  "unit": "%",
+                  "formatValue": "62"
+                },
+                "集成商销售部": {
+                  "value": 38,
+                  "unit": "%",
+                  "formatValue": "38"
+                }
+              },
+              {
+                "月份": "10月",
+                "运营商销售部": {
+                  "value": 61,
+                  "unit": "%",
+                  "formatValue": "61"
+                },
+                "集成商销售部": {
+                  "value": 39,
+                  "unit": "%",
+                  "formatValue": "39"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "order-cancellation-change-trend": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "**订单取消占比最高 · S8 战略客户**，涉及 **0.70 GWh**，占同期全部订单取消电量的 **58.3%**。销售代表 孙倩。\n**订单变更占比最高 · S10 战略客户**，涉及 **0.50 GWh**，占同期全部订单变更电量比重居前。销售代表 李强。",
+        "datasets": {
+          "line": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "订单取消电量占比",
+                  "label": "订单取消电量占比",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "订单变更电量占比",
+                  "label": "订单变更电量占比",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "订单取消电量占比": {
+                  "value": 1.3,
+                  "unit": "%",
+                  "formatValue": "1.3"
+                },
+                "订单变更电量占比": {
+                  "value": 0.7,
+                  "unit": "%",
+                  "formatValue": "0.7"
+                }
+              },
+              {
+                "月份": "2月",
+                "订单取消电量占比": {
+                  "value": 1,
+                  "unit": "%",
+                  "formatValue": "1.0"
+                },
+                "订单变更电量占比": {
+                  "value": 1.2,
+                  "unit": "%",
+                  "formatValue": "1.2"
+                }
+              },
+              {
+                "月份": "3月",
+                "订单取消电量占比": {
+                  "value": 2,
+                  "unit": "%",
+                  "formatValue": "2.0"
+                },
+                "订单变更电量占比": {
+                  "value": 1.2,
+                  "unit": "%",
+                  "formatValue": "1.2"
+                }
+              },
+              {
+                "月份": "4月",
+                "订单取消电量占比": {
+                  "value": 1.4,
+                  "unit": "%",
+                  "formatValue": "1.4"
+                },
+                "订单变更电量占比": {
+                  "value": 2.3,
+                  "unit": "%",
+                  "formatValue": "2.3"
+                }
+              },
+              {
+                "月份": "5月",
+                "订单取消电量占比": {
+                  "value": 2.3,
+                  "unit": "%",
+                  "formatValue": "2.3"
+                },
+                "订单变更电量占比": {
+                  "value": 1.1,
+                  "unit": "%",
+                  "formatValue": "1.1"
+                }
+              },
+              {
+                "月份": "6月",
+                "订单取消电量占比": {
+                  "value": 1.6,
+                  "unit": "%",
+                  "formatValue": "1.6"
+                },
+                "订单变更电量占比": {
+                  "value": 1.5,
+                  "unit": "%",
+                  "formatValue": "1.5"
+                }
+              },
+              {
+                "月份": "7月",
+                "订单取消电量占比": {
+                  "value": 1.9,
+                  "unit": "%",
+                  "formatValue": "1.9"
+                },
+                "订单变更电量占比": {
+                  "value": 1.6,
+                  "unit": "%",
+                  "formatValue": "1.6"
+                }
+              },
+              {
+                "月份": "8月",
+                "订单取消电量占比": {
+                  "value": 2.5,
+                  "unit": "%",
+                  "formatValue": "2.5"
+                },
+                "订单变更电量占比": {
+                  "value": 2,
+                  "unit": "%",
+                  "formatValue": "2.0"
+                }
+              },
+              {
+                "月份": "9月",
+                "订单取消电量占比": {
+                  "value": 1.6,
+                  "unit": "%",
+                  "formatValue": "1.6"
+                },
+                "订单变更电量占比": {
+                  "value": 1.7,
+                  "unit": "%",
+                  "formatValue": "1.7"
+                }
+              },
+              {
+                "月份": "10月",
+                "订单取消电量占比": {
+                  "value": 1.7,
+                  "unit": "%",
+                  "formatValue": "1.7"
+                },
+                "订单变更电量占比": {
+                  "value": 2.1,
+                  "unit": "%",
+                  "formatValue": "2.1"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "plan-deviation-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "1–10 月实际订单累计低于销售预测 **3.3 GWh**。缺口最大的三家客户为 **S1 战略客户**少 1.2 GWh（销售代表 李强）、**S2 战略客户**少 0.9 GWh（销售代表 张伟）、**S3 战略客户**少 0.6 GWh（销售代表 王芳）。",
+        "datasets": {
+          "pivotTable": {
+            "slots": {
+              "columnAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "rowAxis": [
+                {
+                  "identifierCode": "每月销售预测电量",
+                  "label": "每月销售预测电量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "每月实际订单电量",
+                  "label": "每月实际订单电量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "差距",
+                  "label": "差距",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "每月销售预测电量": {
+                  "value": 4.8,
+                  "unit": "GWh",
+                  "formatValue": "4.8"
+                },
+                "每月实际订单电量": {
+                  "value": 4.5,
+                  "unit": "GWh",
+                  "formatValue": "4.5"
+                },
+                "差距": {
+                  "value": -0.3,
+                  "unit": "GWh",
+                  "formatValue": "-0.3"
+                }
+              },
+              {
+                "月份": "2月",
+                "每月销售预测电量": {
+                  "value": 4.1,
+                  "unit": "GWh",
+                  "formatValue": "4.1"
+                },
+                "每月实际订单电量": {
+                  "value": 4.2,
+                  "unit": "GWh",
+                  "formatValue": "4.2"
+                },
+                "差距": {
+                  "value": 0.1,
+                  "unit": "GWh",
+                  "formatValue": "+0.1"
+                }
+              },
+              {
+                "月份": "3月",
+                "每月销售预测电量": {
+                  "value": 5.5,
+                  "unit": "GWh",
+                  "formatValue": "5.5"
+                },
+                "每月实际订单电量": {
+                  "value": 5,
+                  "unit": "GWh",
+                  "formatValue": "5.0"
+                },
+                "差距": {
+                  "value": -0.5,
+                  "unit": "GWh",
+                  "formatValue": "-0.5"
+                }
+              },
+              {
+                "月份": "4月",
+                "每月销售预测电量": {
+                  "value": 5.8,
+                  "unit": "GWh",
+                  "formatValue": "5.8"
+                },
+                "每月实际订单电量": {
+                  "value": 5.6,
+                  "unit": "GWh",
+                  "formatValue": "5.6"
+                },
+                "差距": {
+                  "value": -0.2,
+                  "unit": "GWh",
+                  "formatValue": "-0.2"
+                }
+              },
+              {
+                "月份": "5月",
+                "每月销售预测电量": {
+                  "value": 6.3,
+                  "unit": "GWh",
+                  "formatValue": "6.3"
+                },
+                "每月实际订单电量": {
+                  "value": 6.4,
+                  "unit": "GWh",
+                  "formatValue": "6.4"
+                },
+                "差距": {
+                  "value": 0.1,
+                  "unit": "GWh",
+                  "formatValue": "+0.1"
+                }
+              },
+              {
+                "月份": "6月",
+                "每月销售预测电量": {
+                  "value": 7.2,
+                  "unit": "GWh",
+                  "formatValue": "7.2"
+                },
+                "每月实际订单电量": {
+                  "value": 6.8,
+                  "unit": "GWh",
+                  "formatValue": "6.8"
+                },
+                "差距": {
+                  "value": -0.4,
+                  "unit": "GWh",
+                  "formatValue": "-0.4"
+                }
+              },
+              {
+                "月份": "7月",
+                "每月销售预测电量": {
+                  "value": 7.8,
+                  "unit": "GWh",
+                  "formatValue": "7.8"
+                },
+                "每月实际订单电量": {
+                  "value": 7.3,
+                  "unit": "GWh",
+                  "formatValue": "7.3"
+                },
+                "差距": {
+                  "value": -0.5,
+                  "unit": "GWh",
+                  "formatValue": "-0.5"
+                }
+              },
+              {
+                "月份": "8月",
+                "每月销售预测电量": {
+                  "value": 8.3,
+                  "unit": "GWh",
+                  "formatValue": "8.3"
+                },
+                "每月实际订单电量": {
+                  "value": 8.5,
+                  "unit": "GWh",
+                  "formatValue": "8.5"
+                },
+                "差距": {
+                  "value": 0.2,
+                  "unit": "GWh",
+                  "formatValue": "+0.2"
+                }
+              },
+              {
+                "月份": "9月",
+                "每月销售预测电量": {
+                  "value": 8.8,
+                  "unit": "GWh",
+                  "formatValue": "8.8"
+                },
+                "每月实际订单电量": {
+                  "value": 8.2,
+                  "unit": "GWh",
+                  "formatValue": "8.2"
+                },
+                "差距": {
+                  "value": -0.6,
+                  "unit": "GWh",
+                  "formatValue": "-0.6"
+                }
+              },
+              {
+                "月份": "10月",
+                "每月销售预测电量": {
+                  "value": 12,
+                  "unit": "GWh",
+                  "formatValue": "12.0"
+                },
+                "每月实际订单电量": {
+                  "value": 10.8,
+                  "unit": "GWh",
+                  "formatValue": "10.8"
+                },
+                "差距": {
+                  "value": -1.2,
+                  "unit": "GWh",
+                  "formatValue": "-1.2"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "capacity-deviation-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "1–10 月产能分配累计低于销售预测 **2.8 GWh**。**国际电力产品部**受影响最大，累计产能缺口 **1.5 GWh**。当前销售额达成率 **53.4%**（39／73 亿元）。",
+        "datasets": {
+          "pivotTable": {
+            "slots": {
+              "columnAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "rowAxis": [
+                {
+                  "identifierCode": "每月销售预测电量",
+                  "label": "每月销售预测电量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "每月产能分配电量",
+                  "label": "每月产能分配电量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "差距",
+                  "label": "差距",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "每月销售预测电量": {
+                  "formatValue": "4.8",
+                  "unit": "GWh",
+                  "value": 4.8
+                },
+                "每月产能分配电量": {
+                  "formatValue": "4.5",
+                  "unit": "GWh",
+                  "value": 4.5
+                },
+                "差距": {
+                  "formatValue": "-0.3",
+                  "unit": "GWh",
+                  "value": -0.3
+                }
+              },
+              {
+                "月份": "2月",
+                "每月销售预测电量": {
+                  "formatValue": "4.1",
+                  "unit": "GWh",
+                  "value": 4.1
+                },
+                "每月产能分配电量": {
+                  "formatValue": "4.4",
+                  "unit": "GWh",
+                  "value": 4.4
+                },
+                "差距": {
+                  "formatValue": "+0.3",
+                  "unit": "GWh",
+                  "value": 0.3
+                }
+              },
+              {
+                "月份": "3月",
+                "每月销售预测电量": {
+                  "formatValue": "5.5",
+                  "unit": "GWh",
+                  "value": 5.5
+                },
+                "每月产能分配电量": {
+                  "formatValue": "5.2",
+                  "unit": "GWh",
+                  "value": 5.2
+                },
+                "差距": {
+                  "formatValue": "-0.3",
+                  "unit": "GWh",
+                  "value": -0.3
+                }
+              },
+              {
+                "月份": "4月",
+                "每月销售预测电量": {
+                  "formatValue": "5.8",
+                  "unit": "GWh",
+                  "value": 5.8
+                },
+                "每月产能分配电量": {
+                  "formatValue": "5.9",
+                  "unit": "GWh",
+                  "value": 5.9
+                },
+                "差距": {
+                  "formatValue": "+0.1",
+                  "unit": "GWh",
+                  "value": 0.1
+                }
+              },
+              {
+                "月份": "5月",
+                "每月销售预测电量": {
+                  "formatValue": "6.3",
+                  "unit": "GWh",
+                  "value": 6.3
+                },
+                "每月产能分配电量": {
+                  "formatValue": "6.1",
+                  "unit": "GWh",
+                  "value": 6.1
+                },
+                "差距": {
+                  "formatValue": "-0.2",
+                  "unit": "GWh",
+                  "value": -0.2
+                }
+              },
+              {
+                "月份": "6月",
+                "每月销售预测电量": {
+                  "formatValue": "7.2",
+                  "unit": "GWh",
+                  "value": 7.2
+                },
+                "每月产能分配电量": {
+                  "formatValue": "6.9",
+                  "unit": "GWh",
+                  "value": 6.9
+                },
+                "差距": {
+                  "formatValue": "-0.3",
+                  "unit": "GWh",
+                  "value": -0.3
+                }
+              },
+              {
+                "月份": "7月",
+                "每月销售预测电量": {
+                  "formatValue": "7.8",
+                  "unit": "GWh",
+                  "value": 7.8
+                },
+                "每月产能分配电量": {
+                  "formatValue": "7.2",
+                  "unit": "GWh",
+                  "value": 7.2
+                },
+                "差距": {
+                  "formatValue": "-0.6",
+                  "unit": "GWh",
+                  "value": -0.6
+                }
+              },
+              {
+                "月份": "8月",
+                "每月销售预测电量": {
+                  "formatValue": "8.3",
+                  "unit": "GWh",
+                  "value": 8.3
+                },
+                "每月产能分配电量": {
+                  "formatValue": "8.4",
+                  "unit": "GWh",
+                  "value": 8.4
+                },
+                "差距": {
+                  "formatValue": "+0.1",
+                  "unit": "GWh",
+                  "value": 0.1
+                }
+              },
+              {
+                "月份": "9月",
+                "每月销售预测电量": {
+                  "formatValue": "8.8",
+                  "unit": "GWh",
+                  "value": 8.8
+                },
+                "每月产能分配电量": {
+                  "formatValue": "8.1",
+                  "unit": "GWh",
+                  "value": 8.1
+                },
+                "差距": {
+                  "formatValue": "-0.7",
+                  "unit": "GWh",
+                  "value": -0.7
+                }
+              },
+              {
+                "月份": "10月",
+                "每月销售预测电量": {
+                  "formatValue": "12.0",
+                  "unit": "GWh",
+                  "value": 12
+                },
+                "每月产能分配电量": {
+                  "formatValue": "11.1",
+                  "unit": "GWh",
+                  "value": 11.1
+                },
+                "差距": {
+                  "formatValue": "-0.9",
+                  "unit": "GWh",
+                  "value": -0.9
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "production-deviation-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "1–10 月实际发货 **54.60 GWh**，比承诺少 **0.93 GWh**。按累计计划外发货偏差的绝对值排序，前三个型号合计影响 **2.24 GWh**。\n**计划外增产** · **MB31** 发货增加 0.62 GWh。\n**计划外减产** · **MB56** 发货减少 0.88 GWh、**LF668** 发货减少 0.74 GWh。",
+        "datasets": {
+          "pivotTable": {
+            "slots": {
+              "columnAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "rowAxis": [
+                {
+                  "identifierCode": "每月总承诺发货电量",
+                  "label": "每月总承诺发货电量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "每月实际总发货电量",
+                  "label": "每月实际总发货电量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "偏差",
+                  "label": "偏差",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "每月总承诺发货电量": {
+                  "formatValue": "4.42",
+                  "unit": "GWh",
+                  "value": 4.42
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "4.42",
+                  "unit": "GWh",
+                  "value": 4.42
+                },
+                "偏差": {
+                  "formatValue": "0.00",
+                  "unit": "GWh",
+                  "value": 0
+                }
+              },
+              {
+                "月份": "2月",
+                "每月总承诺发货电量": {
+                  "formatValue": "3.55",
+                  "unit": "GWh",
+                  "value": 3.55
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "3.59",
+                  "unit": "GWh",
+                  "value": 3.59
+                },
+                "偏差": {
+                  "formatValue": "+0.04",
+                  "unit": "GWh",
+                  "value": 0.04
+                }
+              },
+              {
+                "月份": "3月",
+                "每月总承诺发货电量": {
+                  "formatValue": "5.96",
+                  "unit": "GWh",
+                  "value": 5.96
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "5.79",
+                  "unit": "GWh",
+                  "value": 5.79
+                },
+                "偏差": {
+                  "formatValue": "-0.17",
+                  "unit": "GWh",
+                  "value": -0.17
+                }
+              },
+              {
+                "月份": "4月",
+                "每月总承诺发货电量": {
+                  "formatValue": "6.01",
+                  "unit": "GWh",
+                  "value": 6.01
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "6.08",
+                  "unit": "GWh",
+                  "value": 6.08
+                },
+                "偏差": {
+                  "formatValue": "+0.07",
+                  "unit": "GWh",
+                  "value": 0.07
+                }
+              },
+              {
+                "月份": "5月",
+                "每月总承诺发货电量": {
+                  "formatValue": "5.86",
+                  "unit": "GWh",
+                  "value": 5.86
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "5.79",
+                  "unit": "GWh",
+                  "value": 5.79
+                },
+                "偏差": {
+                  "formatValue": "-0.07",
+                  "unit": "GWh",
+                  "value": -0.07
+                }
+              },
+              {
+                "月份": "6月",
+                "每月总承诺发货电量": {
+                  "formatValue": "7.22",
+                  "unit": "GWh",
+                  "value": 7.22
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "6.93",
+                  "unit": "GWh",
+                  "value": 6.93
+                },
+                "偏差": {
+                  "formatValue": "-0.29",
+                  "unit": "GWh",
+                  "value": -0.29
+                }
+              },
+              {
+                "月份": "7月",
+                "每月总承诺发货电量": {
+                  "formatValue": "5.64",
+                  "unit": "GWh",
+                  "value": 5.64
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "5.65",
+                  "unit": "GWh",
+                  "value": 5.65
+                },
+                "偏差": {
+                  "formatValue": "+0.01",
+                  "unit": "GWh",
+                  "value": 0.01
+                }
+              },
+              {
+                "月份": "8月",
+                "每月总承诺发货电量": {
+                  "formatValue": "7.69",
+                  "unit": "GWh",
+                  "value": 7.69
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "7.56",
+                  "unit": "GWh",
+                  "value": 7.56
+                },
+                "偏差": {
+                  "formatValue": "-0.13",
+                  "unit": "GWh",
+                  "value": -0.13
+                }
+              },
+              {
+                "月份": "9月",
+                "每月总承诺发货电量": {
+                  "formatValue": "7.60",
+                  "unit": "GWh",
+                  "value": 7.6
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "7.36",
+                  "unit": "GWh",
+                  "value": 7.36
+                },
+                "偏差": {
+                  "formatValue": "-0.24",
+                  "unit": "GWh",
+                  "value": -0.24
+                }
+              },
+              {
+                "月份": "10月",
+                "每月总承诺发货电量": {
+                  "formatValue": "1.58",
+                  "unit": "GWh",
+                  "value": 1.58
+                },
+                "每月实际总发货电量": {
+                  "formatValue": "1.43",
+                  "unit": "GWh",
+                  "value": 1.43
+                },
+                "偏差": {
+                  "formatValue": "-0.15",
+                  "unit": "GWh",
+                  "value": -0.15
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "top5-pending-orders-summary": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "6 份已签合同尚待建单，合计 **0.74 GWh**，平均停留 **27.0 天**。\n其中，已签满30天仍未下单 **3份**，涉及 **0.50 GWh／1.75亿元**；其余未满30天，不计入长期未下单。\n**超过平均周期且滞留最久的 TOP3**\n**S2 战略客户**的「海外直流侧储能 PACK」滞留 45 天，涉及 0.22 GWh。\n**S4 战略客户**的「数据中心备电项目」滞留 36 天，涉及 0.16 GWh。\n**K1 重点客户**的「独立储能电站电芯」滞留 30 天，涉及 0.12 GWh。",
+        "datasets": {
+          "table": {
+            "slots": {
+              "tableFields": [
+                {
+                  "identifierCode": "订单编号",
+                  "label": "订单编号",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "客户",
+                  "label": "客户",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "订单名称",
+                  "label": "订单名称",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "区域",
+                  "label": "区域",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "应用领域",
+                  "label": "应用领域",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "产品类型",
+                  "label": "产品类型",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "电芯型号",
+                  "label": "电芯型号",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "电量（GWh）",
+                  "label": "电量（GWh）",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "销售代表",
+                  "label": "销售代表",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "周期",
+                  "label": "周期",
+                  "fieldType": "Dimension"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "订单编号": "DJ-2509-001",
+                "客户": "S2 战略客户",
+                "订单名称": "海外直流侧储能 PACK",
+                "区域": "国外",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "电量（GWh）": {
+                  "formatValue": "0.22",
+                  "unit": "GWh",
+                  "value": 0.22
+                },
+                "销售代表": "销售代表示例02",
+                "周期": "45 天"
+              },
+              {
+                "订单编号": "DJ-2509-002",
+                "客户": "S4 战略客户",
+                "订单名称": "数据中心备电项目",
+                "区域": "国内",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "电量（GWh）": {
+                  "formatValue": "0.16",
+                  "unit": "GWh",
+                  "value": 0.16
+                },
+                "销售代表": "销售代表示例04",
+                "周期": "36 天"
+              },
+              {
+                "订单编号": "DJ-2509-003",
+                "客户": "K1 重点客户",
+                "订单名称": "独立储能电站电芯",
+                "区域": "国内",
+                "应用领域": "电力储能",
+                "产品类型": "电芯",
+                "电芯型号": "LF668",
+                "电量（GWh）": {
+                  "formatValue": "0.12",
+                  "unit": "GWh",
+                  "value": 0.12
+                },
+                "销售代表": "销售代表示例01",
+                "周期": "30 天"
+              },
+              {
+                "订单编号": "DJ-2510-001",
+                "客户": "S3 战略客户",
+                "订单名称": "园区储能柜项目",
+                "区域": "国内",
+                "应用领域": "工商业储能",
+                "产品类型": "PACK",
+                "电芯型号": "LF100",
+                "电量（GWh）": {
+                  "formatValue": "0.10",
+                  "unit": "GWh",
+                  "value": 0.1
+                },
+                "销售代表": "销售代表示例03",
+                "周期": "24 天"
+              },
+              {
+                "订单编号": "DJ-2510-002",
+                "客户": "K2 重点客户",
+                "订单名称": "海外基站备电电芯",
+                "区域": "国外",
+                "应用领域": "通信储能",
+                "产品类型": "电芯",
+                "电芯型号": "MB31",
+                "电量（GWh）": {
+                  "formatValue": "0.08",
+                  "unit": "GWh",
+                  "value": 0.08
+                },
+                "销售代表": "销售代表示例02",
+                "周期": "16 天"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "opportunity-conversion-details": {
+      "componentType": "table",
+      "data": {
+        "slots": {
+          "tableFields": [
+            {
+              "identifierCode": "阶段",
+              "label": "阶段",
+              "fieldType": "Dimension"
+            },
+            {
+              "identifierCode": "平均周期",
+              "label": "平均周期",
+              "fieldType": "Dimension"
+            },
+            {
+              "identifierCode": "超期情况",
+              "label": "超期情况",
+              "fieldType": "Dimension"
+            },
+            {
+              "identifierCode": "详情",
+              "label": "详情",
+              "fieldType": "Dimension"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "阶段": "商机获取",
+            "平均周期": "39 天",
+            "超期情况": "本阶段未完成 20.0 GWh，其中 5.0 GWh 严重超期。",
+            "详情": "滞留在【创建／更新销售预测】的商机涉及 12.00 GWh，占本阶段未完成电量 20.00 GWh 的 60.0%（超过50%）。受影响客户 TOP3：客户A（4.50 GWh）、客户B（3.80 GWh）、客户C（3.70 GWh）"
+          },
+          {
+            "阶段": "技术交流",
+            "平均周期": "7 天",
+            "超期情况": "本阶段未完成 24.3 GWh，其中 3.8 GWh 严重超期。",
+            "详情": "滞留在【送样评审】的商机涉及 13.61 GWh，占本阶段未完成电量 24.30 GWh 的 56.0%（超过50%）。受影响客户 TOP3：S6 战略客户（5.20 GWh）、K1 重点客户（4.40 GWh）、S4 战略客户（4.01 GWh）"
+          },
+          {
+            "阶段": "方案推动",
+            "平均周期": "24 天",
+            "超期情况": "本阶段未完成 21.7 GWh，其中 3.5 GWh 严重超期。",
+            "详情": "滞留在【质保协议】的商机涉及 13.45 GWh，占本阶段未完成电量 21.70 GWh 的 62.0%（超过50%）。受影响客户 TOP3：S3 战略客户（5.10 GWh）、K2 重点客户（4.20 GWh）、K3 重点客户（4.15 GWh）"
+          },
+          {
+            "阶段": "报价",
+            "平均周期": "7 天",
+            "超期情况": "5.6 GWh 报价超过 7 天",
+            "详情": "受影响客户 TOP3：K2 重点客户（1.50 GWh）、S6 战略客户（1.20 GWh）、K1 重点客户（1.00 GWh）"
+          },
+          {
+            "阶段": "投标",
+            "平均周期": "18 天",
+            "超期情况": "5.2 GWh 丢标或弃标",
+            "详情": "受影响客户 TOP3：S1 战略客户（1.40 GWh）、国际电力标段（1.10 GWh）、S3 战略客户（0.90 GWh）"
+          },
+          {
+            "阶段": "合同签订",
+            "平均周期": "27 天",
+            "超期情况": "20.0 GWh 已中标待签，其中 14.0 GWh 逾期、3.0 GWh 临期",
+            "详情": "受影响客户 TOP3：客户A（7.50 GWh）、客户C（5.00 GWh）、客户B（4.50 GWh）"
+          }
+        ]
+      }
+    },
+    "opportunity-loss-details": {
+      "componentType": "table",
+      "data": {
+        "slots": {
+          "tableFields": [
+            {
+              "identifierCode": "丢单时所在阶段",
+              "label": "丢单时所在阶段",
+              "fieldType": "Dimension"
+            },
+            {
+              "identifierCode": "流失电量",
+              "label": "流失电量",
+              "fieldType": "Indicator"
+            },
+            {
+              "identifierCode": "详情",
+              "label": "详情",
+              "fieldType": "Dimension"
+            },
+            {
+              "identifierCode": "丢单原因",
+              "label": "丢单原因",
+              "fieldType": "Dimension"
+            }
+          ]
+        },
+        "rows": [
+          {
+            "丢单时所在阶段": "商机获取",
+            "流失电量": {
+              "formatValue": "1.00",
+              "unit": "GWh",
+              "value": 1.0
+            },
+            "详情": "受影响客户 TOP3：S2 战略客户（0.50 GWh）、S12 战略客户（0.31 GWh）、K5 重点客户（0.19 GWh）",
+            "丢单原因": "其他（0.61 GWh）、立项不通过（0.39 GWh）"
+          },
+          {
+            "丢单时所在阶段": "技术交流",
+            "流失电量": {
+              "formatValue": "0.77",
+              "unit": "GWh",
+              "value": 0.77
+            },
+            "详情": "受影响客户 TOP3：S6 战略客户（0.36 GWh）、K1 重点客户（0.27 GWh）、S4 战略客户（0.14 GWh）",
+            "丢单原因": "产品性能原因（0.50 GWh）、其他（0.27 GWh）"
+          },
+          {
+            "丢单时所在阶段": "报价",
+            "流失电量": {
+              "formatValue": "0.83",
+              "unit": "GWh",
+              "value": 0.83
+            },
+            "详情": "受影响客户 TOP3：K2 重点客户（0.40 GWh）、S3 战略客户（0.26 GWh）、K4 重点客户（0.17 GWh）",
+            "丢单原因": "价格原因（0.83 GWh）"
+          },
+          {
+            "丢单时所在阶段": "方案推动",
+            "流失电量": {
+              "formatValue": "0.71",
+              "unit": "GWh",
+              "value": 0.71
+            },
+            "详情": "受影响客户 TOP3：S3 战略客户（0.33 GWh）、K2 重点客户（0.23 GWh）、K3 重点客户（0.15 GWh）",
+            "丢单原因": "质保原因（0.48 GWh）、其他（0.23 GWh）"
+          },
+          {
+            "丢单时所在阶段": "合同签订",
+            "流失电量": {
+              "formatValue": "0.56",
+              "unit": "GWh",
+              "value": 0.56
+            },
+            "详情": "受影响客户 TOP3：S4 战略客户（0.26 GWh）、K2 重点客户（0.20 GWh）、K9 重点客户（0.10 GWh）",
+            "丢单原因": "其他（0.56 GWh）"
+          },
+          {
+            "丢单时所在阶段": "批量交付",
+            "流失电量": {
+              "formatValue": "0.44",
+              "unit": "GWh",
+              "value": 0.44
+            },
+            "详情": "受影响客户 TOP3：S5 战略客户（0.23 GWh）、K7 重点客户（0.12 GWh）、K6 重点客户（0.09 GWh）",
+            "丢单原因": "交付原因（0.32 GWh）、其他（0.12 GWh）"
+          }
+        ]
+      }
+    },
     "growth-insight": {
-      "code": 200,
+      "componentType": "ai-risk-insight-cards",
       "data": {
         "items": [
           {
@@ -1171,7 +4487,7 @@
       }
     },
     "conversion-insight": {
-      "code": 200,
+      "componentType": "ai-risk-insight-cards",
       "data": {
         "items": [
           {
@@ -1231,8 +4547,8 @@
         ]
       }
     },
-    "opportunity-president": {
-      "code": 200,
+    "opportunity-analysis": {
+      "componentType": "ai-risk-analysis-cards",
       "data": {
         "items": [
           {
@@ -1307,8 +4623,8 @@
         ]
       }
     },
-    "opportunity-product": {
-      "code": 200,
+    "opportunity-analysis-product": {
+      "componentType": "ai-risk-analysis-cards",
       "data": {
         "items": [
           {
@@ -1383,8 +4699,8 @@
         ]
       }
     },
-    "order": {
-      "code": 200,
+    "order-analysis": {
+      "componentType": "ai-risk-analysis-cards",
       "data": {
         "items": [
           {
@@ -1436,8 +4752,61 @@
         ]
       }
     },
-    "delivery": {
-      "code": 200,
+    "order-analysis-product": {
+      "componentType": "ai-risk-analysis-cards",
+      "data": {
+        "items": [
+          {
+            "id": "price",
+            "title": "价格恶化风险",
+            "level": 3,
+            "levelLabel": "L3（高）",
+            "confidence": "中",
+            "metric": "平均售价呈波动下降趋势，其中红区订单产品平均售价也环比下降 **2.1%**",
+            "templateId": "2127294570450616322",
+            "analysis": [
+              {
+                "label": "产品售价",
+                "detail": "1–10 月三款产品降幅居前，LF280K 降幅居产品型号首位。"
+              },
+              {
+                "label": "红区订单",
+                "detail": "红区均价逐月下降；S1 战略客户降幅居大客户样本首位。"
+              },
+              {
+                "label": "大客户量价",
+                "detail": "战略与核心客户样本销售额较 1 月增长，加权均价下降，头部客户降幅最大。"
+              }
+            ]
+          },
+          {
+            "id": "structure",
+            "title": "结构变化风险",
+            "level": 2,
+            "levelLabel": "L2（关注）",
+            "confidence": "中",
+            "metric": "10 月发货集中于电芯，**PACK** 占比回落",
+            "templateId": "2130129048030732290",
+            "analysis": [
+              {
+                "label": "产品结构变化",
+                "detail": "10 月电芯仍是主要出货类型；PACK 占比相对 1 月有所回落。"
+              },
+              {
+                "label": "客户结构变化",
+                "detail": "战略、重要、一般客户发货占比波动；战略客户集中度偏高。"
+              },
+              {
+                "label": "区域结构变化",
+                "detail": "国内发货占比回落，国外占比抬升。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "delivery-analysis": {
+      "componentType": "ai-risk-analysis-cards",
       "data": {
         "items": [
           {

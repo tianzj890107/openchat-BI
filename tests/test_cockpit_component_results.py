@@ -31,23 +31,30 @@ def client(tmp_path):
 
 def test_fixture_covers_the_documented_component_contract():
     cases = PUBLICATIONS
-    assert len(cases) == len({case.request.scope_key() for case in cases}) == 20
-    assert len({case.request.cardId for case in cases}) == 10
-    assert {case.request.componentType for case in cases} == {
-        "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards",
+    assert len(cases) == len({case.request.scope_key() for case in cases}) == 50
+    assert len({case.request.cardId for case in cases}) == 25
+    assert {case.componentType for case in cases} == {
+        "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table",
     }
     assert {case.request.viewpoint.value for case in cases} == {"总裁视角", "产品部视角"}
-    strategic = [case for case in cases if case.code == 0]
+    strategic = [case for case in cases if case.request.cardId == "strategic-customers-summary"]
     assert len(strategic) == 2
     for case in strategic:
-        rows = case.data["datasets"]["table"]["rows"]
+        table = case.data["datasets"]["table"]
+        rows = table["rows"]
         assert [row["客户"] for row in rows] == [f"S{number}" for number in range(1, 21)]
         assert len(rows[0]["商机列表"]) == 3
+        assert table["children"]["slots"]["tableFields"][0]["identifierCode"] == "商机 ID"
+    no_opportunity = next(case for case in cases if case.request.cardId == "no-opportunity-summary")
+    assert len(no_opportunity.data["datasets"]["table"]["rows"]) == 7
+    details = [case for case in cases if case.componentType == "table"]
+    assert len(details) == 4
+    assert all(case.data["slots"]["tableFields"] and len(case.data["rows"]) == 6 for case in details)
     assert any(case.data.get("title") == "AI 分析 · 有效商机覆盖率" for case in cases)
 
 
 def test_scope_uses_filter_values_and_excludes_display_metadata():
-    order = next(case for case in PUBLICATIONS if case.request.node and case.request.node.nodeName == "订单")
+    order = next(case for case in PUBLICATIONS if case.request.cardId == "order-analysis")
     original = order.request.model_dump(mode="json")
     original["filters"].append({
         "identifierCode": "department",
@@ -58,7 +65,10 @@ def test_scope_uses_filter_values_and_excludes_display_metadata():
     before = component_results.ComponentRequest.model_validate(original).scope_key()
     original["description"] = "新的卡片显示标题"
     original["viewpoint"]["label"] = "新视角标签"
-    original["node"]["nodeName"] = "新的节点显示名"
+    original["componentId"] = "new-component"
+    original["embedPath"] = [{"containerId": "another-page"}]
+    original["node"] = {"nodeId": "another-node"}
+    original["componentType"] = "old-component-type"
     original["filters"].reverse()
     assert component_results.ComponentRequest.model_validate(original).scope_key() == before
     original["filters"][0]["value"] = "构网"
@@ -66,22 +76,16 @@ def test_scope_uses_filter_values_and_excludes_display_metadata():
 
 
 def test_invalid_request_uses_component_error_envelope(client):
-    node_case = next(case for case in PUBLICATIONS if case.request.node)
-    request = node_case.request.model_dump(mode="json", exclude={"node"})
+    request = PUBLICATIONS[0].request.model_dump(mode="json", exclude={"cardId"})
     response = client.post(API, json=request)
     assert response.status_code == 422
     assert response.json()["success"] is False
     assert response.json()["data"] is None
-    assert "node.nodeId" in response.json()["message"]
-    request["node"] = node_case.request.node.model_dump()
-    request["filters"][0]["value"] = ["2025-02-30", "2025-12-31"]
-    assert client.post(API, json=request).status_code == 422
-
-    request = PUBLICATIONS[0].request.model_dump(mode="json", exclude={"cardId"})
-    response = client.post(API, json=request)
-    assert response.status_code == 422
     assert "cardId" in response.json()["message"]
     request["cardId"] = " "
+    assert client.post(API, json=request).status_code == 422
+    request["cardId"] = PUBLICATIONS[0].request.cardId
+    request["filters"][0]["value"] = ["2025-02-30", "2025-12-31"]
     assert client.post(API, json=request).status_code == 422
 
 
@@ -133,18 +137,19 @@ def postgres(monkeypatch):
 
 def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres, monkeypatch):
     monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
-    assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 20
+    assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 50
     for case in PUBLICATIONS:
-        response = client.post(API, json=case.request.model_dump(mode="json"))
+        request = case.request.model_dump(mode="json")
+        assert request.keys() == {"cardId", "filters", "viewpoint"}
+        response = client.post(API, json=request)
         assert response.status_code == 200
-        assert response.json() == {"success": True, "code": case.code, "message": "ok", "data": case.data}
+        assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
 
     original = PUBLICATIONS[0].request.model_dump(mode="json")
     mutations = [
         lambda body: body.update(cardId="unknown-card"),
         lambda body: body["filters"][0].update(value=["2024-01-01", "2024-12-31"]),
-        lambda body: body["viewpoint"].update(value="产品部视角"),
-        lambda body: body["embedPath"][0].update(tabId="different-placement"),
+        lambda body: body["viewpoint"].update(value="其他视角"),
     ]
     for mutate in mutations:
         request = json.loads(json.dumps(original))
@@ -152,19 +157,16 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres,
         response = client.post(API, json=request)
         assert response.status_code == 404
         assert response.json()["data"] is None
-    order = next(case for case in PUBLICATIONS if case.request.node and case.request.node.nodeName == "订单")
-    order_request = order.request.model_dump(mode="json")
-    order_request["node"]["nodeId"] = "unknown-node"
-    assert client.post(API, json=order_request).status_code == 404
     assert conversation_pg.count() == 1
 
 
-def test_postgres_distinguishes_card_ids_at_the_same_location(client, postgres, monkeypatch):
+def test_postgres_distinguishes_card_ids_in_the_same_business_scope(client, postgres, monkeypatch):
     monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
     original = next(case for case in PUBLICATIONS if case.request.cardId == "growth-summary")
     request = original.request.model_dump(mode="json")
     other = component_results.ComponentPublication(
         request={**request, "cardId": "growth-summary-extra"},
+        componentType=original.componentType,
         data={"title": "另一张增长卡", "content": "另一张卡的分析内容"},
     )
     assert component_results.publish_components(postgres, [original, other], dataset="prototype") == 2
@@ -172,6 +174,29 @@ def test_postgres_distinguishes_card_ids_at_the_same_location(client, postgres, 
         response = client.post(API, json=case.request.model_dump(mode="json"))
         assert response.status_code == 200
         assert response.json()["data"] == case.data
+
+
+def test_postgres_reads_existing_results_with_the_new_request(client, postgres, monkeypatch):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+
+    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
+    case = next(case for case in PUBLICATIONS if case.request.cardId == "strategic-customers-summary")
+    now = datetime.now(timezone.utc)
+    component_results.publish_components(postgres, [PUBLICATIONS[0]], dataset="prototype", published_at=now)
+    request = case.request.model_dump(mode="json")
+    older_request = {**request, "componentId": "old-component", "embedPath": []}
+    with conversation_pg._connect(postgres) as conn, conn.cursor() as cursor:
+        cursor.execute(sql.SQL("""
+            INSERT INTO {} (dataset, scope_key, request, data, code, published_at)
+            VALUES ('prototype', 'old-key', %s, %s, 0, %s)
+        """).format(sql.Identifier(postgres.schema, component_results.TABLE)),
+            (Jsonb(older_request), Jsonb(case.data), now))
+    response = client.post(API, json=request)
+    assert response.status_code == 200
+    assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
+    request["filters"][0]["value"] = ["2025-01-01", "2025-12-31"]
+    assert client.post(API, json=request).status_code == 404
 
 
 def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, postgres, monkeypatch):
@@ -182,7 +207,9 @@ def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, po
     monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "published")
     request = case.request.model_dump(mode="json")
     assert client.post(API, json=request).status_code == 404
-    replacement = component_results.ComponentPublication(request=case.request, data={"items": []})
+    replacement = component_results.ComponentPublication(
+        request=case.request, componentType=case.componentType, data={"items": []},
+    )
     assert component_results.publish_components(postgres, [replacement], published_at=now) == 1
     assert component_results.publish_components(postgres, [case], published_at=now - timedelta(days=1)) == 0
     assert client.post(API, json=request).json()["data"] == {"items": []}

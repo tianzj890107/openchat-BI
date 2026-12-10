@@ -39,14 +39,13 @@
   storage key 稳定且按 handoffId 唯一、会话恢复幂等。
 - 这些性质对应此前真实修复过的问题（预填/交接/缓存失效），失败可复现（固定 LCG 种子）。
 
-### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调
+### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调（2026-12-10 更新）
 
-- 新增 `POST /api/cockpit/ai-components/query`。风险卡片组、总结卡片、风险洞察和风险分析
-  共用接口，按必填的卡片业务 ID（`cardId`）、组件放置路径、视角、筛选和业务节点精确读取
-  已发布数据。同一组件位置可按不同 `cardId` 读取各自的结果。
-- 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。提供 20 组原型
-  联调请求、导入脚本和接口说明，覆盖总裁与产品部视角。
+- 新增 `POST /api/cockpit/ai-components/query`。四类 AI 卡片及独立明细表共用接口，
+  按卡片业务 ID（`cardId`）、视角、筛选精确读取已发布数据。成功业务码统一为 200。
+- 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。联调样例覆盖
+  25 个 ID、总裁与产品部两种视角，共 50 组请求，含图表、透视表、客户弹窗和独立明细表。
 - 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、
   `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
-- 验证通过 75 项相关测试，覆盖同一位置不同卡片 ID 的独立读写，另用独立 PostgreSQL 经导入脚本
-  和真实 HTTP 验证了全部 20 组原型请求。
+- 76 项相关测试通过，覆盖新入参读取旧版存储、卡片与范围隔离。独立 PostgreSQL 经样例导入
+  和真实 HTTP 验证 50 组联调请求。
