@@ -210,3 +210,50 @@ def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, po
     assert client.post(API, json=request).json()["data"] == {"items": []}
     monkeypatch.setattr(component_results, "READ_DATASET", "prototype")
     assert client.post(API, json=request).json()["data"] == case.data
+
+
+def _request(card_id="overview-risks", filters=None, value="产品部视角", label=None):
+    return component_results.ComponentRequest(
+        cardId=card_id,
+        filters=filters or [],
+        viewpoint=component_results.Viewpoint(value=value, label=label),
+    )
+
+
+def _date_filter(begin="2025-01-01", end="2025-12-31"):
+    return [{"identifierCode": "YWLN_D044", "operator": {"code": "BETWEEN", "type": "DATE"},
+             "value": [begin, end], "valueType": "ABSOLUTE"}]
+
+
+def test_org_id_in_viewpoint_value_falls_back_to_the_view_label():
+    request = _request(value="1451387238169129011", label="产品部视角")
+    assert component_results._viewpoint_name("1451387238169129011", "产品部视角") == "产品部视角"
+    assert component_results._normalise_request(request).viewpoint.value == "产品部视角"
+    # A real view name (or a numeric value without a label) is left untouched.
+    assert component_results._viewpoint_name("产品部视角", "产品部视角") == "产品部视角"
+    assert component_results._viewpoint_name("1451387238169129011", "") == "1451387238169129011"
+
+
+def test_empty_filters_reuse_the_only_published_filter_set():
+    request = _request()
+    stored = [{"cardId": "overview-risks", "filters": _date_filter(), "viewpoint": {"value": "产品部视角"}},
+              {"cardId": "overview-risks", "filters": _date_filter(), "viewpoint": {"value": "产品部视角"}}]
+    retry = component_results._request_with_published_filters(request, stored)
+    assert retry is not None and len(retry.filters) == 1
+    assert retry.filters[0].identifierCode == "YWLN_D044"
+    expected = component_results.ComponentRequest(
+        cardId="overview-risks",
+        filters=component_results._request_with_published_filters(
+            request, [{"filters": _date_filter()}]).filters,
+        viewpoint=component_results.Viewpoint(value="产品部视角"),
+    )
+    assert retry.scope_key() == expected.scope_key()
+
+
+def test_empty_filters_stay_unmatched_when_publishes_are_ambiguous_or_absent():
+    request = _request()
+    two_variants = [{"filters": _date_filter()},
+                    {"filters": _date_filter("2026-01-01", "2026-12-31")}]
+    assert component_results._request_with_published_filters(request, two_variants) is None
+    assert component_results._request_with_published_filters(request, []) is None
+    assert component_results._request_with_published_filters(request, [{"filters": []}]) is None

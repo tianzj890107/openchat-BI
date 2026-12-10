@@ -1,6 +1,7 @@
 """Published Cockpit component results in the conversation PostgreSQL database."""
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
@@ -149,18 +150,77 @@ def publish_components(
         return cur.rowcount
 
 
+def _viewpoint_name(value, label):
+    """The page sends the org id as ``value`` and the view name as ``label``.
+
+    Only a numeric value with a non-empty label is treated as an org id; other
+    callers keep sending the view name directly and are unaffected.
+    """
+    value = str(value or "").strip()
+    label = str(label or "").strip()
+    return label if value.isdigit() and label else value
+
+
+def _normalise_request(request: "ComponentRequest") -> "ComponentRequest":
+    name = _viewpoint_name(request.viewpoint.value, request.viewpoint.label)
+    if name == request.viewpoint.value:
+        return request
+    viewpoint = request.viewpoint.model_copy(update={"value": name})
+    return request.model_copy(update={"viewpoint": viewpoint})
+
+
+def _request_with_published_filters(request: "ComponentRequest", stored_requests):
+    """Reuse the single published filter set when the caller omits filters.
+
+    Empty filters are a different scope key, so a page that sends ``filters: []``
+    would never match. If every stored row for this card/viewpoint shares exactly
+    one filter set, that set is the only safe interpretation; ambiguity returns
+    None and the caller keeps the 404.
+    """
+    variants = {}
+    for stored in stored_requests:
+        filters = stored.get("filters") if isinstance(stored, dict) else None
+        key = json.dumps(filters, sort_keys=True, ensure_ascii=False)
+        variants.setdefault(key, filters)
+    if len(variants) != 1:
+        return None
+    filters = next(iter(variants.values()))
+    if not filters:
+        return None
+    parsed = [ComponentFilter.model_validate(item) for item in filters]
+    return request.model_copy(update={"filters": parsed})
+
+
 def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, dataset: Dataset):
     from psycopg import sql
 
     with conversation_pg._connect(config) as conn, conn.cursor() as cur:
         conn.read_only = True
         table = _table(config)
+        request = _normalise_request(request)
         scope = request.scope_key()
         cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
             table), (dataset, scope))
         row = cur.fetchone()
         if row is not None:
             return row[0]
+
+        if not request.filters:
+            # The page omits filters; fall back only when the published set is
+            # unambiguous for this card and viewpoint.
+            cur.execute(sql.SQL("""
+                SELECT request FROM {}
+                WHERE dataset = %s AND request->>'cardId' = %s
+                    AND request->'viewpoint'->>'value' = %s
+            """).format(table), (dataset, request.cardId, request.viewpoint.value))
+            retry = _request_with_published_filters(request, [row[0] for row in cur.fetchall()])
+            if retry is not None:
+                cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
+                    table), (dataset, retry.scope_key()))
+                row = cur.fetchone()
+                if row is not None:
+                    return row[0]
+                request, scope = retry, retry.scope_key()
 
         # Earlier releases included placement in the key. Saved results still
         # carry the card ID and business scope needed to read them safely.

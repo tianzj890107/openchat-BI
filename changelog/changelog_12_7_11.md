@@ -53,3 +53,7 @@
 - 修复图子图回退的 `paramsList`：`[["code", ...]]` / `[["codes", ...]]` 改为命名参数 `[{"code": ...}]` / `[{"codes": ...}]`，与平台 ArcadeDB 的命名绑定一致；此前会把整个列表当成一个位置参数，导致 `HTTP 500 Found 1 arguments`。
 - `RemoteOntologyClient` 记录最近 30 次失败的平台 HTTP 调用（方法、路径、仓库、状态、`X-Request-Id`、响应体），新增只读 `GET /api/ontology/last-errors`，便于与平台日志对照；同时写入应用 warning 日志。
 - 验证：指标编码解析、平台错误 request-id 记录、工具简介与 DOM 测试通过。
+
+## 卡片读取兼容 PDT 前端入参
+
+- 2026-12-10，`POST /api/cockpit/ai-components/query` 兼容 PDT 页面的实际入参：`viewpoint.value` 传组织 ID 时回退到 `viewpoint.label`（仅当 value 为纯数字且 label 非空）；`filters` 为空时，若该卡片+视角下只有一个已发布筛选集则自动复用，存在多个或没有筛选集时仍返回 404。涉及 `bi_agent/cockpit/component_results.py` 与 `tests/test_cockpit_component_results.py`。
