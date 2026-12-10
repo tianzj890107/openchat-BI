@@ -6189,7 +6189,7 @@
               {
                 "month": "8月",
                 "growth": {
-                  "value": 24,
+                  "value": 24.0,
                   "unit": "%",
                   "formatValue": "24"
                 },
@@ -7412,7 +7412,7 @@
                   "formatValue": "5.5"
                 },
                 "每月实际订单电量": {
-                  "value": 5,
+                  "value": 5.0,
                   "unit": "GWh",
                   "formatValue": "5.0"
                 },
@@ -7533,7 +7533,7 @@
               {
                 "月份": "10月",
                 "每月销售预测电量": {
-                  "value": 12,
+                  "value": 12.0,
                   "unit": "GWh",
                   "formatValue": "12.0"
                 },
@@ -7608,17 +7608,17 @@
               {
                 "月份": "2月",
                 "每月销售预测电量": {
-                  "value": 1,
+                  "value": 1.0,
                   "unit": "GWh",
                   "formatValue": "1.0"
                 },
                 "每月实际订单电量": {
-                  "value": 1,
+                  "value": 1.0,
                   "unit": "GWh",
                   "formatValue": "1.0"
                 },
                 "差距": {
-                  "value": 0,
+                  "value": 0.0,
                   "unit": "GWh",
                   "formatValue": "0.0"
                 }
@@ -7654,7 +7654,7 @@
                   "formatValue": "1.4"
                 },
                 "差距": {
-                  "value": 0,
+                  "value": 0.0,
                   "unit": "GWh",
                   "formatValue": "0.0"
                 }
@@ -7716,7 +7716,7 @@
               {
                 "月份": "8月",
                 "每月销售预测电量": {
-                  "value": 2,
+                  "value": 2.0,
                   "unit": "GWh",
                   "formatValue": "2.0"
                 },
@@ -7739,7 +7739,7 @@
                   "formatValue": "2.2"
                 },
                 "每月实际订单电量": {
-                  "value": 2,
+                  "value": 2.0,
                   "unit": "GWh",
                   "formatValue": "2.0"
                 },
@@ -7762,7 +7762,7 @@
                   "formatValue": "0.7"
                 },
                 "差距": {
-                  "value": 0,
+                  "value": 0.0,
                   "unit": "GWh",
                   "formatValue": "0.0"
                 }
@@ -7973,7 +7973,7 @@
                 "每月销售预测电量": {
                   "formatValue": "12.0",
                   "unit": "GWh",
-                  "value": 12
+                  "value": 12.0
                 },
                 "每月产能分配电量": {
                   "formatValue": "11.1",
@@ -8048,17 +8048,17 @@
                 "每月销售预测电量": {
                   "formatValue": "1.0",
                   "unit": "GWh",
-                  "value": 1
+                  "value": 1.0
                 },
                 "每月产能分配电量": {
                   "formatValue": "1.0",
                   "unit": "GWh",
-                  "value": 1
+                  "value": 1.0
                 },
                 "差距": {
                   "formatValue": "0.0",
                   "unit": "GWh",
-                  "value": 0
+                  "value": 0.0
                 }
               },
               {
@@ -8071,7 +8071,7 @@
                 "每月产能分配电量": {
                   "formatValue": "1.0",
                   "unit": "GWh",
-                  "value": 1
+                  "value": 1.0
                 },
                 "差距": {
                   "formatValue": "0.4",
@@ -8094,7 +8094,7 @@
                 "差距": {
                   "formatValue": "0.0",
                   "unit": "GWh",
-                  "value": 0
+                  "value": 0.0
                 }
               },
               {
@@ -8112,7 +8112,7 @@
                 "差距": {
                   "formatValue": "0.0",
                   "unit": "GWh",
-                  "value": 0
+                  "value": 0.0
                 }
               },
               {
@@ -8156,17 +8156,17 @@
                 "每月销售预测电量": {
                   "formatValue": "2.0",
                   "unit": "GWh",
-                  "value": 2
+                  "value": 2.0
                 },
                 "每月产能分配电量": {
                   "formatValue": "2.0",
                   "unit": "GWh",
-                  "value": 2
+                  "value": 2.0
                 },
                 "差距": {
                   "formatValue": "0.0",
                   "unit": "GWh",
-                  "value": 0
+                  "value": 0.0
                 }
               },
               {
@@ -8197,7 +8197,7 @@
                 "每月产能分配电量": {
                   "formatValue": "-0.0",
                   "unit": "GWh",
-                  "value": 0
+                  "value": -0.0
                 },
                 "差距": {
                   "formatValue": "0.7",
@@ -8259,7 +8259,7 @@
                 "偏差": {
                   "formatValue": "0.00",
                   "unit": "GWh",
-                  "value": 0
+                  "value": 0.0
                 }
               },
               {
@@ -8478,7 +8478,7 @@
                 "偏差": {
                   "formatValue": "0.00",
                   "unit": "GWh",
-                  "value": 0
+                  "value": 0.0
                 }
               },
               {
@@ -9123,7 +9123,7 @@
           {
             "丢单时所在阶段": "商机获取",
             "流失电量": {
-              "value": 1,
+              "value": 1.0,
               "unit": "GWh",
               "formatValue": "1.00"
             },
