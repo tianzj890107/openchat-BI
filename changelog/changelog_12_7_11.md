@@ -78,3 +78,10 @@
 
 - 2026-12-10，PDT 前端按 `code===200` 判定成功；统一业务码时把成功码改成 0 导致页面一直 pending、最后无内容。
   成功码恢复为 200，错误码保持 10001/10002/10003/10005/10006 不变，同步文档与测试。
+
+## 卡片读取：客户交付无需环境变量即可使用内置 PostgreSQL
+
+- 2026-12-10，`conversation_pg` 新增 `builtin_config()`，`/api/cockpit/ai-components/query` 在
+  `config()` 为 `None`（客户交付没有 `pdt-dev` 标记 URL）时回退到内置
+  `172.16.5.181:32444/ywln_gov/public`，恢复卡片结果读取，不需要改启动环境；
+  会话镜像仍按原标记逻辑，显式 `CONVERSATION_STORE=off` 依旧关闭。
