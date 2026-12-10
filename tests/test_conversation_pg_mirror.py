@@ -86,6 +86,17 @@ def test_config_requires_opt_in_and_uses_process360_credentials(monkeypatch):
     assert conversation_pg.config() is None  # still requires CONVERSATION_STORE=postgres
 
 
+def test_postgres_opt_in_without_a_host_uses_the_builtin_target(monkeypatch):
+    for name in ("CONVERSATION_PG_HOST", "PROCESS360_PG_HOST", "WORKBENCH_PG_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CONVERSATION_STORE", "postgres")
+    cfg = conversation_pg.config()
+    assert cfg is not None
+    assert (cfg.host, cfg.port, cfg.database, cfg.schema) == ("172.16.5.181", 32444, "ywln_gov", "public")
+    monkeypatch.setenv("CONVERSATION_STORE", "off")
+    assert conversation_pg.config() is None
+
+
 def test_upsert_writes_jsonb_payload(monkeypatch):
     monkeypatch.setenv("CONVERSATION_STORE", "postgres")
     monkeypatch.setenv("CONVERSATION_PG_HOST", "h")

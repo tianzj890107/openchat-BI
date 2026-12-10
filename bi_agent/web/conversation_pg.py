@@ -125,6 +125,18 @@ def config() -> Optional[PgConfig]:
     host = explicit_host or _pick("PROCESS360_PG_HOST", "WORKBENCH_PG_HOST")
     if host and (switch in _ENABLED_SWITCHES or explicit_host):
         return _from_environment(host)
+    if switch in _ENABLED_SWITCHES:
+        # Explicit opt-in without a host: honour the built-in shared target.
+        # Operators that can only set one variable still get a working mirror.
+        return PgConfig(
+            host=DEFAULT_HOST,
+            port=DEFAULT_PORT,
+            database=DEFAULT_DATABASE,
+            user=DEFAULT_USER,
+            password=DEFAULT_PASSWORD,
+            schema=DEFAULT_SCHEMA,
+            connect_timeout=DEFAULT_CONNECT_TIMEOUT,
+        )
     if not DEFAULT_ENABLED or not _default_environment():
         return None
     return PgConfig(
