@@ -73,3 +73,8 @@
 - 2026-12-10，PDT 页面在 filters 里带 `alias` 且年度维度编码为 `time`，此前触发 422（`alias` Extra inputs are not permitted）。
   `ComponentFilter` 改为忽略未知展示字段，`identifierCode` 的 `time` 归一化为 `YWLN_D044` 后再算 scope，
   页面请求与已发布数据命中同一行；补纯函数用例。
+
+## 卡片读取：成功业务码保持 200
+
+- 2026-12-10，PDT 前端按 `code===200` 判定成功；统一业务码时把成功码改成 0 导致页面一直 pending、最后无内容。
+  成功码恢复为 200，错误码保持 10001/10002/10003/10005/10006 不变，同步文档与测试。
