@@ -1,6 +1,13 @@
 # Cockpit AI 卡片读取接口
 
-**POST `/api/cockpit/ai-components/query`**，请求体为 `application/json`。四类 AI 卡片和独立明细表共用此路由。
+四类 AI 卡片和独立明细表共用一个 POST 接口，请求体为 `application/json`。
+
+| 调用环境 | 请求路径 |
+| --- | --- |
+| PDT 前端经网关调用 | `/api/ontology-agentic-analytics/api/cockpit/ai-components/query` |
+| 本地直连分析服务 | `/api/cockpit/ai-components/query` |
+
+PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api/cockpit/ai-components/query`。前端和分析服务共用 PDT 域名，网关按 `/api/ontology-agentic-analytics` 把请求转发给分析服务。
 
 - `cardId` 唯一标识业务卡片或独立明细表，例如 `growth-summary`。总裁和产品部的同一业务卡共用一个 ID。
 - `filters` 和 `viewpoint.value` 确定数据范围。筛选项可以换序，`viewpoint.label` 可用于展示。
@@ -22,6 +29,8 @@
 ```
 
 商机、订单、交付分别查询 `opportunity-analysis`、`order-analysis`、`delivery-analysis`。页面换位置后可以继续使用同一个业务卡片 ID。
+
+战略客户、重点客户、无商机和 TOP5 订单明细随对应总结卡一起返回，前端从 `data.datasets.table` 取表。同一页面上的商机转化风险明细表和商机流失风险明细表各自传自己的 `cardId`，从 `data.slots.tableFields` 和 `data.rows` 取表。
 
 | HTTP 状态 | 返回 |
 | --- | --- |
