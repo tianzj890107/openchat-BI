@@ -306,7 +306,10 @@ router = APIRouter(route_class=ComponentRoute)
 def query_component(request: ComponentRequest):
     from psycopg import Error
 
-    config = conversation_pg.config()
+    # Card results share the conversation database. A customer delivery has no
+    # pdt-dev marker, so config() is None there; reading cards must still work
+    # without an environment change.
+    config = conversation_pg.config() or conversation_pg.builtin_config()
     if config is None:
         return _failure("DATASET_DISABLED", "卡片结果库未配置", 503)
     try:

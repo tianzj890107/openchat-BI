@@ -79,9 +79,9 @@
 - 2026-12-10，PDT 前端按 `code===200` 判定成功；统一业务码时把成功码改成 0 导致页面一直 pending、最后无内容。
   成功码恢复为 200，错误码保持 10001/10002/10003/10005/10006 不变，同步文档与测试。
 
-## 会话/卡片读取：单变量即可启用内置 PostgreSQL
+## 卡片读取：客户交付无需环境变量即可使用内置 PostgreSQL
 
-- 2026-12-10，`conversation_pg.config()` 支持只设置 `CONVERSATION_STORE=postgres`（或 `pg`）就启用内置的
-  `172.16.5.181:32444/ywln_gov/public`，不再要求同时设置 `CONVERSATION_PG_HOST`；未设置开关时行为不变，
-  客户交付仍不会自动写入共享库。用于 `172.16.5.230:8765` 这类只允许改一个环境变量的交付环境，让
-  卡片结果读取接口（`/api/cockpit/ai-components/query`）从 `10005` 恢复为可用。
+- 2026-12-10，`conversation_pg` 新增 `builtin_config()`，`/api/cockpit/ai-components/query` 在
+  `config()` 为 `None`（客户交付没有 `pdt-dev` 标记 URL）时回退到内置
+  `172.16.5.181:32444/ywln_gov/public`，恢复卡片结果读取，不需要改启动环境；
+  会话镜像仍按原标记逻辑，显式 `CONVERSATION_STORE=off` 依旧关闭。

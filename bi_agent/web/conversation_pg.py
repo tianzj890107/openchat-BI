@@ -92,6 +92,27 @@ def _default_environment() -> bool:
     return any(marker in blob for marker in DEFAULT_ENVIRONMENT_MARKERS)
 
 
+def builtin_config() -> Optional[PgConfig]:
+    """The built-in shared target, independent of the mirror marker.
+
+    Card results live in the same database as conversations, but a customer
+    delivery has none of the ``pdt-dev`` marker URLs. Reading cards must not
+    require an environment change, so callers fall back here; an explicit
+    ``CONVERSATION_STORE=off`` still wins.
+    """
+    if _env("CONVERSATION_STORE").lower() in _DISABLED_SWITCHES:
+        return None
+    return PgConfig(
+        host=DEFAULT_HOST,
+        port=DEFAULT_PORT,
+        database=DEFAULT_DATABASE,
+        user=DEFAULT_USER,
+        password=DEFAULT_PASSWORD,
+        schema=DEFAULT_SCHEMA,
+        connect_timeout=DEFAULT_CONNECT_TIMEOUT,
+    )
+
+
 def _from_environment(host: str) -> PgConfig:
     try:
         port = int(_pick("CONVERSATION_PG_PORT", "PROCESS360_PG_PORT", "WORKBENCH_PG_PORT") or 5432)
@@ -125,18 +146,6 @@ def config() -> Optional[PgConfig]:
     host = explicit_host or _pick("PROCESS360_PG_HOST", "WORKBENCH_PG_HOST")
     if host and (switch in _ENABLED_SWITCHES or explicit_host):
         return _from_environment(host)
-    if switch in _ENABLED_SWITCHES:
-        # Explicit opt-in without a host: honour the built-in shared target.
-        # Operators that can only set one variable still get a working mirror.
-        return PgConfig(
-            host=DEFAULT_HOST,
-            port=DEFAULT_PORT,
-            database=DEFAULT_DATABASE,
-            user=DEFAULT_USER,
-            password=DEFAULT_PASSWORD,
-            schema=DEFAULT_SCHEMA,
-            connect_timeout=DEFAULT_CONNECT_TIMEOUT,
-        )
     if not DEFAULT_ENABLED or not _default_environment():
         return None
     return PgConfig(
