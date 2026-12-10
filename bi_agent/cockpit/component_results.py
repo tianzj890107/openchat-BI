@@ -29,7 +29,7 @@ Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 # `code` is the contract the frontend switches on. 0 = ok; a query that returns
 # no published result is a successful empty answer (200 + 10003), never a 404.
 BUSINESS_CODES = {
-    "OK": 0,
+    "OK": 200,
     "INVALID_PARAM": 10001,
     "FORBIDDEN": 10002,
     "NO_RESULT": 10003,

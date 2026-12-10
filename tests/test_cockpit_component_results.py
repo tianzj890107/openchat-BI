@@ -165,7 +165,7 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres)
         assert request.keys() == {"cardId", "filters", "viewpoint"}
         response = client.post(API, json=request)
         assert response.status_code == 200
-        assert response.json() == {"success": True, "code": 0, "message": "ok", "data": case.data}
+        assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
 
     original = PUBLICATIONS[0].request.model_dump(mode="json")
     mutations = [
@@ -215,7 +215,7 @@ def test_postgres_reads_existing_results_with_the_new_request(client, postgres):
             (Jsonb(older_request), Jsonb(case.data), now))
     response = client.post(API, json=request)
     assert response.status_code == 200
-    assert response.json() == {"success": True, "code": 0, "message": "ok", "data": case.data}
+    assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
     request["filters"][0]["value"] = ["2025-01-01", "2025-12-31"]
     no_result = client.post(API, json=request)
     assert no_result.status_code == 200 and no_result.json()["code"] == 10003

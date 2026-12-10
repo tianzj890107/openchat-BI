@@ -37,7 +37,7 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 | HTTP 状态 | 业务码 `code` | 含义 | 返回 |
 | --- | --- | --- | --- |
-| 200 | `0` | 成功 | `success: true`、`message: "ok"`、`data`。三类卡片组使用 `data.items`，总结卡使用 `data.title`、`data.content`，战略客户样例还含 `data.datasets`。 |
+| 200 | `200` | 成功 | `success: true`、`message: "ok"`、`data`。三类卡片组使用 `data.items`，总结卡使用 `data.title`、`data.content`，战略客户样例还含 `data.datasets`。 |
 | 200 | `10003` | 无结果 | `success: false`、`data: null`，当前卡片及筛选范围暂无已发布结果（空态，不是接口故障）。 |
 | 422 | `10001` | 参数错误 | `success: false`、`data: null`，`message` 指出入参问题。 |
 | 503 | `10005` | 数据集未启用 | 当前部署未配置卡片结果读取。 |
@@ -45,7 +45,7 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 | 403 | `10002` | 无权限 | 预留，当前由部署入口鉴权。 |
 
 **业务码约定**：HTTP 状态描述传输层，前端一律以响应体的 `success` 与 `code` 为准。
-`code` 为 0 才是成功；`10003` 是“查询成功但没有数据”，不得按接口故障处理；`5xx` 与 `10005/10006`
+`code` 为 200 才是成功；`10003` 是“查询成功但没有数据”，不得按接口故障处理；`5xx` 与 `10005/10006`
 才是服务/配置问题。路由不存在时框架返回 `404 {"detail": "Not Found"}`，与业务码无关。
 ## 原型联调
 
