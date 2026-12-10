@@ -57,3 +57,10 @@
   `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
 - 81 项相关测试通过，覆盖图表与完整明细、卡片范围隔离、读取旧版存储和生成器错误阻断。
   PDT PostgreSQL 与线上 HTTP 的 50 组出参均逐条比对通过。
+
+### 2026-12-10 PDT 镜像构建复用 Python 依赖层
+
+- `requirements-docker.lock` 固定 PDT 已验证的运行依赖及应用构建工具版本。`Dockerfile`
+  先安装锁定的第三方依赖，再复制源码，离线安装应用并执行 `pip check`。
+- 在本地隔离镜像仓库用 Kaniko 构建两次 Linux/AMD64 镜像。第二次仅修改驾驶舱卡片样例，
+  移除依赖包来源后仍成功命中第三方依赖层。PDT 所需的 Kaniko 缓存参数记录在 `DEPLOYMENT.md`。

@@ -60,15 +60,22 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-COPY . /app
-
 # pdt/demo2 的 Kaniko 构建从公网 PyPI 下载大包（pymupdf 约 69 MB）会超时；
 # 默认走国内镜像，并用 build-arg 允许各环境覆盖。
 ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_DEFAULT_TIMEOUT=120
-RUN pip install --no-cache-dir --retries 20 --timeout 120 --prefer-binary '.[web]'
+
+# 将第三方依赖放在源码之前，Kaniko 可跨构建复用这个 RUN 层。
+COPY requirements-docker.lock /tmp/requirements-docker.lock
+RUN python -m pip install --no-cache-dir --retries 20 --timeout 120 \
+    --only-binary=:all: --no-deps -r /tmp/requirements-docker.lock
+
+COPY . /app
+# 构建工具已预装。离线安装时验证依赖层满足项目的 web 依赖声明。
+RUN python -m pip install --no-cache-dir --no-index --no-build-isolation '.[web]' \
+    && python -m pip check
 
 # 以非 root 用户运行；/app 下的运行数据目录（会话/图表/上传等）保持可写
 RUN useradd --create-home --shell /usr/sbin/nologin appuser \
