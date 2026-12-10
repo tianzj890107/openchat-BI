@@ -8,7 +8,11 @@
 # 失败，避免静默连到其它环境或用错本体库。
 # ONTOLOGY_APP_ID 两个环境取值相同且非密钥，保留为共享默认值；ONTOLOGY_AUTH_TOKEN
 # 是密钥，只能由各环境注入。
-FROM swr.cn-east-3.myhuaweicloud.com/release/python:3.13-slim
+# 依赖基础镜像（Dockerfile.deps，由 scripts/build_deps_image.sh 构建推送）。
+# 默认指向按当前 lock 哈希打好的依赖镜像；镜像不存在时仍可用
+# --build-arg BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/python:3.13-slim 回退到在线安装。
+ARG BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/eimosp-ontology-agentic-analytics-deps:deps-ee207690b3e8
+FROM ${BASE_IMAGE}
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -67,10 +71,11 @@ ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_DEFAULT_TIMEOUT=120
 
-# 将第三方依赖放在源码之前，Kaniko 可跨构建复用这个 RUN 层。
+# 依赖通常已在 BASE_IMAGE 里；回退到 python:3.13-slim 时按同一份 lock 在线安装。
 COPY requirements-docker.lock /tmp/requirements-docker.lock
-RUN python -m pip install --no-cache-dir --retries 20 --timeout 120 \
-    --only-binary=:all: --no-deps -r /tmp/requirements-docker.lock
+RUN python -c "import fastapi, pymupdf, psycopg, anthropic, openai" 2>/dev/null \
+    || python -m pip install --no-cache-dir --retries 10 --timeout 60 \
+        --only-binary=:all: --no-deps -r /tmp/requirements-docker.lock
 
 COPY . /app
 # 构建工具已预装。离线安装时验证依赖层满足项目的 web 依赖声明。

@@ -65,3 +65,11 @@
   先安装锁定的第三方依赖，再复制源码，离线安装应用并执行 `pip check`。
 - 在本地隔离镜像仓库用 Kaniko 构建两次 Linux/AMD64 镜像。第二次仅修改驾驶舱卡片样例，
   移除依赖包来源后仍成功命中第三方依赖层。PDT 所需的 Kaniko 缓存参数记录在 `DEPLOYMENT.md`。
+
+### 2026-12-10 依赖基础镜像（构建提速）
+
+- 新增 `Dockerfile.deps` 与 `scripts/build_deps_image.sh`：把 `requirements-docker.lock` 的依赖装进
+  `eimosp-ontology-agentic-analytics-deps:deps-<lock hash>`，业务 `Dockerfile` 默认 `FROM` 该镜像，
+  构建时不再从 PyPI 下载依赖；`BASE_IMAGE` 可回退到 `python:3.13-slim` 走在线安装。
+- 背景：PDT Kaniko 无层缓存时每次重下约 145 MB（`pymupdf 2.2` 69 MB、`onnxruntime` 27.8 MB、
+  `numpy` 15.7 MB），实测 28 分钟；改用预置依赖镜像后预计 2–3 分钟。用法与回退写入 `DEPLOYMENT.md §0.1`。

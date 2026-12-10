@@ -7,6 +7,22 @@
 
 本文档对应当前仓库的 Web 应用入口 `bi-agent-web`。
 
+## 0.1 依赖基础镜像（提速构建）
+
+PDT 的 Kaniko 构建没有层缓存时，每次都要从公网重新下载约 145 MB 的 Python 依赖（pymupdf 69 MB、
+onnxruntime 27.8 MB、numpy 15.7 MB 等），实测约 28 分钟。仓库提供依赖基础镜像：
+
+```bash
+# 在能访问 SWR 的机器上执行一次（tag 由 requirements-docker.lock 的 sha256 前 12 位决定）
+bash scripts/build_deps_image.sh
+# 生成并推送 …/eimosp-ontology-agentic-analytics-deps:deps-<hash>
+```
+
+- `Dockerfile` 默认 `BASE_IMAGE` 指向按当前 lock 哈希命名的依赖镜像，构建时只复制源码并离线安装本包；
+- lock 变化（升级依赖）时重新执行一次脚本并更新 `Dockerfile` 里的默认 tag；
+- 回退：构建时传 `--build-arg BASE_IMAGE=swr.cn-east-3.myhuaweicloud.com/release/python:3.13-slim`，
+  Dockerfile 会按同一份 lock 在线安装依赖（慢，但可用）。
+
 ## 0. 应用信息清单（部署清单）
 
 | 项 | 值 |
