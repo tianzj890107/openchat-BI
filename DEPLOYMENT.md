@@ -406,6 +406,8 @@ curl -fsS http://127.0.0.1:8765/healthz
 ```
 
 - 容器以非 root 用户运行；`/app` 下运行数据目录保持可写，建议挂载持久卷，不要把会话、图表、上传和日志放进镜像。
+- 启用会话 PostgreSQL 镜像时，附件原件、解析结果和 SHA-256 也会写入同一库的 `bi_agent_reports` 表。数据库账号需要能在会话镜像的 schema 内建表、读写，PG 不可用时新附件上传会明确失败。没有配置 PG 的实例继续将附件写入上传卷。
+- 升级时继续挂载原 `dataset/uploaded_reports` 卷。已有附件在历史会话重新激活时，可将可读的原件及解析结果按原 ID 补写到 PG。找回旧卷的原件和 JSON 后可以沿用原 ID。手中仅有原件时，可以在原会话中重新上传以重建附件绑定。
 - 配置通过 `.env` 只读挂载或 `-e` 注入，禁止把真实密钥写进镜像/仓库。
 - 本地 SQLite 演示模式可覆盖启动命令：`docker run ... eimosp-ontology-agentic-analytics:0.1.4 python -m bi_agent.web --host 0.0.0.0 --port 8080 --db dataset/databases/HyperFusion.db`（覆盖 CMD 时容器内仍需监听 `8080`，映射关系不变；需保留镜像内初始化数据文件，不要覆盖 `/app/dataset` 整体）。
 

@@ -16,6 +16,10 @@
 
 - 2026-12-08，AgentKit 工作台「切换本体库/数据源」中的本体库、业务数据源、检索模式和本地图库统一为工作台下拉组件。菜单适配深浅主题和窄屏，支持列表滚动与键盘操作，勾选当前项。缺少绑定的数据源仍标记为不可用，本地和远程选项继续在同一列表内显示，保留配对联动及保存流程。涉及 `frontend/agentkit/components/Settings.jsx`、`agentkit-theme.css` 和两套静态资源。
 
+## 附件与分析口径恢复
+
+- 2026-12-09，配置会话 PG 后，新上传将附件原件与解析结果保存到 `bi_agent_reports`，使用原附件 ID 恢复正文和表格。旧上传卷继续兼容，历史激活时可按旧 ID 补存完整附件。缺附件时的普通追问保留历史附件关联，恢复上传卷后可继续打开。分析工作台保存和恢复指标、期间、范围、维度、筛选及比较口径。原工具记录中的证据仍随会话快照保存。涉及 `bi_agent/report/store.py`、`bi_agent/web/report_pg.py`、工作台会话保存和恢复接口。
+
 ## 会话历史 PostgreSQL 镜像改为代码内置（pdt 免环境变量）
 
 - 2026-12-07，`bi_agent/web/conversation_pg.py` 新增内置镜像目标（`172.16.5.181:32444/ywln_gov`、`public.bi_agent_conversations`），pdt 这类无法改运行环境变量的部署无需再设置 `CONVERSATION_STORE` / `CONVERSATION_PG_*` 即可写入会话历史。
