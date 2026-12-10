@@ -89,13 +89,12 @@ def test_invalid_request_uses_component_error_envelope(client):
     assert client.post(API, json=request).status_code == 422
 
 
-def test_unconfigured_environment_returns_unavailable(client, monkeypatch):
+def test_unconfigured_database_returns_unavailable(client, monkeypatch):
     request = PUBLICATIONS[0].request.model_dump(mode="json")
-    monkeypatch.delenv("COCKPIT_COMPONENT_DATASET", raising=False)
-    assert client.post(API, json=request).json()["code"] == 503
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
-    monkeypatch.setenv("CONVERSATION_STORE", "off")
-    assert client.post(API, json=request).json()["message"] == "卡片结果库未配置"
+    monkeypatch.setattr(conversation_pg, "config", lambda: None)
+    response = client.post(API, json=request)
+    assert response.status_code == 503
+    assert response.json()["message"] == "卡片结果库未配置"
 
 
 def test_storage_error_hides_connection_details(client, monkeypatch):
@@ -104,7 +103,6 @@ def test_storage_error_hides_connection_details(client, monkeypatch):
     def unavailable(*args):
         raise OperationalError("private connection information")
 
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
     monkeypatch.setattr(conversation_pg, "config", lambda: object())
     monkeypatch.setattr(component_results, "read_component", unavailable)
     response = client.post(API, json=PUBLICATIONS[0].request.model_dump(mode="json"))
@@ -135,8 +133,7 @@ def postgres(monkeypatch):
     return config
 
 
-def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres, monkeypatch):
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
+def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres):
     assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 50
     for case in PUBLICATIONS:
         request = case.request.model_dump(mode="json")
@@ -160,8 +157,7 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres,
     assert conversation_pg.count() == 1
 
 
-def test_postgres_distinguishes_card_ids_in_the_same_business_scope(client, postgres, monkeypatch):
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
+def test_postgres_distinguishes_card_ids_in_the_same_business_scope(client, postgres):
     original = next(case for case in PUBLICATIONS if case.request.cardId == "growth-summary")
     request = original.request.model_dump(mode="json")
     other = component_results.ComponentPublication(
@@ -176,11 +172,10 @@ def test_postgres_distinguishes_card_ids_in_the_same_business_scope(client, post
         assert response.json()["data"] == case.data
 
 
-def test_postgres_reads_existing_results_with_the_new_request(client, postgres, monkeypatch):
+def test_postgres_reads_existing_results_with_the_new_request(client, postgres):
     from psycopg import sql
     from psycopg.types.json import Jsonb
 
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
     case = next(case for case in PUBLICATIONS if case.request.cardId == "strategic-customers-summary")
     now = datetime.now(timezone.utc)
     component_results.publish_components(postgres, [PUBLICATIONS[0]], dataset="prototype", published_at=now)
@@ -204,7 +199,7 @@ def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, po
     now = datetime.now(timezone.utc)
     assert component_results.publish_components(postgres, [case], dataset="prototype", published_at=now) == 1
     assert component_results.publish_components(postgres, [case], dataset="prototype", published_at=now) == 0
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "published")
+    monkeypatch.setattr(component_results, "READ_DATASET", "published")
     request = case.request.model_dump(mode="json")
     assert client.post(API, json=request).status_code == 404
     replacement = component_results.ComponentPublication(
@@ -213,5 +208,5 @@ def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, po
     assert component_results.publish_components(postgres, [replacement], published_at=now) == 1
     assert component_results.publish_components(postgres, [case], published_at=now - timedelta(days=1)) == 0
     assert client.post(API, json=request).json()["data"] == {"items": []}
-    monkeypatch.setenv("COCKPIT_COMPONENT_DATASET", "prototype")
+    monkeypatch.setattr(component_results, "READ_DATASET", "prototype")
     assert client.post(API, json=request).json()["data"] == case.data

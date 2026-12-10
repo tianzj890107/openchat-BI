@@ -46,7 +46,7 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 1. 为联调服务配置现有会话 PostgreSQL（`CONVERSATION_PG_*` 或环境已有的会话配置），确保会话使用的 schema 已存在。
 2. 在同一套环境配置下从仓库根目录运行 `python -m scripts.seed_cockpit_component_results`，将原型样例写入独立结果表 `bi_agent_cockpit_component_results`。样例写入 `prototype` 数据集，脚本可以重复运行。
-3. 以 `COCKPIT_COMPONENT_DATASET=prototype` 启动联调服务。[联调样例](fixtures/cockpit-component-prototype.json)中每个 `requests[].request` 都可以发送到此接口。其 `payload` 对应 `payloads` 下的预期响应数据。
+3. 按常规方式启动联调服务。程序内的 `READ_DATASET` 固定为 `prototype`。[联调样例](fixtures/cockpit-component-prototype.json)中每个 `requests[].request` 都可以发送到此接口。其 `payload` 对应 `payloads` 下的预期响应数据。
 
 | 卡片 | 联调 `cardId` |
 | --- | --- |
@@ -80,4 +80,4 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 收入确认风险的独立明细表需要补齐接口样例。TOP5 订单明细和商机流失表的产品部请求在设计稿里沿用了总裁视角值，联调样例按章节标题使用产品部视角。总裁商机采用设计稿中完整的出参样例。若联调环境已有旧数据，可读取同 ID 同范围的已存结果。重新导入可获得新增场景和新版出参。
 
-后续夜间分析可调用内部的 `publish_components`，按 `published` 数据集写入同一张表。读取服务启用 `COCKPIT_COMPONENT_DATASET=published` 后按相同契约查询正式结果。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。两套数据集相互隔离，查询全程只读。
+后续夜间分析可调用内部的 `publish_components`，按 `published` 数据集写入同一张表。届时可将程序里的 `READ_DATASET` 改为 `published`，按相同契约查询正式结果。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。两套数据集相互隔离，查询全程只读。

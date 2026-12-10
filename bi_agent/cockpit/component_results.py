@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
@@ -21,6 +20,7 @@ ComponentType = Literal[
     "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table"
 ]
 Dataset = Literal["prototype", "published"]
+READ_DATASET: Dataset = "prototype"
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 
 
@@ -211,14 +211,11 @@ router = APIRouter(route_class=ComponentRoute)
 def query_component(request: ComponentRequest):
     from psycopg import Error
 
-    dataset = os.getenv("COCKPIT_COMPONENT_DATASET", "").strip()
-    if dataset not in ("prototype", "published"):
-        return _failure(503, "当前环境未启用卡片结果读取")
     config = conversation_pg.config()
     if config is None:
         return _failure(503, "卡片结果库未配置")
     try:
-        data = read_component(config, request, dataset)
+        data = read_component(config, request, READ_DATASET)
     except Error as exc:
         logger.warning("Cockpit component read failed (%s)", type(exc).__name__)
         return _failure(503, "卡片结果库暂不可用")

@@ -48,6 +48,7 @@
 - 入参示例以注释保留旧版 `componentId` 和 `embedPath` 原值，供前端对照。
 - 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。联调样例覆盖
   25 个 ID、总裁与产品部两种视角，共 50 组请求，含图表、透视表、客户弹窗和独立明细表。
+- 卡片读取在程序内指定 `prototype` 数据集，使用标准启动方式即可读取已入库的联调结果。
 - 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、
   `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
 - 76 项相关测试通过，覆盖新入参读取旧版存储、卡片与范围隔离。独立 PostgreSQL 经样例导入
