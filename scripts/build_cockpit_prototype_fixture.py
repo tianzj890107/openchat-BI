@@ -205,6 +205,7 @@ def build(text: str):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true", help="rewrite the fixture")
+    parser.add_argument("--out", help="write the fixture to this path instead of the repo default")
     parser.add_argument("--check", action="store_true", help="validate only (default)")
     args = parser.parse_args()
     text = DOC.read_text(encoding="utf-8")
@@ -215,11 +216,12 @@ def main() -> int:
         print(f"error: {line}")
     cards = sorted({item["request"]["cardId"] for item in fixture["requests"]})
     print(f"cases={len(fixture['requests'])} cards={len(cards)} errors={len(errors)}")
-    if errors:
+    if errors and not args.out:
         return 1
-    if args.write:
-        OUT.write_text(json.dumps(fixture, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(f"wrote {OUT}")
+    if args.write or args.out:
+        target = Path(args.out) if args.out else OUT
+        target.write_text(json.dumps(fixture, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {target}")
     return 0
 
 

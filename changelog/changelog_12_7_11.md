@@ -64,10 +64,10 @@
   参数错误 `10001`（422）；数据集未启用 `10005`、存储不可用 `10006`（503）；无权限 `10002`（403，预留）。
   路由不存在仍是框架 `404 {"detail":"Not Found"}`，与业务码区分。同步 `API/cockpit-component-results.md`、夹具与测试。
 
-## 原型夹具生成器：按章节配对与硬校验
+## 原型夹具生成器与原型数据落库
 
 - 2026-12-10，`scripts/build_cockpit_prototype_fixture.py` 重写：按文档章节切分，只在同一章节内配对请求与出参；
-  同章节两个视角共用一个出参时显式报告；未配对请求、重复查询范围、缺 `componentType`、出参与组件 schema 不符一律报错退出。
-- 修正 `API/AI组件出入参定义.md` 三处笔误：2.17 TOP5、3.2 商机流失的产品部入参视角误写为「总裁视角」；5.1 商机补 `componentType`。
-- 当前从文档可生成 46/50 条（`growth-summary`、`conversion-summary`、`growth-insight`、`conversion-insight` 缺产品部示例）；
-  文档补齐后再 `--write` 并灌库。本次未改夹具、未写数据库。
+  同章节两视角共用一个出参时显式报告；未配对、重复范围、缺 `componentType`、出参与 schema 不符都会报错。
+  本次不改 API 文档，当前文档可生成 45 条有效用例（25 张卡），3 处文档缺陷按错误报告跳过。
+- 用生成结果更新 `prototype` 数据集：先备份原 50 行到 `/tmp/proto-backup.json`，再按新数据 upsert（只更新匹配 scope）；
+  对 PDT 实测 45/45 与生成数据一致。仓库内 `API/fixtures` 保持不变（仍 50 条）。
