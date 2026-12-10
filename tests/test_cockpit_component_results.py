@@ -43,14 +43,19 @@ def test_fixture_covers_the_documented_component_contract():
         table = case.data["datasets"]["table"]
         rows = table["rows"]
         assert [row["客户"] for row in rows] == [f"S{number}" for number in range(1, 21)]
-        assert len(rows[0]["商机列表"]) == 3
+        assert len(rows[0]["商机列表"]) == 6
         assert table["children"]["slots"]["tableFields"][0]["identifierCode"] == "商机 ID"
     no_opportunity = next(case for case in cases if case.request.cardId == "no-opportunity-summary")
-    assert len(no_opportunity.data["datasets"]["table"]["rows"]) == 7
+    assert len(no_opportunity.data["datasets"]["table"]["rows"]) == 10
     details = [case for case in cases if case.componentType == "table"]
     assert len(details) == 4
     assert all(case.data["slots"]["tableFields"] and len(case.data["rows"]) == 6 for case in details)
-    assert any(case.data.get("title") == "AI 分析 · 有效商机覆盖率" for case in cases)
+    growth_summary = {
+        case.request.viewpoint.value: case.data for case in cases
+        if case.request.cardId == "growth-summary"
+    }
+    assert "覆盖年度目标87.8%" in growth_summary["总裁视角"]["content"]
+    assert "覆盖年度目标75.6%" in growth_summary["产品部视角"]["content"]
 
 
 def test_scope_uses_filter_values_and_excludes_display_metadata():
@@ -140,7 +145,7 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres)
         assert request.keys() == {"cardId", "filters", "viewpoint"}
         response = client.post(API, json=request)
         assert response.status_code == 200
-        assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
+        assert response.json() == {"success": True, "code": 0, "message": "ok", "data": case.data}
 
     original = PUBLICATIONS[0].request.model_dump(mode="json")
     mutations = [
@@ -152,7 +157,8 @@ def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres)
         request = json.loads(json.dumps(original))
         mutate(request)
         response = client.post(API, json=request)
-        assert response.status_code == 404
+        assert response.status_code == 200
+        assert response.json()["code"] == 10003
         assert response.json()["data"] is None
     assert conversation_pg.count() == 1
 
@@ -189,9 +195,10 @@ def test_postgres_reads_existing_results_with_the_new_request(client, postgres):
             (Jsonb(older_request), Jsonb(case.data), now))
     response = client.post(API, json=request)
     assert response.status_code == 200
-    assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
+    assert response.json() == {"success": True, "code": 0, "message": "ok", "data": case.data}
     request["filters"][0]["value"] = ["2025-01-01", "2025-12-31"]
-    assert client.post(API, json=request).status_code == 404
+    no_result = client.post(API, json=request)
+    assert no_result.status_code == 200 and no_result.json()["code"] == 10003
 
 
 def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, postgres, monkeypatch):
@@ -201,7 +208,8 @@ def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, po
     assert component_results.publish_components(postgres, [case], dataset="prototype", published_at=now) == 0
     monkeypatch.setattr(component_results, "READ_DATASET", "published")
     request = case.request.model_dump(mode="json")
-    assert client.post(API, json=request).status_code == 404
+    no_result = client.post(API, json=request)
+    assert no_result.status_code == 200 and no_result.json()["code"] == 10003
     replacement = component_results.ComponentPublication(
         request=case.request, componentType=case.componentType, data={"items": []},
     )
@@ -210,3 +218,68 @@ def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, po
     assert client.post(API, json=request).json()["data"] == {"items": []}
     monkeypatch.setattr(component_results, "READ_DATASET", "prototype")
     assert client.post(API, json=request).json()["data"] == case.data
+
+
+def _request(card_id="overview-risks", filters=None, value="产品部视角", label=None):
+    return component_results.ComponentRequest(
+        cardId=card_id,
+        filters=filters or [],
+        viewpoint=component_results.Viewpoint(value=value, label=label),
+    )
+
+
+def _date_filter(begin="2025-01-01", end="2025-12-31"):
+    return [{"identifierCode": "YWLN_D044", "operator": {"code": "BETWEEN", "type": "DATE"},
+             "value": [begin, end], "valueType": "ABSOLUTE"}]
+
+
+def test_org_id_in_viewpoint_value_falls_back_to_the_view_label():
+    request = _request(value="1451387238169129011", label="产品部视角")
+    assert component_results._viewpoint_name("1451387238169129011", "产品部视角") == "产品部视角"
+    assert component_results._normalise_request(request).viewpoint.value == "产品部视角"
+    # A real view name (or a numeric value without a label) is left untouched.
+    assert component_results._viewpoint_name("产品部视角", "产品部视角") == "产品部视角"
+    assert component_results._viewpoint_name("1451387238169129011", "") == "1451387238169129011"
+
+
+def test_empty_filters_reuse_the_only_published_filter_set():
+    request = _request()
+    stored = [{"cardId": "overview-risks", "filters": _date_filter(), "viewpoint": {"value": "产品部视角"}},
+              {"cardId": "overview-risks", "filters": _date_filter(), "viewpoint": {"value": "产品部视角"}}]
+    retry = component_results._request_with_published_filters(request, stored)
+    assert retry is not None and len(retry.filters) == 1
+    assert retry.filters[0].identifierCode == "YWLN_D044"
+    expected = component_results.ComponentRequest(
+        cardId="overview-risks",
+        filters=component_results._request_with_published_filters(
+            request, [{"filters": _date_filter()}]).filters,
+        viewpoint=component_results.Viewpoint(value="产品部视角"),
+    )
+    assert retry.scope_key() == expected.scope_key()
+
+
+def test_empty_filters_stay_unmatched_when_publishes_are_ambiguous_or_absent():
+    request = _request()
+    two_variants = [{"filters": _date_filter()},
+                    {"filters": _date_filter("2026-01-01", "2026-12-31")}]
+    assert component_results._request_with_published_filters(request, two_variants) is None
+    assert component_results._request_with_published_filters(request, []) is None
+    assert component_results._request_with_published_filters(request, [{"filters": []}]) is None
+
+
+def test_page_alias_and_time_identifier_match_the_published_scope():
+    page = component_results.ComponentRequest(
+        cardId="overview-risks",
+        filters=[{"alias": "年度", "identifierCode": "time",
+                  "operator": {"code": "BETWEEN", "type": "DATE"},
+                  "value": ["2025-01-01", "2025-12-31"], "valueType": "ABSOLUTE"}],
+        viewpoint=component_results.Viewpoint(value="产品部视角", label="产品部视角"),
+    )
+    stored = component_results.ComponentRequest(
+        cardId="overview-risks",
+        filters=[{"identifierCode": "YWLN_D044",
+                  "operator": {"code": "BETWEEN", "type": "DATE"},
+                  "value": ["2025-01-01", "2025-12-31"], "valueType": "ABSOLUTE"}],
+        viewpoint=component_results.Viewpoint(value="产品部视角"),
+    )
+    assert page.scope_key() == stored.scope_key()

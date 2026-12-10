@@ -53,3 +53,23 @@
 - 修复图子图回退的 `paramsList`：`[["code", ...]]` / `[["codes", ...]]` 改为命名参数 `[{"code": ...}]` / `[{"codes": ...}]`，与平台 ArcadeDB 的命名绑定一致；此前会把整个列表当成一个位置参数，导致 `HTTP 500 Found 1 arguments`。
 - `RemoteOntologyClient` 记录最近 30 次失败的平台 HTTP 调用（方法、路径、仓库、状态、`X-Request-Id`、响应体），新增只读 `GET /api/ontology/last-errors`，便于与平台日志对照；同时写入应用 warning 日志。
 - 验证：指标编码解析、平台错误 request-id 记录、工具简介与 DOM 测试通过。
+
+## 卡片读取兼容 PDT 前端入参
+
+- 2026-12-10，`POST /api/cockpit/ai-components/query` 兼容 PDT 页面的实际入参：`viewpoint.value` 传组织 ID 时回退到 `viewpoint.label`（仅当 value 为纯数字且 label 非空）；`filters` 为空时，若该卡片+视角下只有一个已发布筛选集则自动复用，存在多个或没有筛选集时仍返回 404。涉及 `bi_agent/cockpit/component_results.py` 与 `tests/test_cockpit_component_results.py`。
+
+## 卡片读取接口：统一业务码
+
+- 2026-12-10，`POST /api/cockpit/ai-components/query` 统一业务码：成功 `0`；无结果 `10003`（HTTP 200，空态而非故障）；
+  参数错误 `10001`（422）；数据集未启用 `10005`、存储不可用 `10006`（503）；无权限 `10002`（403，预留）。
+  路由不存在仍是框架 `404 {"detail":"Not Found"}`，与业务码区分。同步 `API/cockpit-component-results.md`、夹具与测试。
+
+## 原型夹具生成器与原型数据落库
+
+- 2026-12-10，原型夹具生成和 PDT 数据恢复的最终状态见 [本周驾驶舱联调记录](changelog_12_7_12_11.md)。
+
+## 卡片读取：接受页面 alias 与 time 维度码
+
+- 2026-12-10，PDT 页面在 filters 里带 `alias` 且年度维度编码为 `time`，此前触发 422（`alias` Extra inputs are not permitted）。
+  `ComponentFilter` 改为忽略未知展示字段，`identifierCode` 的 `time` 归一化为 `YWLN_D044` 后再算 scope，
+  页面请求与已发布数据命中同一行；补纯函数用例。

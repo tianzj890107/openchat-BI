@@ -1,6 +1,7 @@
 """Published Cockpit component results in the conversation PostgreSQL database."""
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
@@ -24,14 +25,49 @@ READ_DATASET: Dataset = "prototype"
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 
 
+# Unified business codes. HTTP status describes the transport; the business
+# `code` is the contract the frontend switches on. 0 = ok; a query that returns
+# no published result is a successful empty answer (200 + 10003), never a 404.
+BUSINESS_CODES = {
+    "OK": 0,
+    "INVALID_PARAM": 10001,
+    "FORBIDDEN": 10002,
+    "NO_RESULT": 10003,
+    "DATASET_DISABLED": 10005,
+    "STORAGE_UNAVAILABLE": 10006,
+    "INTERNAL": 10007,
+}
+
+
+def _filter_identity(item: ComponentFilter) -> dict:
+    payload = item.model_dump(mode="json")
+    payload.pop("alias", None)
+    code = payload.get("identifierCode")
+    if code in IDENTIFIER_ALIASES:
+        payload["identifierCode"] = IDENTIFIER_ALIASES[code]
+    return payload
+
+
+def business_code(name: str) -> int:
+    return BUSINESS_CODES[name]
+
+
 class FilterOperator(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: Identifier
     type: Identifier
 
 
+# PDT sends its own dimension code ("time") and a display alias; both are
+# normalised here so one published row serves the page and direct callers.
+IDENTIFIER_ALIASES = {"time": "YWLN_D044"}
+
+
 class ComponentFilter(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # `alias` is display metadata from the page; unknown extras are ignored so a
+    # harmless label never turns a read into a 422.
+    model_config = ConfigDict(extra="ignore")
+    alias: str | None = None
     identifierCode: Identifier
     operator: FilterOperator
     value: JsonValue
@@ -62,7 +98,7 @@ class ComponentRequest(BaseModel):
     def scope_key(self) -> str:
         return digest({
             "cardId": self.cardId,
-            "filters": sorted(digest(item.model_dump(mode="json")) for item in self.filters),
+            "filters": sorted(digest(_filter_identity(item)) for item in self.filters),
             "viewpoint": self.viewpoint.value,
         })
 
@@ -149,18 +185,77 @@ def publish_components(
         return cur.rowcount
 
 
+def _viewpoint_name(value, label):
+    """The page sends the org id as ``value`` and the view name as ``label``.
+
+    Only a numeric value with a non-empty label is treated as an org id; other
+    callers keep sending the view name directly and are unaffected.
+    """
+    value = str(value or "").strip()
+    label = str(label or "").strip()
+    return label if value.isdigit() and label else value
+
+
+def _normalise_request(request: "ComponentRequest") -> "ComponentRequest":
+    name = _viewpoint_name(request.viewpoint.value, request.viewpoint.label)
+    if name == request.viewpoint.value:
+        return request
+    viewpoint = request.viewpoint.model_copy(update={"value": name})
+    return request.model_copy(update={"viewpoint": viewpoint})
+
+
+def _request_with_published_filters(request: "ComponentRequest", stored_requests):
+    """Reuse the single published filter set when the caller omits filters.
+
+    Empty filters are a different scope key, so a page that sends ``filters: []``
+    would never match. If every stored row for this card/viewpoint shares exactly
+    one filter set, that set is the only safe interpretation; ambiguity returns
+    None and the caller keeps the 404.
+    """
+    variants = {}
+    for stored in stored_requests:
+        filters = stored.get("filters") if isinstance(stored, dict) else None
+        key = json.dumps(filters, sort_keys=True, ensure_ascii=False)
+        variants.setdefault(key, filters)
+    if len(variants) != 1:
+        return None
+    filters = next(iter(variants.values()))
+    if not filters:
+        return None
+    parsed = [ComponentFilter.model_validate(item) for item in filters]
+    return request.model_copy(update={"filters": parsed})
+
+
 def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, dataset: Dataset):
     from psycopg import sql
 
     with conversation_pg._connect(config) as conn, conn.cursor() as cur:
         conn.read_only = True
         table = _table(config)
+        request = _normalise_request(request)
         scope = request.scope_key()
         cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
             table), (dataset, scope))
         row = cur.fetchone()
         if row is not None:
             return row[0]
+
+        if not request.filters:
+            # The page omits filters; fall back only when the published set is
+            # unambiguous for this card and viewpoint.
+            cur.execute(sql.SQL("""
+                SELECT request FROM {}
+                WHERE dataset = %s AND request->>'cardId' = %s
+                    AND request->'viewpoint'->>'value' = %s
+            """).format(table), (dataset, request.cardId, request.viewpoint.value))
+            retry = _request_with_published_filters(request, [row[0] for row in cur.fetchall()])
+            if retry is not None:
+                cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
+                    table), (dataset, retry.scope_key()))
+                row = cur.fetchone()
+                if row is not None:
+                    return row[0]
+                request, scope = retry, retry.scope_key()
 
         # Earlier releases included placement in the key. Saved results still
         # carry the card ID and business scope needed to read them safely.
@@ -176,9 +271,9 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
         return None
 
 
-def _failure(code: int, message: str) -> JSONResponse:
-    response = ComponentResponse(success=False, code=code, message=message, data=None)
-    return JSONResponse(status_code=code, content=response.model_dump())
+def _failure(name: str, message: str, http_status: int) -> JSONResponse:
+    response = ComponentResponse(success=False, code=business_code(name), message=message, data=None)
+    return JSONResponse(status_code=http_status, content=response.model_dump())
 
 
 class ComponentRoute(APIRoute):
@@ -191,7 +286,7 @@ class ComponentRoute(APIRoute):
             except RequestValidationError as exc:
                 error = exc.errors()[0]
                 field = ".".join(str(part) for part in error["loc"][1:])
-                return _failure(422, f"入参错误 {field or 'body'} · {error['msg']}")
+                return _failure("INVALID_PARAM", f"入参错误 {field or 'body'} · {error['msg']}", 422)
 
         return route
 
@@ -213,12 +308,12 @@ def query_component(request: ComponentRequest):
 
     config = conversation_pg.config()
     if config is None:
-        return _failure(503, "卡片结果库未配置")
+        return _failure("DATASET_DISABLED", "卡片结果库未配置", 503)
     try:
         data = read_component(config, request, READ_DATASET)
     except Error as exc:
         logger.warning("Cockpit component read failed (%s)", type(exc).__name__)
-        return _failure(503, "卡片结果库暂不可用")
+        return _failure("STORAGE_UNAVAILABLE", "卡片结果库暂不可用", 503)
     if data is None:
-        return _failure(404, "当前组件及筛选范围暂无已发布结果")
-    return ComponentResponse(success=True, code=200, message="ok", data=data)
+        return _failure("NO_RESULT", "当前组件及筛选范围暂无已发布结果", 200)
+    return ComponentResponse(success=True, code=business_code("OK"), message="ok", data=data)

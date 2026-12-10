@@ -35,13 +35,18 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 战略客户、重点客户、无商机和 TOP5 订单明细随对应总结卡一起返回，前端从 `data.datasets.table` 取表。同一页面上的商机转化风险明细表和商机流失风险明细表各自传自己的 `cardId`，从 `data.slots.tableFields` 和 `data.rows` 取表。
 
-| HTTP 状态 | 返回 |
-| --- | --- |
-| 200 | `success: true`、`code: 200`、`message: "ok"`、`data`。多卡组使用 `data.items`。总结卡使用 `data.title`、`data.content`，可携带 `data.datasets`。自取明细表使用 `data.slots.tableFields` 和 `data.rows`。 |
-| 404 | `success: false`、`code: 404`、`data: null`，当前卡片及请求范围暂无结果。 |
-| 422 | `success: false`、`code: 422`、`data: null`，`message` 指出入参问题，例如缺少 `cardId`。 |
-| 503 | `success: false`、`code: 503`、`data: null`，当前环境卡片结果存储暂不可用。 |
+| HTTP 状态 | 业务码 `code` | 含义 | 返回 |
+| --- | --- | --- | --- |
+| 200 | `0` | 成功 | `success: true`、`message: "ok"`、`data`。三类卡片组使用 `data.items`，总结卡使用 `data.title`、`data.content`，战略客户样例还含 `data.datasets`。 |
+| 200 | `10003` | 无结果 | `success: false`、`data: null`，当前卡片及筛选范围暂无已发布结果（空态，不是接口故障）。 |
+| 422 | `10001` | 参数错误 | `success: false`、`data: null`，`message` 指出入参问题。 |
+| 503 | `10005` | 数据集未启用 | 当前部署未配置卡片结果读取。 |
+| 503 | `10006` | 存储不可用 | 卡片结果库连接失败或查询异常。 |
+| 403 | `10002` | 无权限 | 预留，当前由部署入口鉴权。 |
 
+**业务码约定**：HTTP 状态描述传输层，前端一律以响应体的 `success` 与 `code` 为准。
+`code` 为 0 才是成功；`10003` 是“查询成功但没有数据”，不得按接口故障处理；`5xx` 与 `10005/10006`
+才是服务/配置问题。路由不存在时框架返回 `404 {"detail": "Not Found"}`，与业务码无关。
 ## 原型联调
 
 1. 为联调服务配置现有会话 PostgreSQL（`CONVERSATION_PG_*` 或环境已有的会话配置），确保会话使用的 schema 已存在。
@@ -76,8 +81,10 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 | 订单风险分析 | `order-analysis` |
 | 交付风险分析 | `delivery-analysis` |
 
-联调数据覆盖 25 个 ID、两种视角，共 50 组请求。总结卡样例涵盖图表数据、透视表和带弹窗列定义的客户明细。已有样例 ID 继续使用，新增 ID 供本轮联调，待前后端在共享文档确认。
+联调数据覆盖 25 个 ID、两种视角，共 50 组请求。总裁视角参考《V6.1-储能经营360-总裁视角-一阶段-20261209(2)》，产品部视角参考《V1.1-储能经营360-产品部视角-一阶段-20261209(2)》。48 组样例沿用各自原型中的文案和明细。
 
-收入确认风险的独立明细表需要补齐接口样例。TOP5 订单明细和商机流失表的产品部请求在设计稿里沿用了总裁视角值，联调样例按章节标题使用产品部视角。总裁商机采用设计稿中完整的出参样例。若联调环境已有旧数据，可读取同 ID 同范围的已存结果。重新导入可获得新增场景和新版出参。
+运行 `python -m scripts.build_cockpit_prototype_fixture --check` 可用本地《AI组件出入参定义》校验 50 组入参与出参结构。生成器从[完整原型样例](fixtures/cockpit-component-prototype.json)取出参文案和明细，文档里的表格摘录用于说明字段。新增或调整联调卡片时，在完整原型样例中同步相应的视角、文案和数据。校验有错时，`--write` 和 `--out` 均停止输出。
+
+新版原型的对应位置已换成按金额统计的计划偏差图。`order-cancellation-change-trend` 的两个视角暂用原有电量占比数据，待前端确认新图表的入参和字段映射。收入确认风险的独立明细表也需要补齐接口样例。
 
 后续夜间分析可调用内部的 `publish_components`，按 `published` 数据集写入同一张表。届时可将程序里的 `READ_DATASET` 改为 `published`，按相同契约查询正式结果。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。两套数据集相互隔离，查询全程只读。
