@@ -45,6 +45,7 @@
   按卡片业务 ID（`cardId`）、视角、筛选精确读取已发布数据。成功业务码统一为 200。
 - PDT 前端经网关调用 `POST /api/ontology-agentic-analytics/api/cockpit/ai-components/query`。
   本地验证网关路径和直连路径均可到达卡片接口，7 项应用前缀测试通过。
+- 入参示例以注释保留旧版 `componentId` 和 `embedPath` 原值，供前端对照。
 - 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。联调样例覆盖
   25 个 ID、总裁与产品部两种视角，共 50 组请求，含图表、透视表、客户弹窗和独立明细表。
 - 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、

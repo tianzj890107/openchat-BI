@@ -12,10 +12,13 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 - `cardId` 唯一标识业务卡片或独立明细表，例如 `growth-summary`。总裁和产品部的同一业务卡共用一个 ID。
 - `filters` 和 `viewpoint.value` 确定数据范围。筛选项可以换序，`viewpoint.label` 可用于展示。
 - 服务端按这三项查找已发布结果。后端发布时配置组件类型和出参结构。
+- 示例以注释保留旧版 `componentId` 和 `embedPath`，方便对照页面配置。
 
-```json
+```jsonc
 {
   "cardId": "growth-summary",
+  // "componentId": "ai-summary-card-a5ds22n1",
+  // "embedPath": [],
   "filters": [
     {
       "identifierCode": "YWLN_D044",
