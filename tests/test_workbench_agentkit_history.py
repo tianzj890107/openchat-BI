@@ -15,6 +15,8 @@ import unittest
 from unittest import mock
 
 from fastapi.testclient import TestClient
+from bi_agent.reliability import AnalysisContext
+from bi_agent.runtime.session import AgentSession
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -81,6 +83,19 @@ class FakeSession:
         self.pending_tool_use_id = None
         self.pending_choice_spec = None
         self._pending_sibling_results = []
+
+
+class ContextSession(FakeSession):
+    analysis_context = AnalysisContext()
+    update_analysis_context = AgentSession.update_analysis_context
+    restore_analysis_context = AgentSession.restore_analysis_context
+
+    def _build_system_prompt(self):
+        return self.analysis_context.to_dict()
+
+
+class FakeReportStore(dict):
+    get_for_activation = dict.get
 
 
 class ActivateTests(unittest.TestCase):
@@ -218,10 +233,11 @@ def test_agentkit_history_preserves_all_structured_turns():
 
 def test_report_save_and_activate_restore_attachments_and_follow_up_context(tmp_path, monkeypatch):
     store = ConversationStore(tmp_path)
-    session = FakeSession()
+    session = ContextSession()
+    session.update_analysis_context({"metrics": ["商机数"], "time_scope": "2026Q3", "filters": ["PACK"]})
     session.messages = [{"role": "user", "content": "核对报表"}]
     sessions = {"report-original": (session, ["r1", "r2"], False)}
-    records = {rid: {"id": rid, "filename": f"{rid}.pdf"} for rid in ("r1", "r2")}
+    records = FakeReportStore({rid: {"id": rid, "filename": f"{rid}.pdf"} for rid in ("r1", "r2")})
     source = SimpleNamespace(
         remote_ontology=None, ontology_path="", use_doris=False, db_path="",
         retrieval_mode="semantic", graph_path="", doris_api_url="", doris_jdbc_url="",
@@ -229,15 +245,16 @@ def test_report_save_and_activate_restore_attachments_and_follow_up_context(tmp_
     )
     monkeypatch.setattr(web_app, "_require_conversation_store", lambda: store)
     monkeypatch.setattr(web_app, "_require_report_store", lambda: records)
-    monkeypatch.setattr(web_app, "_build_report_session", lambda *_: FakeSession())
-    monkeypatch.setattr(web_app, "_ensure_session", lambda _: FakeSession())
+    monkeypatch.setattr(web_app, "_build_report_session", lambda *_: ContextSession())
+    ordinary = ContextSession()
+    monkeypatch.setattr(web_app, "_ensure_session", lambda _: ordinary)
     monkeypatch.setattr(web_app, "_source_for_session", lambda _: source)
     monkeypatch.setattr(web_app, "_history_ontology_entities", lambda *_: [])
     monkeypatch.setattr(web_app, "_set_report_context", lambda key, session, ids, with_db: sessions.update({
         key: (session, ids, with_db),
     }))
     monkeypatch.setattr(web_app, "_report_context_state", lambda key: sessions.get(key, (None, [], True)))
-    monkeypatch.setattr(web_app, "_session_for_mode", lambda mode, key: sessions.get(key, (None,))[0])
+    monkeypatch.setattr(web_app, "_session_for_mode", lambda mode, key: sessions.get(key, (None,))[0] if mode == "report" else ordinary)
     client = TestClient(web_app.app)
     saved = client.post("/api/conversations/save", json={
         "mode": "report", "session_id": "report-original", "agentkit": AGENTKIT_SNAPSHOT,
@@ -252,6 +269,44 @@ def test_report_save_and_activate_restore_attachments_and_follow_up_context(tmp_
     assert restored.messages == session.messages
     assert ids == ["r1", "r2"]
     assert with_db is False
+    assert restored.analysis_context.metrics == ("商机数",)
+    assert restored.system_prompt["time_scope"] == "2026Q3"
+
+    removed = records.pop("r1")
+    missing = client.post(f"/api/conversations/{cid}/activate?session_id=missing-report&unified=true").json()
+    assert missing["runtime_mode"] == "data"
+    assert missing["report_restore_error"] == "report not found: r1"
+    ordinary.messages.append({"role": "user", "content": "先看之前的结论"})
+    saved = client.post("/api/conversations/save", json={
+        "cid": cid, "mode": "report", "runtime_mode": "data", "session_id": "missing-report", "agentkit": AGENTKIT_SNAPSHOT,
+    })
+    assert saved.status_code == 200, saved.text
+    assert store.get(cid)["agentkit"]["reportContext"]["reportIds"] == ["r1", "r2"]
+
+    records["r1"] = removed
+    reopened = client.post(f"/api/conversations/{cid}/activate?session_id=found-report&unified=true").json()
+    assert reopened["runtime_mode"] == "report"
+    assert reopened["report_restore_error"] == ""
+    final = sessions["found-report"][0]
+    assert final.analysis_context.filters == ("PACK",)
+    assert final.messages[-1]["content"] == "先看之前的结论"
+
+
+def test_report_upload_reports_an_unavailable_durable_store(tmp_path, monkeypatch):
+    from bi_agent.report.store import ReportStore, ReportStorageUnavailable
+
+    class UnavailableReports:
+        def save(self, *_):
+            raise ReportStorageUnavailable("附件存储暂不可用，请稍后重试")
+
+    store = ReportStore(str(tmp_path), durable=UnavailableReports())
+    monkeypatch.setattr(web_app, "_require_report_store", lambda: store)
+    result = TestClient(web_app.app).post(
+        "/api/report/upload", files={"file": ("经营简报.md", b"data", "text/markdown")},
+    )
+    assert result.status_code == 503
+    assert result.json()["detail"] == "附件存储暂不可用，请稍后重试"
+    assert not list(store.root.iterdir())
 
 
 def test_report_upload_parses_pdf_and_word_into_the_recent_list(tmp_path, monkeypatch):
@@ -290,7 +345,7 @@ def test_unified_attachments_keep_conversation_identity_and_engine_messages(tmp_
     initial.first_user_question = "先看经营数据"
     ordinary = {key: initial}
     reports = {}
-    records = {"r1": {"id": "r1", "filename": "经营简报.pdf"}}
+    records = FakeReportStore({"r1": {"id": "r1", "filename": "经营简报.pdf"}})
     monkeypatch.setattr(web_app.STATE, "report_store", records)
     source = SimpleNamespace(
         remote_ontology=None, ontology_path="", use_doris=False, db_path="",

@@ -419,6 +419,7 @@ class AgentSession:
         # TurnContext (a web turn is keyed by its lease owner instead).
         self._local_turn_seq = 0
         self.analysis_context = AnalysisContext()
+        self.unavailable_report_context: dict[str, Any] | None = None
         self.query_results: list[QueryResult] = []
         self.claims: list[Claim] = []
         self.reconciliation_conflicts: list[str] = []
@@ -576,6 +577,13 @@ class AgentSession:
         self.analysis_context = self.analysis_context.merge(changes)
         self.system_prompt = self._build_system_prompt()
         return self.analysis_context
+
+    def restore_analysis_context(self, snapshot: Any) -> None:
+        self.analysis_context = AnalysisContext()
+        if isinstance(snapshot, dict):
+            self.update_analysis_context(snapshot)
+        else:
+            self.system_prompt = self._build_system_prompt()
 
     def record_query_result(self, tool_name: str, params: dict[str, Any], output: str) -> QueryResult | None:
         """Normalize a data-query result, build claims, and reconcile drilldowns.

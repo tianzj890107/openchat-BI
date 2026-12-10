@@ -24,6 +24,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from open_claude.agent_def import AgentDef, get_agent_def_registry, load_agent_defs
@@ -65,6 +66,7 @@ from ..ontology.remote_retriever import RemoteGraphRetriever
 from ..x360.client import X360ProcessDefinitionClient
 from ..ontology.graph import build_graph
 from ..report import ReportStore, parser_availability
+from ..report.store import ReportStorageUnavailable, report_prompt_block
 from ..recovery import RecoveryState, WAITING_USER
 from ..tools import build_source_executors, register_all
 from ..tools.graph_tools import GRAPH_TOOL_NAMES
@@ -83,6 +85,7 @@ from .conversations import (
     archive_conversation_snapshot, bounded_agentkit, is_internal_user_message,
     sanitize_source_config, write_conversation_snapshot,
 )
+from .report_pg import PostgresReportStore
 from ..runtime.session import TurnContext, AgentSession as WebSession
 
 
@@ -692,16 +695,15 @@ def configure(
         _register_tool(_schema, _analysis360_tools.unbound_executor)
     _ANALYSIS360_SESSIONS.clear()
 
-    # Report store (PDF/Word uploads for the report-analysis mode)
-    STATE.report_store = ReportStore(cwd)
-
     # Conversation history: files are the fast path; when the PG mirror is
     # configured, restore any PG-only records into the dataset before opening
     # the store, so a fresh container/deployment keeps the history.
+    durable_reports = None
     try:
         from . import conversation_pg
         pg_config = conversation_pg.config()
         if pg_config is not None:
+            durable_reports = PostgresReportStore(pg_config)
             conversation_pg.ensure_table(pg_config)
             restored = conversation_pg.restore(cwd)
             if any(restored.values()):
@@ -709,6 +711,7 @@ def configure(
     except Exception as exc:  # the mirror must never block startup
         print(f"[bi-agent-web] warning: conversation PG mirror unavailable: {exc}")
 
+    STATE.report_store = ReportStore(cwd, durable=durable_reports)
     # Conversation store (restorable history for the sidebar 「最近」list)
     STATE.conversation_store = ConversationStore(cwd)
     migrated_titles = STATE.conversation_store.last_title_migrations
@@ -3155,6 +3158,7 @@ def _activate_conversation_record(
 
     context_restored = False
     report_restore_error = ""
+    unavailable_report_context = None
     if runtime_mode == "report":
         report_context = (rec.get("agentkit") or {}).get("reportContext") or {}
         report_ids = report_context.get("reportIds") or []
@@ -3170,10 +3174,12 @@ def _activate_conversation_record(
                     report_config(ReportConfigUpdate(session_id=session_id, with_db=False))
         except Exception as exc:
             report_restore_error = str(getattr(exc, "detail", None) or exc)
+            _set_report_context(session_id, None, [], True)
         session = _session_for_mode("report", session_id)
         if unified and session is None:
             if not report_restore_error:
                 report_restore_error = "旧会话没有可恢复的报表附件，可重新添加原文件。"
+            unavailable_report_context = report_context or None
             runtime_mode = "data"
     if runtime_mode == "data":
         if _session_key(session_id) or STATE.session is None:
@@ -3181,7 +3187,8 @@ def _activate_conversation_record(
         else:
             session = STATE.session
     if session is not None:
-        _restore_session_transcript(session, messages, rec.get("first_user_question"))
+        _restore_session_transcript(session, messages, rec.get("first_user_question"), rec.get("analysis_context"))
+        session.unavailable_report_context = unavailable_report_context
         context_restored = True
 
     # Lightweight Recovery is restored only into real WebSessions (legacy
@@ -3235,12 +3242,19 @@ def _activate_conversation_record(
     }
 
 
-def _restore_session_transcript(session: WebSession, messages: list, first_question: Any) -> None:
+def _session_analysis_context(session: Optional[WebSession]) -> Optional[dict[str, Any]]:
+    context = getattr(session, "analysis_context", None)
+    return context.to_dict() if context is not None else None
+
+
+def _restore_session_transcript(session: WebSession, messages: list, first_question: Any, analysis_context: Any = None) -> None:
     session.messages = list(messages)
     session.first_user_question = str(first_question or "")
     session.pending_tool_use_id = None
     session.pending_choice_spec = None
     session._pending_sibling_results = []
+    if hasattr(session, "restore_analysis_context"):
+        session.restore_analysis_context(analysis_context)
 
 
 @app.get("/api/conversations/mirror")
@@ -3274,6 +3288,11 @@ async def archived_conversation_error(_request: Request, _error: ArchivedConvers
 @app.exception_handler(ArchiveMirrorUnavailable)
 async def archive_mirror_unavailable(_request: Request, _error: ArchiveMirrorUnavailable) -> JSONResponse:
     return JSONResponse({"detail": "会话数据库暂不可用，请稍后重试归档"}, status_code=503)
+
+
+@app.exception_handler(ReportStorageUnavailable)
+async def report_storage_unavailable(_request: Request, error: ReportStorageUnavailable) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status_code=503)
 
 
 @app.post("/api/conversations/{cid}/archive")
@@ -3315,6 +3334,9 @@ def save_conversation(req: ConversationSaveRequest) -> JSONResponse:
         if runtime_mode == "report" and session is not None:
             _, report_ids, with_db = _report_context_state(req.session_id)
             agentkit["reportContext"] = {"reportIds": report_ids, "withDb": with_db, "generated": not report_ids}
+        elif unavailable := getattr(session, "unavailable_report_context", None):
+            # A plain follow-up after a failed restore must retain the old IDs.
+            agentkit.update(runtimeMode="report", reportContext=unavailable)
         try:
             bounded_agentkit(agentkit)
         except (ValueError, TypeError) as exc:
@@ -3346,6 +3368,7 @@ def save_conversation(req: ConversationSaveRequest) -> JSONResponse:
             if session is not None and hasattr(session, "recovery_state")
             else None
         ),
+        analysis_context=_session_analysis_context(session),
         agentkit=agentkit,
         # An AgentKit save owns the structured turns only; keep the legacy
         # HTML/SOP/messages snapshots the Pro UI stored for this conversation.
@@ -4191,7 +4214,9 @@ async def report_upload(file: UploadFile = File(...)) -> JSONResponse:
 
     data = await file.read()
     try:
-        record = store.save(filename=filename, data=data)
+        record = await run_in_threadpool(store.save, filename=filename, data=data)
+    except ReportStorageUnavailable:
+        raise
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:
@@ -4291,12 +4316,13 @@ def report_activate(req: ReportActivate) -> JSONResponse:
             f"一次最多激活 {MAX_ACTIVE_REPORTS} 份报表(已选 {len(ids)} 份)",
         )
 
-    actives: list[dict] = []
+    records: list[dict] = []
     for rid in ids:
-        rec = store.get(rid)
+        rec = store.get_for_activation(rid)
         if not rec:
             raise HTTPException(404, f"report not found: {rid}")
-        actives.append(_record_to_summary(rec))
+        records.append(rec)
+    actives = [_record_to_summary(record) for record in records]
 
     previous, _, _ = _report_context_state(req.session_id)
     history = None
@@ -4308,13 +4334,11 @@ def report_activate(req: ReportActivate) -> JSONResponse:
     # running report turn before the swap.
     _supersede_session("report", _session_key(req.session_id))
     source = _source_for_session(req.session_id)
-    session = _build_report_session(ids, req.with_db, source, req.session_id)
+    session = _build_report_session(ids, req.with_db, source, req.session_id, records)
     if history is not None:
-        session.messages = list(history.get("messages") or [])
-        session.first_user_question = str(history.get("first_user_question") or "")
+        _restore_session_transcript(session, history.get("messages") or [], history.get("first_user_question"), history.get("analysis_context"))
     elif previous is not None and req.preserve_context:
-        session.messages = list(previous.messages)
-        session.first_user_question = previous.first_user_question
+        _restore_session_transcript(session, previous.messages, previous.first_user_question, _session_analysis_context(previous))
     _set_report_context(req.session_id, session, ids, req.with_db)
 
     return JSONResponse({
@@ -4351,9 +4375,10 @@ def _switch_workbench_report_context(
         previous = _session_for_mode(from_mode, key)
         target = build_report() if build_report else _ensure_session(key)
         if previous is not None and target is not previous:
-            _restore_session_transcript(target, previous.messages, previous.first_user_question)
+            _restore_session_transcript(target, previous.messages, previous.first_user_question, _session_analysis_context(previous))
             if hasattr(target, "restore_recovery_state"):
                 target.restore_recovery_state(None)
+        target.unavailable_report_context = None
         _set_report_context(key, target if build_report else None, report_ids, with_db)
         _supersede_session("report", key)
         _supersede_session("data", key)
@@ -4378,12 +4403,14 @@ def update_report_attachments(req: ReportAttachments) -> JSONResponse:
     build_report = None
     if ids:
         store = _require_report_store()
+        records = []
         for rid in ids:
-            record = store.get(rid)
+            record = store.get_for_activation(rid)
             if not record:
                 raise HTTPException(404, f"report not found: {rid}")
+            records.append(record)
             active_reports.append(_record_to_summary(record))
-        build_report = lambda: _build_report_session(ids, req.with_db, _source_for_session(key), key)
+        build_report = lambda: _build_report_session(ids, req.with_db, _source_for_session(key), key, records)
     return _switch_workbench_report_context(key, req.from_mode, ids, req.with_db, build_report, active_reports)
 
 
@@ -4886,7 +4913,7 @@ def _report_context_header(recs: list[dict], with_db: bool) -> str:
     )
 
 
-def _build_multi_report_block(report_ids: list[str]) -> str:
+def _build_multi_report_block(records: list[dict]) -> str:
     """Concatenate prompt blocks for multiple reports under the same budget.
 
     The total character budget (TOTAL_REPORT_CHARS) is split evenly across
@@ -4894,15 +4921,11 @@ def _build_multi_report_block(report_ids: list[str]) -> str:
     Each section gets a `## 报表 N · filename` header so the agent can
     reference them unambiguously.
     """
-    store = STATE.report_store
-    if store is None or not report_ids:
-        return "(报表内容为空)"
-    per_report = max(2_000, TOTAL_REPORT_CHARS // max(1, len(report_ids)))
+    per_report = max(2_000, TOTAL_REPORT_CHARS // max(1, len(records)))
     sections: list[str] = []
-    for i, rid in enumerate(report_ids, 1):
-        rec = store.get(rid)
-        block = store.get_prompt_block(rid, max_chars=per_report) or "(本报表内容为空)"
-        fname = (rec or {}).get("filename") or rid
+    for i, record in enumerate(records, 1):
+        block = report_prompt_block(record, per_report) or "(本报表内容为空)"
+        fname = record.get("filename") or record["id"]
         header = f"## 报表 {i} · {fname}\n"
         sections.append(header + block)
     return "\n\n---\n\n".join(sections)
@@ -4913,6 +4936,7 @@ def _build_report_session(
     with_db: bool,
     source: Any = None,
     session_id: Optional[str] = None,
+    records: Optional[list[dict]] = None,
 ) -> WebSession:
     """Create a fresh WebSession bound to the given report list + DB flag."""
     source = source or STATE
@@ -4933,15 +4957,16 @@ def _build_report_session(
             f"Agent '{REPORT_AGENT_NAME}' not found — please restart the server after "
             f"adding .claude/agents/{REPORT_AGENT_NAME}.md",
         )
-    recs: list[dict] = []
-    for rid in report_ids:
-        rec = STATE.report_store.get(rid)
-        if not rec:
-            raise HTTPException(404, f"report not found: {rid}")
-        recs.append(rec)
+    if records is None:
+        records = []
+        for rid in report_ids:
+            rec = STATE.report_store.get(rid)
+            if not rec:
+                raise HTTPException(404, f"report not found: {rid}")
+            records.append(rec)
 
-    report_block = _build_multi_report_block(report_ids)
-    header = _report_context_header(recs, with_db)
+    report_block = _build_multi_report_block(records)
+    header = _report_context_header(records, with_db)
     tools = REPORT_DB_TOOLS if with_db else REPORT_PURE_TOOLS
     doris = (
         _doris_http_conn(source.doris_api_url, source.doris_database, source.remote_ontology)

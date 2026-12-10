@@ -884,6 +884,7 @@ class ConversationStore:
         cid: Optional[str] = None,
         first_user_question_override: str = "",
         recovery_state: Optional[dict[str, Any]] = None,
+        analysis_context: Optional[dict[str, Any]] = None,
         agentkit: Optional[dict[str, Any]] = None,
         preserve_legacy: bool = False,
     ) -> dict[str, Any]:
@@ -893,6 +894,7 @@ class ConversationStore:
         created = None
         existing_source_config: Optional[dict[str, Any]] = None
         existing_agentkit: Optional[dict[str, Any]] = None
+        existing_analysis_context: Optional[dict[str, Any]] = None
         existing_legacy: dict[str, Any] = {}
         existing_first_user_question = ""
         if cid:
@@ -905,6 +907,8 @@ class ConversationStore:
                     existing_source_config = existing.get("source_config")
                 if isinstance(existing.get("agentkit"), dict):
                     existing_agentkit = existing.get("agentkit")
+                if isinstance(existing.get("analysis_context"), dict):
+                    existing_analysis_context = existing["analysis_context"]
                 if preserve_legacy:
                     existing_legacy = existing
                 existing_first_user_question = record_first_user_question(existing)
@@ -986,6 +990,9 @@ class ConversationStore:
         # records simply omit the field; restores normalize it to PLANNED.
         if isinstance(recovery_state, dict):
             rec["recovery_state"] = normalize_recovery_state(recovery_state)
+        stored_context = analysis_context if analysis_context is not None else existing_analysis_context
+        if stored_context is not None:
+            rec["analysis_context"] = stored_context
         write_conversation_snapshot(self._path(cid), rec)
         self._prune()
         entries = self._index()
