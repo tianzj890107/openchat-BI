@@ -68,8 +68,8 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 | 产品结构变化 | `product-mix-summary` |
 | 客户结构变化 | `customer-mix-summary` |
 | 区域结构／销售部结构变化 | `regional-sales-mix-summary` |
-| 订单取消与变更电量占比月度趋势 | `order-cancellation-change-trend` |
-| 计划偏差分析 | `plan-deviation-summary` |
+| 计划偏差分析（金额折线图） | `order-cancellation-change-trend` |
+| 预测偏差分析（电量透视表） | `plan-deviation-summary` |
 | 产能偏差分析 | `capacity-deviation-summary` |
 | 生产偏差分析 | `production-deviation-summary` |
 | TOP5 订单明细总结 | `top5-pending-orders-summary` |
@@ -81,10 +81,20 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 | 订单风险分析 | `order-analysis` |
 | 交付风险分析 | `delivery-analysis` |
 
-联调数据覆盖 25 个 ID、两种视角，共 50 组请求。总裁视角参考《V6.1-储能经营360-总裁视角-一阶段-20261209(2)》，产品部视角参考《V1.1-储能经营360-产品部视角-一阶段-20261209(2)》。48 组样例沿用各自原型中的文案和明细。
+联调数据覆盖 25 个 ID、两种视角，共 50 组请求。总裁视角参考《V6.1-储能经营360-总裁视角-一阶段-20261209(2)》，产品部视角参考《V1.1-储能经营360-产品部视角-一阶段-20261209(2)》。
 
 运行 `python -m scripts.build_cockpit_prototype_fixture --check` 可用本地《AI组件出入参定义》校验 50 组入参与出参结构。生成器从[完整原型样例](fixtures/cockpit-component-prototype.json)取出参文案和明细，文档里的表格摘录用于说明字段。新增或调整联调卡片时，在完整原型样例中同步相应的视角、文案和数据。校验有错时，`--write` 和 `--out` 均停止输出。
 
-新版原型的对应位置已换成按金额统计的计划偏差图。`order-cancellation-change-trend` 的两个视角暂用原有电量占比数据，待前端确认新图表的入参和字段映射。收入确认风险的独立明细表也需要补齐接口样例。
+### 计划偏差金额折线图
+
+收入确认风险下方的计划偏差分析沿用 `dataConfig.cardId: "order-cancellation-change-trend"`。总裁和产品部用现有年度筛选及 `viewpoint` 区分数据。AI 总结卡在 `baseConfig.aiFeedTargets[].targetComponentId` 填写目标折线图 ID，接口原稿记录的目标为 `line-wztfwwhu`。目标图使用 `type: "line"` 和 `dataConfig.sourceType: "inject"`。接口输出 `data.datasets.line`，以以下槽位绑定 `rows`。
+
+| 槽位 | `identifierCode` 和行字段 | 单位 |
+| --- | --- | --- |
+| `slots.categoryAxis` | `月份` | 月 |
+| `slots.valueAxis` 第一条 | `计划内减量` | 亿元 |
+| `slots.valueAxis` 第二条 | `计划外增量` | 亿元 |
+
+每个视角覆盖 1 至 10 月。金额单元格包含数值 `value`、单位 `unit` 和显示值 `formatValue`。计划内减量按金额大小绘制，总结来自对应视角的原型。电量预测偏差透视表继续通过 `plan-deviation-summary` 读取。收入确认风险的独立明细表需要补齐接口样例。
 
 后续夜间分析可调用内部的 `publish_components`，按 `published` 数据集写入同一张表。届时可将程序里的 `READ_DATASET` 改为 `published`，按相同契约查询正式结果。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。两套数据集相互隔离，查询全程只读。
