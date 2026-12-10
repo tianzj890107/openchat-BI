@@ -35,13 +35,18 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 战略客户、重点客户、无商机和 TOP5 订单明细随对应总结卡一起返回，前端从 `data.datasets.table` 取表。同一页面上的商机转化风险明细表和商机流失风险明细表各自传自己的 `cardId`，从 `data.slots.tableFields` 和 `data.rows` 取表。
 
-| HTTP 状态 | 返回 |
-| --- | --- |
-| 200 | `success: true`、`code: 200`、`message: "ok"`、`data`。多卡组使用 `data.items`。总结卡使用 `data.title`、`data.content`，可携带 `data.datasets`。自取明细表使用 `data.slots.tableFields` 和 `data.rows`。 |
-| 404 | `success: false`、`code: 404`、`data: null`，当前卡片及请求范围暂无结果。 |
-| 422 | `success: false`、`code: 422`、`data: null`，`message` 指出入参问题，例如缺少 `cardId`。 |
-| 503 | `success: false`、`code: 503`、`data: null`，当前环境卡片结果存储暂不可用。 |
+| HTTP 状态 | 业务码 `code` | 含义 | 返回 |
+| --- | --- | --- | --- |
+| 200 | `0` | 成功 | `success: true`、`message: "ok"`、`data`。三类卡片组使用 `data.items`，总结卡使用 `data.title`、`data.content`，战略客户样例还含 `data.datasets`。 |
+| 200 | `10003` | 无结果 | `success: false`、`data: null`，当前卡片及筛选范围暂无已发布结果（空态，不是接口故障）。 |
+| 422 | `10001` | 参数错误 | `success: false`、`data: null`，`message` 指出入参问题。 |
+| 503 | `10005` | 数据集未启用 | 当前部署未配置卡片结果读取。 |
+| 503 | `10006` | 存储不可用 | 卡片结果库连接失败或查询异常。 |
+| 403 | `10002` | 无权限 | 预留，当前由部署入口鉴权。 |
 
+**业务码约定**：HTTP 状态描述传输层，前端一律以响应体的 `success` 与 `code` 为准。
+`code` 为 0 才是成功；`10003` 是“查询成功但没有数据”，不得按接口故障处理；`5xx` 与 `10005/10006`
+才是服务/配置问题。路由不存在时框架返回 `404 {"detail": "Not Found"}`，与业务码无关。
 ## 原型联调
 
 1. 为联调服务配置现有会话 PostgreSQL（`CONVERSATION_PG_*` 或环境已有的会话配置），确保会话使用的 schema 已存在。

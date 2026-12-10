@@ -25,6 +25,24 @@ READ_DATASET: Dataset = "prototype"
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 
 
+# Unified business codes. HTTP status describes the transport; the business
+# `code` is the contract the frontend switches on. 0 = ok; a query that returns
+# no published result is a successful empty answer (200 + 10003), never a 404.
+BUSINESS_CODES = {
+    "OK": 0,
+    "INVALID_PARAM": 10001,
+    "FORBIDDEN": 10002,
+    "NO_RESULT": 10003,
+    "DATASET_DISABLED": 10005,
+    "STORAGE_UNAVAILABLE": 10006,
+    "INTERNAL": 10007,
+}
+
+
+def business_code(name: str) -> int:
+    return BUSINESS_CODES[name]
+
+
 class FilterOperator(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: Identifier
@@ -236,9 +254,9 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
         return None
 
 
-def _failure(code: int, message: str) -> JSONResponse:
-    response = ComponentResponse(success=False, code=code, message=message, data=None)
-    return JSONResponse(status_code=code, content=response.model_dump())
+def _failure(name: str, message: str, http_status: int) -> JSONResponse:
+    response = ComponentResponse(success=False, code=business_code(name), message=message, data=None)
+    return JSONResponse(status_code=http_status, content=response.model_dump())
 
 
 class ComponentRoute(APIRoute):
@@ -251,7 +269,7 @@ class ComponentRoute(APIRoute):
             except RequestValidationError as exc:
                 error = exc.errors()[0]
                 field = ".".join(str(part) for part in error["loc"][1:])
-                return _failure(422, f"入参错误 {field or 'body'} · {error['msg']}")
+                return _failure("INVALID_PARAM", f"入参错误 {field or 'body'} · {error['msg']}", 422)
 
         return route
 
@@ -273,12 +291,12 @@ def query_component(request: ComponentRequest):
 
     config = conversation_pg.config()
     if config is None:
-        return _failure(503, "卡片结果库未配置")
+        return _failure("DATASET_DISABLED", "卡片结果库未配置", 503)
     try:
         data = read_component(config, request, READ_DATASET)
     except Error as exc:
         logger.warning("Cockpit component read failed (%s)", type(exc).__name__)
-        return _failure(503, "卡片结果库暂不可用")
+        return _failure("STORAGE_UNAVAILABLE", "卡片结果库暂不可用", 503)
     if data is None:
-        return _failure(404, "当前组件及筛选范围暂无已发布结果")
-    return ComponentResponse(success=True, code=200, message="ok", data=data)
+        return _failure("NO_RESULT", "当前组件及筛选范围暂无已发布结果", 200)
+    return ComponentResponse(success=True, code=business_code("OK"), message="ok", data=data)

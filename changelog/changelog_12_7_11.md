@@ -57,3 +57,9 @@
 ## 卡片读取兼容 PDT 前端入参
 
 - 2026-12-10，`POST /api/cockpit/ai-components/query` 兼容 PDT 页面的实际入参：`viewpoint.value` 传组织 ID 时回退到 `viewpoint.label`（仅当 value 为纯数字且 label 非空）；`filters` 为空时，若该卡片+视角下只有一个已发布筛选集则自动复用，存在多个或没有筛选集时仍返回 404。涉及 `bi_agent/cockpit/component_results.py` 与 `tests/test_cockpit_component_results.py`。
+
+## 卡片读取接口：统一业务码
+
+- 2026-12-10，`POST /api/cockpit/ai-components/query` 统一业务码：成功 `0`；无结果 `10003`（HTTP 200，空态而非故障）；
+  参数错误 `10001`（422）；数据集未启用 `10005`、存储不可用 `10006`（503）；无权限 `10002`（403，预留）。
+  路由不存在仍是框架 `404 {"detail":"Not Found"}`，与业务码区分。同步 `API/cockpit-component-results.md`、夹具与测试。
