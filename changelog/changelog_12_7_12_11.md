@@ -57,3 +57,19 @@
   `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
 - 83 项相关测试通过，覆盖图表与完整明细、卡片范围隔离、读取旧版存储和生成器错误阻断。
   PDT PostgreSQL 与线上 HTTP 的 50 组出参均逐条比对通过，两种视角的金额序列通过前端折线图数据接入验证。
+
+
+### 2026-12-10 PDT 镜像构建复用 Python 依赖层
+
+- `requirements-docker.lock` 固定 PDT 已验证的运行依赖及应用构建工具版本。`Dockerfile`
+  先安装锁定的第三方依赖，再复制源码，离线安装应用并执行 `pip check`。
+- 在本地隔离镜像仓库用 Kaniko 构建两次 Linux/AMD64 镜像。第二次仅修改驾驶舱卡片样例，
+  移除依赖包来源后仍成功命中第三方依赖层。PDT 所需的 Kaniko 缓存参数记录在 `DEPLOYMENT.md`。
+
+### 2026-12-10 依赖基础镜像（构建提速）
+
+- 新增 `Dockerfile.deps` 与 `scripts/build_deps_image.sh`：把 `requirements-docker.lock` 的依赖装进
+  `eimosp-ontology-agentic-analytics-deps:deps-<lock hash>`，业务 `Dockerfile` 默认 `FROM` 该镜像，
+  构建时不再从 PyPI 下载依赖；`BASE_IMAGE` 可回退到 `python:3.13-slim` 走在线安装。
+- 背景：PDT Kaniko 无层缓存时每次重下约 145 MB（`pymupdf 2.2` 69 MB、`onnxruntime` 27.8 MB、
+  `numpy` 15.7 MB），实测 28 分钟；改用预置依赖镜像后预计 2–3 分钟。用法与回退写入 `DEPLOYMENT.md §0.1`。
