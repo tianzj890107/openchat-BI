@@ -83,7 +83,7 @@ async function boot({path = '/cockpit/assistant', surface = 'assistant', history
   };
   window.eval(bundle);
   const root = window.document.getElementById('agentkit-root');
-  await waitFor(() => root.querySelector('.ak-brand'));
+  await waitFor(() => root.querySelector('.ak-shell'));
   return {dom, window, root, calls};
 }
 
@@ -145,6 +145,8 @@ test('the session component only mounts the session list and opens full-page his
     assert.equal(entry.getAttribute('href'), '/app/cockpit/assistant?session=a360-test');
     assert.equal(entry.target, target);
     assert.equal(root.querySelector('a.ak-new').getAttribute('href'), '/app/cockpit/assistant?new=1');
+    assert.equal(Boolean(root.querySelector('.ak-brand, .ak-brand-chip')), false);
+    assert.equal(root.querySelector('.ak-sessions-inner').firstElementChild.textContent, '新建会话');
     assert.equal(root.querySelector('[data-agentkit-thread], [data-agentkit-board], .ak-composer, .ak-nav-footer'), null);
     assert.ok(calls.every(({url}) => url.endsWith('/api/analysis360/history')));
     window.close();

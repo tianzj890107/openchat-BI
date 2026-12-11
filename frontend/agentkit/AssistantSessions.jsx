@@ -29,7 +29,6 @@ export default function AssistantSessions() {
 
   return (
     <aside className="ak-shell ak-assistant-sessions" data-theme={theme} aria-label="储小策会话">
-      <header className="ak-brand"><span className="ak-brand-name">储小策会话</span></header>
       <div className="ak-session-pane">
         <SessionList conversations={conversations || []} loading={!conversations && !error} loadError={error} onArchive={archive}
           navigation={{target, newHref: `${href}?new=1`, historyHref: (id) => `${href}?session=${encodeURIComponent(id)}`}} />
