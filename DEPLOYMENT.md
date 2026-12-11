@@ -415,6 +415,10 @@ journalctl -u eimosp-ontology-agentic-analytics -f
 
 ## 6. Docker 镜像部署
 
+Cockpit 助手和会话栏共用 `bi_agent_analysis360_sessions`，沿用会话 PG 连接和 schema。数据库账号需能在该 schema 建表、建索引及读写。登录网关需删除客户端传入的 `X-User-Id`、`X-Tenant-Id` 和 `X-Cockpit-Identity-Key`，认证成功后用可信身份及部署配置 `COCKPIT_SESSION_GATEWAY_SECRET` 注入这三个头，并通过受控链路转发。对外嵌入时，网关对 iframe 请求执行同样的登录检查与身份注入。
+
+旧 Cockpit 会话可通过只读挂载 `COCKPIT_LEGACY_OWNER_MAP` 导入，格式为 `{"旧会话ID":{"tenant_id":"租户ID","user_id":"用户ID"}}`。旧上传卷和会话镜像保留。未配置明确归属的旧会话由数据负责人核对后补入映射。[详细合同](docs/specs/cockpit-session-postgres.md)
+
 镜像固定使用官方 `python:3.13-slim`；容器内部统一监听 `0.0.0.0:8080`
 （Dockerfile `ENV APP_PORT=8080` + `EXPOSE 8080`），宿主机推荐映射 `8765:8080`；
 内置 `HEALTHCHECK` 探测容器内 `/healthz`；前端构建产物随镜像提供，构建不需要 Node.js。

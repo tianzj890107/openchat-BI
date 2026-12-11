@@ -70,7 +70,7 @@ async function boot({path = '/cockpit/assistant', surface = 'assistant', history
       return jsonResponse({conversations: history});
     }
     if (target.includes('/api/analysis360/chat')) {
-      return sseResponse([{type: 'text_delta', text: '先看商机覆盖。'}, {type: 'done'}]);
+      return sseResponse([{type: 'text_delta', text: '先看商机覆盖。'}, {type: 'done', cockpit_revision: 7}]);
     }
     if (target.includes('/api/analysis360/history/')) {
       if (target.endsWith('/archive')) {
@@ -116,6 +116,8 @@ test('questions go to the 360 endpoints and never touch generic configuration AP
   const body = JSON.parse(chat.body);
   assert.equal(body.analysis360_direct, true);
   assert.ok(chat.url.endsWith('/app/api/analysis360/chat'));
+  const saved = await waitFor(() => calls.find((call) => call.url.endsWith('/api/analysis360/history') && call.method === 'POST'));
+  assert.equal(JSON.parse(saved.body).revision, 7);
   for (const forbidden of ['/api/config', '/api/sources', '/api/conversations', '/api/report', '/api/roles']) {
     assert.equal(calls.some((call) => call.url.includes(forbidden)), false, `no ${forbidden} request`);
   }

@@ -97,6 +97,7 @@ export default function App({version, assistant = false}) {
   const stateRef = useRef(workbench);
   const savedSnapshotRef = useRef("");
   const savedIds = useRef(new Map());
+  const cockpitRevisions = useRef(new Map());
   const savingSnapshots = useRef(new Map());
   const latestSnapshot = useRef("");
   const handoffRestoredRef = useRef(false);
@@ -135,9 +136,11 @@ export default function App({version, assistant = false}) {
 
   const runStream = useCallback(async (session, opener, choice = false) => {
     const controller = new AbortController();
+    cockpitRevisions.current.delete(session);
     controllerRef.current = controller;
     const onEvent = (event) => {
       if (controllerRef.current === controller) {
+        if (Number.isInteger(event.cockpit_revision)) cockpitRevisions.current.set(session, event.cockpit_revision);
         setWorkbench((previous) => applyEvent(previous, choice && previous.submittingChoice &&
           ["error", "stream_interrupted"].includes(event.type)
           ? {type: "choice_failed", message: event.message || "补充条件提交失败，请重试。"} : event));
@@ -438,8 +441,10 @@ export default function App({version, assistant = false}) {
     if (!dirtyRef.current) return;
     if (!["idle", "error", "interrupted", "paused"].includes(workbench.status)) return;
     if (!workbench.turns.length || !sessionId) return;
+    const revision = cockpitRevisions.current.get(sessionId);
+    if (assistant && !revision) return;
     const snapshot = snapshotFromState(workbench);
-    const fingerprint = JSON.stringify([snapshot, workbench.pendingChoice, workbench.generation, reportRevision]);
+    const fingerprint = JSON.stringify([snapshot, workbench.pendingChoice, workbench.generation, reportRevision, revision]);
     latestSnapshot.current = fingerprint;
     if (fingerprint === savedSnapshotRef.current) return;
     savedSnapshotRef.current = fingerprint;
@@ -456,6 +461,7 @@ export default function App({version, assistant = false}) {
       handoff: scope,
       mode: recordMode,
       runtimeMode,
+      revision,
     }));
     savingSnapshots.current.set(sessionId, saving);
     saving
@@ -484,7 +490,7 @@ export default function App({version, assistant = false}) {
       .finally(() => {
         if (savingSnapshots.current.get(sessionId) === saving) savingSnapshots.current.delete(sessionId);
       });
-  }, [activeConversation, handoff, recordMode, runtimeMode, refreshConversations, scope, sessionId, workbench.status, workbench.turns,
+  }, [activeConversation, assistant, handoff, recordMode, runtimeMode, refreshConversations, scope, sessionId, workbench.status, workbench.turns,
     workbench.pendingChoice, workbench.generation, reportRevision]);
 
   const restartWithoutHandoff = useCallback(() => {

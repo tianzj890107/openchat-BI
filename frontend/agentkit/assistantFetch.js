@@ -45,10 +45,12 @@ export function installAssistantFetch(win = window) {
       const response = await original(api(`api/analysis360/history/${encodeURIComponent(id)}`));
       if (!response.ok) return response;
       const record = await response.json();
+      const pending = record.pending_choice;
       return jsonResponse({
-        session_id: id, mode: "data", runtime_mode: "data", messages: [],
-        agentkit: {version: 1, turns: Array.isArray(record.turns) ? record.turns : []},
-        awaiting_choice: false,
+        session_id: id, mode: "data", runtime_mode: "data", messages: record.messages || [],
+        agentkit: {version: 1, turns: Array.isArray(record.turns) ? record.turns : [],
+          pendingChoice: pending && {toolUseId: pending.tool_use_id, question: pending.question, options: pending.options}},
+        awaiting_choice: Boolean(pending),
       });
     }
     if (method === "GET" && /\/api\/conversations\/[^/]+\/assets$/.test(path)) {
@@ -60,7 +62,7 @@ export function installAssistantFetch(win = window) {
         method: "POST", headers: JSON_HEADERS,
         body: JSON.stringify({
           session_id: body.session_id || "",
-          title: body.title || body.first_user_question || "",
+          revision: body.revision,
           turns: body.agentkit?.turns || [],
         }),
       });

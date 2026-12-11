@@ -127,7 +127,7 @@ export function updateReportConfig(sessionId, withDb) {
 }
 
 /** Persist the current turns so the conversation can be reopened later. */
-export async function saveConversation({sessionId, cid, title, turns, handoff, mode = "data", runtimeMode, generation, pendingChoice}) {
+export async function saveConversation({sessionId, cid, title, turns, handoff, mode = "data", runtimeMode, generation, pendingChoice, revision}) {
   const payload = await requestJson("api/conversations/save", {
     method: "POST",
     body: {
@@ -138,6 +138,7 @@ export async function saveConversation({sessionId, cid, title, turns, handoff, m
       title: title || "",
       first_user_question: title || "",
       generation,
+      ...(revision === undefined ? {} : {revision}),
       agentkit: {
         version: 1,
         turns: turns || [],

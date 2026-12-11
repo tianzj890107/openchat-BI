@@ -76,6 +76,20 @@ class Run:
         return dict(ontology=self.config["ontology"], configVersion=self.config["version"],
                     ontologySha256=self.config["source"]["sha256"][:16])
 
+    def snapshot(self):
+        with self.lock:
+            return dict(versions=self.versions(), scope=self.scope, allowed=sorted(self.allowed),
+                        queries=self.queries, evidence=self.evidence, records=self.records, seq=self.seq)
+
+    def restore(self, snapshot):
+        self.seq = snapshot.get("seq", 0)
+        if snapshot.get("versions") == self.versions():
+            self.scope = snapshot.get("scope")
+            self.allowed = set(snapshot.get("allowed", []))
+            self.queries = snapshot.get("queries", 0)
+            self.evidence = snapshot.get("evidence", {})
+            self.records = snapshot.get("records", [])
+
     # -- resolve_scope ---------------------------------------------------
     def resolve_scope(self, params):
         config = self.config

@@ -36,17 +36,20 @@ def test_workbench_archive_keeps_transcript_and_excludes_it_after_reopen(history
     assert client.post("/api/conversations/save", json={"cid": cid, "mode": "data"}).status_code == 409
 
 
-def test_customer_archive_keeps_turns_and_blocks_stale_save(history, tmp_path):
-    client = TestClient(CustomerSurface(web.app))
-    value = {"session_id": "a360-archive", "title": "客户风险", "turns": [{"user": "问题"}]}
+def test_customer_archive_keeps_turns_and_blocks_stale_save(history, cockpit_sessions):
+    store, owner, headers = cockpit_sessions
+    client = TestClient(CustomerSurface(web.app), headers=headers)
+    with store.locked(owner, "a360-archive") as connection:
+        revision = store.checkpoint(connection, owner, "a360-archive", "客户风险", {})
+    value = {"session_id": "a360-archive", "revision": revision, "turns": [{"user": "问题"}]}
     assert client.post("/api/analysis360/history", json=value).status_code == 200
-    path = tmp_path / "dataset/analysis360-history/a360-archive.json"
-    before = json.loads(path.read_text())
+    before = store.get(owner, "a360-archive")
     endpoint = "/api/analysis360/history/a360-archive"
     assert client.post(f"{endpoint}/archive").status_code == 200
     assert client.post(f"{endpoint}/archive").status_code == 200
-    after = json.loads(path.read_text())
-    assert after.pop("archived_at")
+    after = store.get(owner, "a360-archive")
+    assert after["archived_at"]
+    after["archived_at"] = None
     assert after == before
     assert client.get(endpoint).status_code == 404
     assert client.get("/api/analysis360/history").json() == {"conversations": []}

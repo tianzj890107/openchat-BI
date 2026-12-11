@@ -82,10 +82,11 @@ from ..tools.sql_tools import (
 )
 from .conversations import (
     ArchivedConversationError, ArchiveMirrorUnavailable, ConversationStore,
-    archive_conversation_snapshot, bounded_agentkit, is_internal_user_message,
+    bounded_agentkit, is_internal_user_message,
     sanitize_source_config, write_conversation_snapshot,
 )
 from .report_pg import PostgresReportStore
+from .cockpit_sessions import checked_id as cockpit_session_id, cockpit_store, legacy_ids, verified_owner
 from ..runtime.session import TurnContext, AgentSession as WebSession
 
 
@@ -2176,6 +2177,8 @@ def _reap_idle_sessions() -> None:
     with STATE.registry_lock:
         for slot_key in removed:
             mode, _, experimental_sid = slot_key.partition(":")
+            if mode == "cockpit":
+                continue
             if mode == EXPERIMENTAL_LANGGRAPH_MODE:
                 STATE.experimental_sessions.pop(experimental_sid, None)
                 STATE.experimental_source_contexts.pop(experimental_sid, None)
@@ -3622,7 +3625,7 @@ def analysis360_handoff_get(handoff_id: str) -> JSONResponse:
                          "clause": context["clause"], "card": context["card"], "period": context["period"]})
 
 
-def _chat_response(req: ChatRequest, *, analysis360_only: bool = False):
+def _chat_response(req: ChatRequest):
     message = (req.message or "").strip()
     if not message:
         raise HTTPException(400, "empty message")
@@ -3643,15 +3646,7 @@ def _chat_response(req: ChatRequest, *, analysis360_only: bool = False):
             session.generate_turn(a360_handoff.opening_message(context), a360_handoff.visible_text(context)),
             slot, lease, turn_id, ticket, cancel,
         )
-    if analysis360_only:
-        key = _session_key(req.session_id)
-        if key not in _ANALYSIS360_SESSIONS:
-            if not req.analysis360_direct:
-                raise HTTPException(403, "此入口仅支持360智能分析")
-            _ensure_analysis360_session(req.session_id, {})
     session = _ensure_session(req.session_id)
-    if analysis360_only and getattr(session, "analysis360_run", None) is None:
-        raise HTTPException(403, "此入口仅支持360智能分析")
     try:
         slot, lease, turn_id, ticket, cancel = _begin_turn("data", req.session_id)
     except HTTPException as exc:
@@ -3669,83 +3664,173 @@ def chat(req: ChatRequest):
 
 
 ANALYSIS360_HISTORY_DIR = Path("dataset/analysis360-history")
-_ANALYSIS360_HISTORY_LOCK = threading.RLock()
+def _cockpit_history_target(request: Request, session_id: Optional[str] = None):
+    owner = verified_owner(request)
+    if session_id is not None:
+        cockpit_session_id(session_id)
+    store = cockpit_store()
+    legacy_root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
+    for old_id in legacy_ids(owner):
+        if session_id is None or old_id == session_id:
+            store.import_legacy(owner, old_id, legacy_root)
+    return owner, store
 
 
-def _analysis360_history_path(session_id: str) -> Path:
-    safe = re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(session_id or ""))
-    if not safe:
-        raise HTTPException(400, "无效的 360 会话 ID")
-    root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
-    root.mkdir(parents=True, exist_ok=True)
-    return root / f"{safe.group(0)}.json"
+def _cockpit_text_messages(messages: list[dict]) -> list[dict]:
+    transcript = []
+    for message in messages:
+        if is_internal_user_message(message) or message.get("role") not in ("user", "assistant"):
+            continue
+        content = message.get("content")
+        if isinstance(content, list):
+            content = "\n".join(str(block.get("text") or "") for block in content
+                                if isinstance(block, dict) and block.get("type") == "text")
+        if isinstance(content, str) and content:
+            transcript.append({"role": message["role"], "content": content})
+    return transcript
+
+
+def _cockpit_legacy_messages(turns: list[dict]) -> list[dict]:
+    messages = []
+    for turn in turns:
+        if not isinstance(turn, dict):
+            continue
+        assistant = turn.get("assistant")
+        for role, text in (("user", turn.get("user")),
+                           ("assistant", assistant.get("text") if isinstance(assistant, dict) else None)):
+            if isinstance(text, str) and text:
+                messages.append({"role": role, "content": text})
+    return messages
 
 
 class Analysis360HistoryRequest(BaseModel):
     session_id: str
-    title: str = ""
-    turns: List[dict] = []
+    revision: int = Field(ge=1)
+    turns: List[dict] = Field(default_factory=list)
 
 
 @app.get("/api/analysis360/history")
-def list_analysis360_history() -> JSONResponse:
-    root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
-    items = []
-    if root.is_dir():
-        for path in sorted(root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
-            try:
-                value = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(value, dict) or value.get("archived_at"):
-                continue
-            items.append({"id": path.stem, "title": value.get("title") or "360 分析",
-                          "updated": value.get("updated") or ""})
-            if len(items) == 40:
-                break
-    return JSONResponse({"conversations": items})
+def list_analysis360_history(request: Request) -> JSONResponse:
+    owner, store = _cockpit_history_target(request)
+    return JSONResponse({"conversations": store.list(owner)}, headers=_NO_STORE_HEADERS)
 
 
 @app.get("/api/analysis360/history/{session_id}")
-def get_analysis360_history(session_id: str) -> JSONResponse:
-    path = _analysis360_history_path(session_id)
-    if not path.is_file():
+def get_analysis360_history(session_id: str, request: Request) -> JSONResponse:
+    owner, store = _cockpit_history_target(request, session_id)
+    record = store.get(owner, session_id)
+    if not record or record["archived_at"]:
         raise HTTPException(404, "未找到该 360 会话")
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if value.get("archived_at"):
-        raise HTTPException(404, "未找到该 360 会话")
-    return JSONResponse(value)
+    runtime = record["runtime"]
+    return JSONResponse({
+        **{key: record[key] for key in ("id", "title", "updated", "turns", "revision")},
+        "messages": _cockpit_text_messages(runtime.get("messages", [])),
+        "pending_choice": runtime.get("pending_choice"),
+    }, headers=_NO_STORE_HEADERS)
 
 
 @app.post("/api/analysis360/history/{session_id}/archive")
-def archive_analysis360_history(session_id: str) -> JSONResponse:
-    path = _analysis360_history_path(session_id)
-    with _ANALYSIS360_HISTORY_LOCK:
-        if not path.is_file():
-            raise HTTPException(404, "未找到该 360 会话")
-        archive_conversation_snapshot("analysis360", path, json.loads(path.read_text(encoding="utf-8")))
+def archive_analysis360_history(session_id: str, request: Request) -> JSONResponse:
+    owner, store = _cockpit_history_target(request, session_id)
+    store.archive(owner, session_id)
     return JSONResponse({"ok": True, "id": session_id})
 
 
 @app.post("/api/analysis360/history")
-def save_analysis360_history(req: Analysis360HistoryRequest) -> JSONResponse:
-    path = _analysis360_history_path(req.session_id)
-    value = {"id": req.session_id, "title": req.title[:120] or "360 分析",
-             "updated": datetime.now().astimezone().isoformat(timespec="seconds"),
-             "turns": req.turns[:40]}
-    with _ANALYSIS360_HISTORY_LOCK:
-        if path.is_file() and json.loads(path.read_text(encoding="utf-8")).get("archived_at"):
-            raise ArchivedConversationError
-        write_conversation_snapshot(path, value)
-        from . import conversation_pg
-        conversation_pg.upsert("analysis360", req.session_id, value, title=value["title"])
+def save_analysis360_history(req: Analysis360HistoryRequest, request: Request) -> JSONResponse:
+    owner, store = _cockpit_history_target(request, req.session_id)
+    try:
+        snapshot = bounded_agentkit({"turns": req.turns})
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    store.save_turns(owner, req.session_id, req.revision, snapshot.get("turns", []))
     return JSONResponse({"ok": True, "id": req.session_id})
 
 
+def _restore_cockpit_runtime(session, record) -> None:
+    if record is None:
+        return
+    runtime = record["runtime"]
+    messages = runtime.get("messages") or _cockpit_legacy_messages(record["turns"])
+    _restore_session_transcript(session, messages, runtime.get("first_question") or record["title"],
+                                runtime.get("analysis_context"))
+    session.analysis360_run.restore(runtime.get("run", {}))
+    session.restore_recovery_state(runtime.get("recovery"))
+    pending = runtime.get("pending_choice")
+    if pending:
+        session.pending_tool_use_id = pending["tool_use_id"]
+        session.pending_choice_spec = {"question": pending["question"], "options": pending["options"]}
+        session._pending_sibling_results = runtime.get("pending_siblings", [])
+
+
+def _cockpit_turn_stream(request: Request, session_id: str, generate, *, direct: bool = False, handoff=None):
+    owner, store = _cockpit_history_target(request, session_id)
+    record = store.get(owner, session_id)
+    if record and record["archived_at"]:
+        raise HTTPException(404, "未找到该 360 会话")
+    if record is None and not (direct or handoff):
+        raise HTTPException(403, "请在 Cockpit 中打开或新建会话")
+    key = owner.key(session_id)
+    saved_handoff = record["runtime"].get("handoff") if record else handoff
+    session = _build_analysis360_session(key, saved_handoff)
+    try:
+        slot, lease, turn_id, ticket, cancel = _begin_turn("cockpit", key, principal_session_id=owner.key())
+    except HTTPException as error:
+        return _turn_guard_json_response(error)
+
+    def events():
+        try:
+            with store.locked(owner, session_id) as connection:
+                latest = store.get(owner, session_id, connection)
+                if latest and latest["archived_at"]:
+                    raise HTTPException(404, "未找到该 360 会话")
+                _restore_cockpit_runtime(session, latest)
+                if latest is not None:
+                    session.analysis360_run.handoff = latest["runtime"].get("handoff")
+                for event in generate(session):
+                    kind = event.get("type")
+                    if kind in {"done", "user_choice_requested"} and not cancel.is_set():
+                        pending = None
+                        if kind == "user_choice_requested":
+                            pending = {field: event[field] for field in ("tool_use_id", "question", "options")}
+                        runtime = {
+                            "messages": session.messages,
+                            "first_question": session.first_user_question,
+                            "analysis_context": _session_analysis_context(session),
+                            "recovery": session.recovery_state,
+                            "run": session.analysis360_run.snapshot(),
+                            "handoff": session.analysis360_run.handoff,
+                            "pending_choice": pending,
+                            "pending_siblings": session._pending_sibling_results if pending else [],
+                        }
+                        title = session.first_user_question or "360 分析"
+                        revision = store.checkpoint(connection, owner, session_id, title, runtime)
+                        event = {**event, "cockpit_revision": revision}
+                    yield event
+        except HTTPException as error:
+            yield {"type": "error", "message": str(error.detail), "code": error.status_code}
+
+    return _run_turn_stream(session, events(), slot, lease, turn_id, ticket, cancel)
+
+
 @app.post("/api/analysis360/chat")
-def analysis360_chat(req: ChatRequest):
-    """The customer 360 workbench can chat without exposing the general agent."""
-    return _chat_response(req, analysis360_only=True)
+def analysis360_chat(req: ChatRequest, request: Request):
+    session_id = cockpit_session_id(req.session_id)
+    message = (req.message or "").strip()
+    if not message:
+        raise HTTPException(400, "empty message")
+    if req.analysis360_handoff:
+        verified_owner(request)
+        from ..analysis360 import handoff as a360_handoff
+        handoff = a360_handoff.STORE.get(req.analysis360_handoff)
+        if handoff is None:
+            raise HTTPException(400, "深度分析交接已失效，请回到卡片重新点击“深度分析”")
+        return _cockpit_turn_stream(request, session_id, lambda session: session.generate_turn(
+            a360_handoff.opening_message(handoff), a360_handoff.visible_text(handoff)), handoff=handoff)
+    scope_text = _handoff_scope_text(req.scope)
+    prompt = f"{scope_text}\n\n用户问: {message}" if scope_text else message
+    return _cockpit_turn_stream(request, session_id, lambda session: _with_scope_ack(
+        req.scope, session.generate_turn(prompt, req.visible_user_text)), direct=req.analysis360_direct)
 
 
 @app.post("/api/choice")
@@ -3770,13 +3855,16 @@ def choice(req: ChoiceRequest):
 
 
 @app.post("/api/analysis360/choice")
-def analysis360_choice(req: ChoiceRequest):
-    """Resume an AskUser choice only inside a 360 analysis session."""
-    key = _session_key(req.session_id)
-    session = STATE.sessions.get(key) if key else STATE.session
-    if session is None or getattr(session, "analysis360_run", None) is None:
-        raise HTTPException(403, "此入口仅支持360智能分析")
-    return choice(req)
+def analysis360_choice(req: ChoiceRequest, request: Request):
+    session_id = cockpit_session_id(req.session_id)
+    ids, labels = req.normalized()
+
+    def continue_choice(session):
+        if not session.pending_tool_use_id:
+            raise HTTPException(409, "没有待处理的澄清问题")
+        return session.continue_with_choice(ids, labels)
+
+    return _cockpit_turn_stream(request, session_id, continue_choice)
 
 
 @app.post("/api/experimental/langgraph/chat")
