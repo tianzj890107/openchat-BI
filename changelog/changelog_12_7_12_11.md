@@ -73,3 +73,12 @@
   构建时不再从 PyPI 下载依赖；`BASE_IMAGE` 可回退到 `python:3.13-slim` 走在线安装。
 - 背景：PDT Kaniko 无层缓存时每次重下约 145 MB（`pymupdf 2.2` 69 MB、`onnxruntime` 27.8 MB、
   `numpy` 15.7 MB），实测 28 分钟；改用预置依赖镜像后预计 2–3 分钟。用法与回退写入 `DEPLOYMENT.md §0.1`。
+
+### 2026-12-11 驾驶舱卡片证据生成与正式结果写库
+
+- 夜间作业通过 `scripts/publish_cockpit_components.py` 消费按视角、日期和组织范围提供的业务证据快照，
+  加载本地本体和 V1.6 需求定义。首批生成增长总结、增长洞察、计划偏差金额图及收入确认总结和明细。
+- 程序按规则计算覆盖率、待确认收入、滞留 TOP10 和月度计划偏差。增长分析可由现有模型选择有依据的证据和候选根因。
+  成功后批量写入会话 PostgreSQL 的 `published` 数据集，继续保留 PDT 使用的 `prototype` 数据。
+- 使用实际工作簿和隔离 PostgreSQL 验证两年、两种视角共 16 组发布及回读，核对重复提交和原型隔离。
+  取数快照和卡片映射见 `API/cockpit-component-results.md`。

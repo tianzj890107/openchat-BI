@@ -1,0 +1,162 @@
+from copy import deepcopy
+from decimal import Decimal
+
+import pytest
+from pydantic import ValidationError
+
+from bi_agent.cockpit import component_publisher
+from bi_agent.cockpit.component_publisher import ComponentEvidence, Interpretation, build_publications
+from bi_agent.cockpit.component_workbooks import CARD_REQUIREMENTS, WorkbookDefinitions
+from scripts.publish_cockpit_components import interpret_with_agent
+from scripts.seed_cockpit_component_results import load_publications
+
+
+@pytest.fixture
+def definitions():
+    expressions = {
+        "R017": "商机预测覆盖率=商机预测电量÷年度出货量目标×100%",
+        "R054": "L1 覆盖率≥120%／L2 100%≤覆盖率＜120%／L3 87.8%≤覆盖率＜100%／L4 覆盖率＜87.8%",
+        "R043": "滞留天数=观察日−计划出货日",
+        "R073": "Δ=出货实绩金额−销售目标金额；计划内减量=max(−Δ,0)；计划外增量=max(Δ,0)",
+        "R081": "p=未按计划出货金额÷同期累计销售额实绩×100%；0≤p<5→L1；5≤p<10→L2；10≤p≤20→L3；p>20→L4",
+    }
+    return WorkbookDefinitions(
+        terms={},
+        rules={code: {"规则表达式": text} for code, text in expressions.items()},
+        risks={f"F{index:03d}": {"风险名称": name} for index, name in enumerate(("市场", "客户", "商机", "推新"), 3)},
+        causes={"C005": {"根因名称": "商机储备不足", "关联风险": "F001 增长风险；F005 商机"}},
+        metrics=(),
+        requirements=({"卡片编码": "HOME-01", "AI 分析方向": "核查覆盖和商机证据"},),
+    )
+
+
+@pytest.fixture
+def sample():
+    def order(number):
+        return {
+            "order_id": f"test-{number:02d}", "customer": "样例客户", "name": "隔离测试订单",
+            "region": "国内", "department": "样例产品部", "application": "测试", "product_type": "PACK",
+            "model": "样例型号", "planned_mwh": "12.5", "planned_date": "2026-01-10",
+            "pending_yuan": "1000000", "salesperson": "样例代表",
+        }
+
+    return {
+        "source_revision": "isolated-test",
+        "viewpoint": "总裁视角",
+        "as_of": "2026-02-28",
+        "captured_at": "2026-03-01T01:00:00+08:00",
+        "filters": [{
+            "identifierCode": "YWLN_D044", "operator": {"code": "BETWEEN", "type": "DATE"},
+            "value": ["2026-01-01", "2026-12-31"], "valueType": "ABSOLUTE",
+        }],
+        "growth": {
+            "forecast_gwh": "87.8", "annual_target_gwh": "100",
+            "observations": [{
+                "id": "g1", "dimension": "opportunity", "label": "预测电量缺口",
+                "value": "12.2", "unit": "GWh", "candidate_causes": ["C005"],
+            }],
+        },
+        "delivery": {
+            "sales_yuan": "240000000",
+            "unshipped_orders": [order(number) for number in reversed(range(12))],
+            "plan": [
+                {"month": "2026-01", "model": "MB31", "customer": "A", "actual_yuan": "100", "target_yuan": "100000100"},
+                {"month": "2026-01", "model": "MB31", "customer": "B", "actual_yuan": "200000100", "target_yuan": "100"},
+                {"month": "2026-02", "model": "MB31", "customer": "A", "actual_yuan": "100000000", "target_yuan": "200000000"},
+            ],
+        },
+    }
+
+
+def test_maps_all_existing_card_ids():
+    assert set(CARD_REQUIREMENTS) == {
+        row.request.cardId for row in load_publications()
+    } | {"revenue-confirmation-summary"}
+
+
+def test_generates_same_scope_facts_and_datasets(sample, definitions):
+    def select(context):
+        assert context["analysis_directions"] == ["核查覆盖和商机证据"]
+        assert context["observations"]["g1"]["value"] == "12.2"
+        return Interpretation(observation_ids=["g1"], causes={"g1": ["C005"]})
+
+    rows = build_publications(ComponentEvidence.model_validate(sample), definitions, interpret=select)
+    assert all(row.request.viewpoint.value == "总裁视角" for row in rows)
+    assert all(row.request.filters[0].value == ["2026-01-01", "2026-12-31"] for row in rows)
+    cards = {row.request.cardId: row.data for row in rows}
+    assert set(cards) == {"growth-summary", "growth-insight", "order-cancellation-change-trend", "revenue-confirmation-summary"}
+    assert "87.8%" in cards["growth-summary"]["content"]
+    assert cards["growth-insight"]["items"][2]["level"] == 3
+    assert cards["growth-insight"]["items"][2]["rootCause"] == "待核查：商机储备不足"
+    assert "level" not in cards["growth-insight"]["items"][0]
+    summary = cards["revenue-confirmation-summary"]
+    assert "12 笔" in summary["content"]
+    assert "5.00%，等级 L2" in summary["content"]
+    detail = summary["datasets"]["table"]["rows"]
+    assert [item["订单编号"] for item in detail] == [f"test-{i:02d}" for i in range(10)]
+    line = cards["order-cancellation-change-trend"]["datasets"]["line"]["rows"]
+    assert [row["月份"] for row in line] == ["1月", "2月"]
+    assert [(row["计划内减量"]["value"], row["计划外增量"]["value"]) for row in line] == [(1, 2), (1, 0)]
+    assert "计划外增量：2.00 亿元" in cards["order-cancellation-change-trend"]["content"]
+
+
+@pytest.mark.parametrize("mutation", ["coverage_rules", "duplicate_order", "missing_month"])
+def test_blocks_inconsistent_workbook_or_evidence_before_publishing(sample, definitions, mutation):
+    if mutation == "coverage_rules":
+        definitions.rules["R054"]["规则表达式"] = "L1 覆盖率≥105%"
+        with pytest.raises(ValueError, match="R017/R054"):
+            build_publications(ComponentEvidence.model_validate(sample), definitions)
+        return
+    if mutation == "duplicate_order":
+        sample["delivery"]["unshipped_orders"].append(sample["delivery"]["unshipped_orders"][0])
+    else:
+        sample["delivery"]["plan"].pop()
+    with pytest.raises(ValidationError):
+        ComponentEvidence.model_validate(sample)
+
+
+def test_rejects_agent_result_before_invoking_writer(sample, definitions, monkeypatch):
+    def bad_write(*args, **kwargs):
+        pytest.fail("invalid analysis must not change the database")
+
+    monkeypatch.setattr(component_publisher, "publish_components", bad_write)
+    with pytest.raises(ValueError, match="未知的证据"):
+        component_publisher.publish_evidence(
+            object(), ComponentEvidence.model_validate(sample), definitions,
+            interpret=lambda _: Interpretation(observation_ids=["fabricated"]),
+        )
+
+
+def test_zero_denominators_have_no_grade(sample, definitions):
+    sample["growth"]["annual_target_gwh"] = "0"
+    sample["delivery"]["sales_yuan"] = Decimal(0)
+    rows = build_publications(ComponentEvidence.model_validate(sample), definitions)
+    cards = {row.request.cardId: row.data for row in rows}
+    assert "待评估" in cards["growth-summary"]["content"]
+    assert "level" not in cards["growth-insight"]["items"][2]
+    assert "等级待评估" in cards["revenue-confirmation-summary"]["content"]
+
+
+def test_routes_each_observation_only_to_associated_cause(sample, definitions):
+    altered = deepcopy(sample)
+    altered["growth"]["observations"][0]["dimension"] = "market"
+    with pytest.raises(ValueError, match="未关联风险 F003"):
+        build_publications(ComponentEvidence.model_validate(altered), definitions)
+
+
+@pytest.mark.parametrize("stop_reason", ["end_turn", "max_tokens"])
+def test_agent_adapter_requires_a_complete_structured_selection(stop_reason, monkeypatch):
+    from bi_agent.llm import provider
+
+    def stream(_, __, allowed_tools, **options):
+        assert not allowed_tools
+        assert options["model_key"] == "recorded"
+        yield {"type": "text_delta", "text": '{"observation_ids":["g1"],"causes":{}}'}
+        yield {"type": "message_end", "stop_reason": stop_reason}
+
+    monkeypatch.setattr(provider, "stream_message", stream)
+    if stop_reason == "end_turn":
+        assert interpret_with_agent("recorded", {}).observation_ids == ["g1"]
+    else:
+        with pytest.raises(ValueError, match="未完成卡片交付"):
+            interpret_with_agent("recorded", {})

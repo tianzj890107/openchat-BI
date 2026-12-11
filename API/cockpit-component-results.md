@@ -97,4 +97,41 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 每个视角覆盖 1 至 10 月。金额单元格包含数值 `value`、单位 `unit` 和显示值 `formatValue`。计划内减量按金额大小绘制，总结来自对应视角的原型。电量预测偏差透视表继续通过 `plan-deviation-summary` 读取。收入确认风险的独立明细表需要补齐接口样例。
 
-后续夜间分析可调用内部的 `publish_components`，按 `published` 数据集写入同一张表。届时可将程序里的 `READ_DATASET` 改为 `published`，按相同契约查询正式结果。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。两套数据集相互隔离，查询全程只读。
+### 夜间卡片生成和写库
+
+作业按视角和日期区间消费一份业务证据快照。当前从本地的总裁／产品部本体工作簿及两份 V1.6 需求说明书加载定义。指标或明细快照由业务取数侧准备，生成任务与结果库连接各自独立。
+
+| V1.6 场景 | 首批发布项 |
+| --- | --- |
+| HOME-01 增长风险 | `growth-summary`、`growth-insight` |
+| DEL-02 收入确认 | `order-cancellation-change-trend`，以及待前端配置的 `revenue-confirmation-summary` |
+
+收入确认总结随 `data.datasets.table` 返回按滞留天数降序的未按计划出货 TOP10。统计全量未按计划出货订单及影响金额，明细只截取展示所需的前十项。金额计划偏差以月、型号和客户为粒度计算，月内的正负差额分别累加。计划偏差率的等级边界在本体中仍待确认，折线展示金额事实。
+
+首页风险组与交付风险组分别依赖 HOME-02 和 DEL-01 的证据，首批优先发布可以完整生成的独立组件。V1.6 与现有接口的对应关系见 `bi_agent/cockpit/component_workbooks.py`。
+
+#### 业务证据快照
+
+- 根字段为 `source_revision`、`viewpoint`、`filters`、`as_of`、`captured_at`，以及至少一个业务场景。
+  `filters` 沿用查询请求，必传一条日期区间，额外组织等筛选应与证据范围一致。
+  `as_of` 为业务观察日，`captured_at` 为带时区的取数时间，后者用于避免迟到的旧批次覆盖新结果。
+- `growth` 提供 `forecast_gwh`、`annual_target_gwh`，可附 `observations`。
+  每条观察含唯一 `id`、`dimension`（`market`、`customer`、`opportunity`、`launch`）、`label`、`value`、`unit`，以及业务证据支持的可选 `candidate_causes`。
+  Agent 只可引用输入中的证据和候选原因。选中的原因标为待核查，正式置信度算法确认前显示待评估。
+- `delivery` 提供同期累计 `sales_yuan`、按订单主键去重的 `unshipped_orders` 和按月份、型号、客户归集的 `plan`。
+  订单提供 `order_id`、`customer`、`name`、`region`、`department`、`application`、`product_type`、`model`、`planned_mwh`、`planned_date`、`pending_yuan`、`salesperson`。
+  计划记录提供 `month`（`YYYY-MM`）、`model`、`customer`、`actual_yuan`、`target_yuan`。
+  月份须覆盖筛选范围截至观察日的全部月份。有证据的零值可以传 0，未完成取数的场景应视为作业失败。
+
+```bash
+# 生成预览，适合对接取数样例
+python -m scripts.publish_cockpit_components --evidence /path/to/evidence.json
+
+# 定时作业使用已有会话数据库配置；可选传入批准使用的分析模型键
+python -m scripts.publish_cockpit_components --evidence /path/to/evidence.json --publish
+
+# 隔离联调可选用本地结果库，DSN 放在访问受限的文件中
+python -m scripts.publish_cockpit_components --evidence /path/to/evidence.json --publish --result-dsn-file /path/to/test.dsn
+```
+
+可用 `--workbook-dir` 指定四份输入工作簿的位置，`--model` 接入已有分析模型，对增长证据及候选根因排序筛选。发布前先完成整份快照的生成和校验，随后通过 `publish_components` 事务写入 `published`。前端当前继续查询 `prototype`，已生成结果需完成验收后再切正式读数据集。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。
