@@ -17,10 +17,12 @@ from .component_contract import (
     ANALYSIS_CARD_ID,
     ANALYSIS_STORAGE_IDS,
     LEGACY_ANALYSIS_NODES,
+    MARKET_DATASETS,
     PLAN_DEVIATION_CARD,
     RENAMED_CARD_STORAGE_IDS,
     adapt_component_data,
     is_amount_plan,
+    market_contract_problem,
 )
 from .publications import digest
 
@@ -165,6 +167,9 @@ class ComponentPublication(BaseModel):
             raise ValueError("卡片组须包含 items 数组")
         if self.request.cardId == PLAN_DEVIATION_CARD and not is_amount_plan(self.data):
             raise ValueError("计划偏差须包含计划内减量与计划外增量两条金额序列")
+        if self.request.cardId in MARKET_DATASETS:
+            if problem := market_contract_problem(self.request.cardId, self.data):
+                raise ValueError(problem)
         self.data = adapt_component_data(self.request.cardId, self.data)
         return self
 

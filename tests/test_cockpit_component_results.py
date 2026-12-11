@@ -14,6 +14,8 @@ from bi_agent.cockpit.component_contract import (
     ANALYSIS_CARD_ID,
     CHILD_FIELDS,
     CUSTOMER_FIELDS,
+    MARKET_FORECAST_CARD,
+    MARKET_SHARE_CARD,
     PLAN_DEVIATION_CARD,
     SHIPMENT_CONFIRMATION_CARD,
     SHIPMENT_POWER_FIELD,
@@ -40,10 +42,10 @@ def client(tmp_path):
 
 def test_fixture_covers_the_documented_component_contract():
     cases = PUBLICATIONS
-    assert len(cases) == len({case.request.scope_key() for case in cases}) == 48
-    assert len({case.request.cardId for case in cases}) == 22
+    assert len(cases) == len({case.request.scope_key() for case in cases}) == 52
+    assert len({case.request.cardId for case in cases}) == 24
     assert len({(case.request.cardId, case.request.node.nodeId if case.request.node else None)
-                for case in cases}) == 24
+                for case in cases}) == 26
     assert {case.componentType for case in cases} == {
         "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table",
     }
@@ -136,6 +138,21 @@ def test_new_mix_and_shipment_samples_keep_both_views_and_full_rows():
         assert all(row["计划出货时间"].startswith("2026-") and row[SHIPMENT_POWER_FIELD]["unit"] == "GWh" for row in rows)
 
 
+def test_market_mock_covers_distinct_date_scopes_in_both_views():
+    for view in ("总裁视角", "产品部视角"):
+        cases = {case.request.cardId: case for case in PUBLICATIONS if case.request.viewpoint.value == view}
+        forecast = cases[MARKET_FORECAST_CARD]
+        share = cases[MARKET_SHARE_CARD]
+        assert forecast.request.filters[0].value == ["2026-01-01", "2030-12-31"]
+        assert share.request.filters[0].value == ["2026-01-01", "2026-12-31"]
+        assert {key: len(dataset["rows"]) for key, dataset in forecast.data["datasets"].items()} == {
+            "grouped-bar": 15, "pivotTable": 50,
+        }
+        assert {key: len(dataset["rows"]) for key, dataset in share.data["datasets"].items()} == {
+            "grouped-line": 30, "pivotTable": 40,
+        }
+
+
 def test_invalid_request_uses_component_error_envelope(client):
     request = PUBLICATIONS[0].request.model_dump(mode="json", exclude={"cardId"})
     response = client.post(API, json=request)
@@ -207,7 +224,7 @@ def postgres(monkeypatch):
 
 
 def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres):
-    assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 48
+    assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 52
     for case in PUBLICATIONS:
         request = case.request.model_dump(mode="json", exclude_none=True)
         expected_keys = {"cardId", "filters", "viewpoint"}

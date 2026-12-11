@@ -4,7 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .component_contract import ANALYSIS_CARD_ID, PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD
+from .component_contract import (
+    ANALYSIS_CARD_ID, MARKET_FORECAST_CARD, MARKET_SHARE_CARD, PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD,
+)
 
 VIEW_WORKBOOKS = {
     "总裁视角": (
@@ -22,6 +24,8 @@ VIEW_WORKBOOKS = {
 CARD_REQUIREMENTS = {
     "overview-risks": ("HOME-01", "HOME-02"),
     "growth-summary": ("HOME-01",),
+    MARKET_FORECAST_CARD: ("HOME-01",),
+    MARKET_SHARE_CARD: ("HOME-01",),
     "conversion-summary": ("HOME-02",),
     "sales-shipment-summary": ("OV-01",),
     "strategic-customers-summary": ("OPP-02",),

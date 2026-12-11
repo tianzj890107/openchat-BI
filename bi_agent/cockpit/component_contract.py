@@ -21,6 +21,20 @@ RENAMED_CARD_STORAGE_IDS = {
 PLAN_AMOUNT_FIELDS = ("计划内减量", "计划外增量")
 SHIPMENT_POWER_FIELD = "计划出货电量（GWh）"
 LEGACY_SHIPMENT_POWER_FIELD = "计划出货电量（MWh）"
+MARKET_FORECAST_CARD = "market-region-growth"
+MARKET_SHARE_CARD = "market-share"
+MARKET_PRODUCTS = ("大储", "小储", "其他")
+MARKET_DATASETS = {
+    MARKET_FORECAST_CARD: {
+        "grouped-bar": {"categoryAxis": ("年份",), "group": ("产品类型",), "valueAxis": ("规模",)},
+        "pivotTable": {"rowAxis": ("区域", "规模"), "columnAxis": ("年份",)},
+    },
+    MARKET_SHARE_CARD: {
+        "grouped-line": {"categoryAxis": ("月份",), "group": ("厂商",), "valueAxis": ("份额",)},
+        "pivotTable": {"rowAxis": ("厂商", "出货量"), "columnAxis": ("月份",)},
+    },
+}
+MARKET_UNITS = {"规模": "GWh", "份额": "%", "出货量": "GWh"}
 
 MIX_SERIES_RENAMES = {
     "product-mix-summary": {},
@@ -200,6 +214,45 @@ def is_amount_plan(data: dict) -> bool:
         isinstance(row.get(field), dict) and row[field].get("unit") == "亿元"
         for row in rows for field in PLAN_AMOUNT_FIELDS
     )
+
+
+def market_contract_problem(card_id: str, data: dict) -> str | None:
+    datasets = data.get("datasets")
+    if not isinstance(datasets, dict):
+        return "市场分析缺少 datasets"
+    for name, axes in MARKET_DATASETS[card_id].items():
+        dataset = datasets.get(name)
+        if not isinstance(dataset, dict) or not isinstance(dataset.get("slots"), dict):
+            return f"市场分析缺少 {name} 的槽位"
+        slots = dataset["slots"]
+        for axis, fields in axes.items():
+            items = slots.get(axis)
+            if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                return f"{name} 缺少 {axis}"
+            if tuple(item.get("identifierCode") for item in items) != fields:
+                return f"{name} 的 {axis} 字段不匹配"
+            for item, field in zip(items, fields):
+                expected_type = "Indicator" if field in MARKET_UNITS else "Dimension"
+                if item.get("fieldType") != expected_type:
+                    return f"{name} 的 {field} 字段类型错误"
+        if name == "grouped-bar" and slots["group"][0].get("groupDisplay") != "stack":
+            return "市场规模的 grouped-bar 使用堆叠分组"
+        rows = dataset.get("rows")
+        if not isinstance(rows, list) or not rows:
+            return f"{name} 缺少数据行"
+        for row in rows:
+            if not isinstance(row, dict):
+                return f"{name} 数据行须为对象"
+            for field in (field for fields in axes.values() for field in fields):
+                value = row.get(field)
+                if field in MARKET_UNITS:
+                    if (not isinstance(value, dict) or value.get("unit") != MARKET_UNITS[field]
+                            or type(value.get("value")) not in (int, float)
+                            or not isinstance(value.get("formatValue"), str)):
+                        return f"{name} 的 {field} 须包含数值、单位和显示值"
+                elif not isinstance(value, str) or not value:
+                    return f"{name} 缺少 {field} 维度"
+    return None
 
 
 def adapt_component_data(card_id: str, data: dict) -> dict:

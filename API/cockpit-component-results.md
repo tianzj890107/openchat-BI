@@ -116,15 +116,17 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 | 预测偏差分析（电量透视表） | `plan-deviation-summary` |
 | 产能偏差分析 | `capacity-deviation-summary` |
 | 出货确认分析（未按计划出货 TOP10） | `recognition-unplanned-ship` |
+| 全球储能市场规模趋势分析 | `market-region-growth` |
+| 全球市场份额分析 | `market-share` |
 | 商机转化风险明细表 | `opportunity-conversion-details` |
 | 商机流失风险明细表 | `opportunity-loss-details` |
 | 增长风险洞察 | `growth-insight` |
 | 转化风险洞察 | `conversion-insight` |
 | 商机、订单、交付风险分析 | `opportunity-order-delivery-analysis`，各自传入 `node.nodeId` |
 
-联调数据覆盖 22 个 `cardId`，按节点展开后为 24 项业务场景，总裁与产品部两种视角合计 48 组请求。订单取消与变更电量占比、生产偏差、TOP5 订单明细和收入确认独立明细表已退出新版联调范围。
+联调数据覆盖 24 个 `cardId`，按节点展开后为 26 项业务场景，总裁与产品部两种视角合计 52 组请求。订单取消与变更电量占比、生产偏差、TOP5 订单明细和收入确认独立明细表已退出新版联调范围。
 
-运行 `python -m scripts.build_cockpit_prototype_fixture --check` 可用本地《AI组件出入参定义》校验 48 组入参与出参结构。生成器从完整原型样例取出参文案和明细，文档里的表格摘录用于说明字段。新增或调整联调卡片时，在完整原型样例中同步相应的视角、文案和数据。校验有错时，`--write` 和 `--out` 均停止输出。[完整原型样例](fixtures/cockpit-component-prototype.json)
+运行 `python -m scripts.build_cockpit_prototype_fixture --check` 可用本地《AI组件出入参定义》校验 52 组入参与出参结构。生成器从完整原型样例取出参文案和明细，文档里的表格摘录用于说明字段。新增或调整联调卡片时，在完整原型样例中同步相应的视角、文案和数据。校验有错时，`--write` 和 `--out` 均停止输出。[完整原型样例](fixtures/cockpit-component-prototype.json)
 
 ### 2.18 出货确认分析
 
@@ -142,13 +144,22 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 每个联调视角覆盖 1 至 10 月。金额单元格包含数值 `value`、单位 `unit` 和显示值 `formatValue`。新版可读取同范围下先前以 `order-cancellation-change-trend` 发布的兼容金额结果。电量预测偏差透视表仍通过 2.14 的 `plan-deviation-summary` 读取。
 
+### 2.20–2.21 增长风险市场分析
+
+两个视角的原型使用同一份全球数据，分别按各自的 `viewpoint` 发布和查询。日期范围仍参与精确匹配。
+
+| `cardId` | 2026 联调日期筛选 | 折线或柱图 | 透视表 |
+| --- | --- | --- | --- |
+| `market-region-growth` | `["2026-01-01", "2030-12-31"]` | `data.datasets["grouped-bar"]`，年份 × 产品类型，规模单位 GWh，分组堆叠 | `data.datasets.pivotTable`，区域 × 年份，规模单位 GWh，含总计 |
+| `market-share` | `["2026-01-01", "2026-12-31"]` | `data.datasets["grouped-line"]`，月份 × TOP3 厂商，份额单位 % | `data.datasets.pivotTable`，月份 × 厂商，出货量单位 GWh，含全球 |
+
 ### 夜间卡片生成和写库
 
 作业按视角和日期区间消费一份业务证据快照。当前从本地的总裁／产品部本体工作簿及两份 V1.6 需求说明书加载定义。指标或明细快照由业务取数侧准备，生成任务与结果库连接各自独立。
 
 | V1.6 场景 | 首批发布项 |
 | --- | --- |
-| HOME-01 增长风险 | `growth-summary`、`growth-insight` |
+| HOME-01 增长风险 | `growth-summary`、`growth-insight`、`market-region-growth`、`market-share` |
 | DEL-02 收入确认 | `recognition-unplanned-ship`、`plan-deviation` |
 
 收入确认总结随 `data.datasets.table` 返回按滞留天数降序的未按计划出货 TOP10。统计全量未按计划出货订单及影响金额，明细只截取展示所需的前十项。金额计划偏差以月、型号和客户为粒度计算，月内的正负差额分别累加。计划偏差率的等级边界在本体中仍待确认，折线展示金额事实。
@@ -163,6 +174,11 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 - `growth` 提供 `forecast_gwh`、`annual_target_gwh`，可附 `observations`。
   每条观察含唯一 `id`、`dimension`（`market`、`customer`、`opportunity`、`launch`）、`label`、`value`、`unit`，以及业务证据支持的可选 `candidate_causes`。
   Agent 只可引用输入中的证据和候选原因。选中的原因标为待核查，正式置信度算法确认前显示待评估。
+- `market_forecast` 可独立提供。每年一条，包含 `year`、`by_product_gwh`（大储、小储、其他）和 `by_region_gwh`。
+  年份连续，区域范围跨年一致，按区域和产品的全球合计须一致（允许单元格舍入误差）。写入时以预测首年 1 月 1 日至末年 12 月 31 日作为日期筛选，沿用快照的视角及其他筛选条件。
+- `market_shipments` 可独立提供。每月一条，包含 `month`（`YYYY-MM`）、`global_gwh`、`vendor_gwh`。
+  沿用快照的单年度日期范围，取截至 `as_of` 的完整月份序列。每月提供相同的厂商集合及正数全球出货总量。
+  TOP3 按查询期累计出货量排序，月度份额用厂商出货量除以当月全球出货量。
 - `delivery` 提供同期累计 `sales_yuan`、按订单主键去重的 `unshipped_orders` 和按月份、型号、客户归集的 `plan`。
   订单提供 `order_id`、`customer`、`name`、`region`、`department`、`application`、`product_type`、`model`、`planned_mwh`、`planned_date`、`pending_yuan`、`salesperson`。
   计划记录提供 `month`（`YYYY-MM`）、`model`、`customer`、`actual_yuan`、`target_yuan`。

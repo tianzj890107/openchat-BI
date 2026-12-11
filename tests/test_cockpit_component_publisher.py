@@ -5,7 +5,10 @@ import pytest
 from pydantic import ValidationError
 
 from bi_agent.cockpit import component_publisher
-from bi_agent.cockpit.component_contract import PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD, SHIPMENT_POWER_FIELD
+from bi_agent.cockpit.component_contract import (
+    MARKET_FORECAST_CARD, MARKET_SHARE_CARD, PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD, SHIPMENT_POWER_FIELD,
+)
+from bi_agent.cockpit.component_results import ComponentPublication
 from bi_agent.cockpit.component_publisher import ComponentEvidence, Interpretation, build_publications
 from bi_agent.cockpit.component_workbooks import CARD_REQUIREMENTS, WorkbookDefinitions
 from scripts.publish_cockpit_components import interpret_with_agent
@@ -73,6 +76,62 @@ def test_maps_all_existing_card_ids():
     assert set(CARD_REQUIREMENTS) == {
         row.request.cardId for row in load_publications()
     }
+
+
+@pytest.fixture
+def market_sample(sample):
+    sample.pop("growth")
+    sample.pop("delivery")
+    sample["filters"].append({
+        "identifierCode": "territory", "operator": {"code": "EQ", "type": "STRING"},
+        "valueType": "ABSOLUTE", "value": "全球",
+    })
+    sample["market_forecast"] = [
+        {"year": year, "by_product_gwh": {"大储": 80 + increase, "小储": 15, "其他": 5},
+         "by_region_gwh": {"中国": 50 + increase, "海外": 50}}
+        for year, increase in ((2026, 0), (2027, 12), (2028, 20), (2029, 35), (2030, 50))
+    ]
+    sample["market_shipments"] = [
+        {"month": "2026-01", "global_gwh": 100, "vendor_gwh": {"甲": 30, "乙": 20, "丙": 10, "丁": 7}},
+        {"month": "2026-02", "global_gwh": 120, "vendor_gwh": {"甲": 33, "乙": 22, "丙": 14, "丁": 10}},
+    ]
+    return sample
+
+
+def test_market_publications_use_forecast_and_annual_filters(market_sample, definitions):
+    rows = build_publications(ComponentEvidence.model_validate(market_sample), definitions)
+    by_card = {row.request.cardId: row for row in rows}
+    forecast = by_card[MARKET_FORECAST_CARD]
+    share = by_card[MARKET_SHARE_CARD]
+    assert forecast.request.filters[0].value == ["2026-01-01", "2030-12-31"]
+    assert share.request.filters[0].value == ["2026-01-01", "2026-12-31"]
+    assert all(row.request.filters[1].value == "全球" for row in rows)
+    grouped = forecast.data["datasets"]["grouped-bar"]
+    assert len(grouped["rows"]) == 15
+    assert grouped["slots"]["group"][0]["groupDisplay"] == "stack"
+    assert forecast.data["datasets"]["pivotTable"]["rows"][-1]["规模"]["value"] == 150
+    shares = share.data["datasets"]["grouped-line"]["rows"]
+    assert shares[3] == {"月份": "2月", "厂商": "甲", "份额": {"value": 27.5, "unit": "%", "formatValue": "27.50"}}
+    assert {row["厂商"] for row in share.data["datasets"]["pivotTable"]["rows"]} == {"甲", "乙", "丙", "全球"}
+
+    wrong_unit = deepcopy(forecast.data)
+    wrong_unit["datasets"]["grouped-bar"]["rows"][0]["规模"]["unit"] = "%"
+    with pytest.raises(ValidationError):
+        ComponentPublication(request=forecast.request, componentType=forecast.componentType, data=wrong_unit)
+
+
+@pytest.mark.parametrize("issue", ["forecast_missing_year", "forecast_unbalanced", "shipment_missing_month", "shipment_over_total"])
+def test_market_publication_requires_consistent_evidence(market_sample, issue):
+    if issue == "forecast_missing_year":
+        market_sample["market_forecast"].pop(1)
+    elif issue == "forecast_unbalanced":
+        market_sample["market_forecast"][0]["by_region_gwh"]["中国"] = 10
+    elif issue == "shipment_missing_month":
+        market_sample["market_shipments"].pop()
+    else:
+        market_sample["market_shipments"][0]["vendor_gwh"]["甲"] = 200
+    with pytest.raises(ValidationError):
+        ComponentEvidence.model_validate(market_sample)
 
 
 def test_generates_same_scope_facts_and_datasets(sample, definitions):

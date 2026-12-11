@@ -34,12 +34,14 @@ from bi_agent.cockpit.component_contract import (
     CUSTOMER_FIELDS,
     CUSTOMER_SUMMARIES,
     INSIGHT_TEMPLATES,
+    MARKET_DATASETS,
     MIX_SERIES_RENAMES,
     PLAN_DEVIATION_CARD,
     SHIPMENT_CONFIRMATION_CARD,
     SHIPMENT_POWER_FIELD,
     adapt_component_data,
     is_amount_plan,
+    market_contract_problem,
 )
 
 DOC = ROOT / "API/AI组件出入参定义.md"
@@ -176,6 +178,8 @@ def check_component(component_type: str, data) -> str | None:
 
 
 def check_revised_contract(card_id: str, data: dict, viewpoint: str) -> str | None:
+    if card_id in MARKET_DATASETS:
+        return market_contract_problem(card_id, data)
     if templates := INSIGHT_TEMPLATES.get(card_id):
         for item in data["items"]:
             if not isinstance(item, dict) or item.get("id") not in templates:
