@@ -53,6 +53,39 @@ except ImportError:  # pragma: no cover - Python 3.10+ includes zoneinfo
 TITLE_ALGORITHM_VERSION = 3
 HISTORY_INDEX_VERSION = 3
 MAX_CONVERSATIONS = 100          # keep newest N per store; prune the rest
+# The AgentKit workbench stores its structured turns (message text, tool runs,
+# boards, evidence, ontology hits) so a reopened conversation can rebuild the
+# page without replaying the analysis. Reject an oversized update as a whole
+# so a saved conversation always contains every visible round.
+MAX_AGENTKIT_BYTES = 16_000_000
+
+
+def _legacy(existing: dict[str, Any], key: str) -> Any:
+    """Preserve a legacy display field an AgentKit save does not own."""
+    return existing.get(key) if isinstance(existing, dict) else None
+
+
+def bounded_agentkit(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return {}
+    turns = value.get("turns")
+    snapshot: dict[str, Any] = {
+        "version": int(value.get("version") or 1),
+        "turns": [turn for turn in turns if isinstance(turn, dict)] if isinstance(turns, list) else [],
+    }
+    if isinstance(value.get("handoff"), dict):
+        snapshot["handoff"] = value["handoff"]
+    if isinstance(value.get("reportContext"), dict):
+        snapshot["reportContext"] = value["reportContext"]
+    if value.get("runtimeMode") in ("data", "report"):
+        snapshot["runtimeMode"] = value["runtimeMode"]
+    if isinstance(value.get("pendingChoice"), dict):
+        snapshot["pendingChoice"] = value["pendingChoice"]
+    if len(json.dumps(snapshot, ensure_ascii=False).encode("utf-8")) > MAX_AGENTKIT_BYTES:
+        raise ValueError("会话结果超过单条历史的容量上限")
+    return snapshot if snapshot["turns"] else {}
+
+
 MAX_HTML_BYTES = 4_000_000       # per-blob safety cap (~4 MB)
 # Recycle bin: deleting a conversation moves it into ``<root>/trash/`` instead
 # of unlinking it, so it stays recoverable for a bounded window
@@ -89,6 +122,9 @@ _INTERNAL_USER_PREFIXES = (
     "渲染规则提醒",
     "强制纪律检查",
     "现在立刻补做",
+)
+_LEGACY_RENDER_REMINDER = re.compile(
+    r"^⚠\ufe0f?\s*(?:\*\*)?(?:强制纪律检查\s*·\s*渲染工具未调用|渲染规则提醒)(?:\*\*)?\s"
 )
 
 
@@ -139,6 +175,16 @@ def _text_content(content: Any) -> str:
     return " ".join(parts)
 
 
+def is_internal_user_message(message: Any) -> bool:
+    if not isinstance(message, dict) or message.get("role") != "user":
+        return False
+    metadata = message.get("metadata")
+    if (any(message.get(key) for key in ("internal", "is_internal", "hidden", "is_hidden"))
+            or (isinstance(metadata, dict) and metadata.get("internal"))):
+        return True
+    return bool(_LEGACY_RENDER_REMINDER.match(_text_content(message.get("content")).strip()))
+
+
 def first_user_question(messages: list[Any]) -> str:
     """Return the first real user question, normalized for a history title.
 
@@ -148,10 +194,7 @@ def first_user_question(messages: list[Any]) -> str:
     for message in messages or []:
         if not isinstance(message, dict) or message.get("role") != "user":
             continue
-        if (message.get("internal") or message.get("is_internal") or
-                message.get("hidden") or message.get("is_hidden")):
-            continue
-        if message.get("metadata", {}).get("internal") if isinstance(message.get("metadata"), dict) else False:
+        if is_internal_user_message(message):
             continue
         text = re.sub(r"\s+", " ", _text_content(message.get("content"))).strip()
         if not text or text.startswith(_INTERNAL_USER_PREFIXES):
@@ -268,6 +311,46 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+class ArchivedConversationError(Exception):
+    """A stale save attempted to update an archived conversation."""
+
+
+class ArchiveMirrorUnavailable(Exception):
+    """A configured PostgreSQL mirror could not persist an archive."""
+
+
+def write_conversation_snapshot(path: Path, record: dict[str, Any]) -> None:
+    temp_path: Optional[str] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.stem}.",
+            suffix=".tmp", delete=False,
+        ) as tmp:
+            temp_path = tmp.name
+            json.dump(record, tmp, ensure_ascii=False)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(temp_path, path)
+        temp_path = None
+    finally:
+        if temp_path:
+            Path(temp_path).unlink(missing_ok=True)
+
+
+def archive_conversation_snapshot(kind: str, path: Path, record: dict[str, Any]) -> None:
+    if record.get("archived_at"):
+        return
+    from . import conversation_pg
+
+    archived = {**record, "archived_at": _now_iso()}
+    mirror = archived
+    if kind == "workbench":
+        mirror = {**archived, "source_config": sanitize_source_config(archived.get("source_config"))}
+    if not conversation_pg.archive(kind, path.stem, mirror):
+        raise ArchiveMirrorUnavailable
+    write_conversation_snapshot(path, archived)
+
+
 class ConversationStore:
     """Filesystem-backed conversation store. One instance per app."""
 
@@ -375,12 +458,12 @@ class ConversationStore:
 
     @classmethod
     def _turn_count(cls, messages: list[Any]) -> int:
-        """Count user turns, excluding tool-result protocol messages."""
+        """Count visible user turns, excluding protocol messages."""
         count = 0
         for message in messages or []:
             if not isinstance(message, dict) or message.get("role") != "user":
                 continue
-            if cls._content_text(message.get("content")):
+            if not is_internal_user_message(message) and cls._content_text(message.get("content")):
                 count += 1
         return count
 
@@ -390,6 +473,8 @@ class ConversationStore:
         result: list[dict[str, str]] = []
         for message in messages or []:
             if not isinstance(message, dict) or message.get("role") not in {"user", "assistant"}:
+                continue
+            if is_internal_user_message(message):
                 continue
             text = cls._content_text(message.get("content"))
             if not text:
@@ -407,11 +492,12 @@ class ConversationStore:
         messages = rec.get("messages") if isinstance(rec.get("messages"), list) else []
         first_question = record_first_user_question(rec)
         title = first_question or "未命名对话"
+        contains_internal = any(is_internal_user_message(message) for message in messages)
         turn_count = rec.get("turn_count")
-        if not isinstance(turn_count, int):
+        if contains_internal or not isinstance(turn_count, int):
             turn_count = cls._turn_count(messages)
         preview = rec.get("preview")
-        if not isinstance(preview, list):
+        if contains_internal or not isinstance(preview, list):
             preview = cls._preview(messages)
         return {
             "id": rec.get("id"),
@@ -442,7 +528,7 @@ class ConversationStore:
             cid = str(rec.get("id") or "") if isinstance(rec, dict) else ""
             if not isinstance(rec, dict) or not CID_RE.fullmatch(cid):
                 continue
-            if rec.get("duplicate_of"):
+            if rec.get("duplicate_of") or rec.get("archived_at"):
                 continue
             entries[cid] = self._metadata(rec)
         self._write_index(entries)
@@ -458,7 +544,7 @@ class ConversationStore:
                 raw = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 continue
-            if isinstance(raw, dict) and not raw.get("duplicate_of"):
+            if isinstance(raw, dict) and not raw.get("duplicate_of") and not raw.get("archived_at"):
                 actual_ids.add(path.stem)
         # A missing index, a malformed index, or a record copied in from an
         # older installation triggers one compatibility scan. Normal reads
@@ -520,7 +606,7 @@ class ConversationStore:
                         except OSError:
                             pass
                 changed += 1
-            if not rec.get("duplicate_of"):
+            if not rec.get("duplicate_of") and not rec.get("archived_at"):
                 entries[cid] = self._metadata(rec)
         self.last_unresolved_title_migrations = unresolved
         self.last_title_migration_scanned = scanned
@@ -798,19 +884,33 @@ class ConversationStore:
         cid: Optional[str] = None,
         first_user_question_override: str = "",
         recovery_state: Optional[dict[str, Any]] = None,
+        analysis_context: Optional[dict[str, Any]] = None,
+        agentkit: Optional[dict[str, Any]] = None,
+        preserve_legacy: bool = False,
     ) -> dict[str, Any]:
         """Create or update (when `cid` exists) a conversation record."""
         if mode not in VALID_MODES:
             mode = "data"
         created = None
         existing_source_config: Optional[dict[str, Any]] = None
+        existing_agentkit: Optional[dict[str, Any]] = None
+        existing_analysis_context: Optional[dict[str, Any]] = None
+        existing_legacy: dict[str, Any] = {}
         existing_first_user_question = ""
         if cid:
             existing = self._load(cid)
+            if existing and existing.get("archived_at"):
+                raise ArchivedConversationError
             if existing and not existing.get("duplicate_of") and existing.get("mode") == mode:
                 created = existing.get("created_at")
                 if isinstance(existing.get("source_config"), dict):
                     existing_source_config = existing.get("source_config")
+                if isinstance(existing.get("agentkit"), dict):
+                    existing_agentkit = existing.get("agentkit")
+                if isinstance(existing.get("analysis_context"), dict):
+                    existing_analysis_context = existing["analysis_context"]
+                if preserve_legacy:
+                    existing_legacy = existing
                 existing_first_user_question = record_first_user_question(existing)
             elif existing:
                 # Never mutate a record from the other mode or a migrated
@@ -853,15 +953,21 @@ class ConversationStore:
             ),
             "created_at": created or now,
             "updated_at": now,
-            "messages": messages or [],
+            "messages": (
+                messages
+                or (existing_legacy.get("messages") if preserve_legacy else None)
+                or []
+            ),
             "message_count": len(messages or []),
             "turn_count": self._turn_count(messages or []),
             "preview": self._preview(messages or []),
-            "chat_html": (chat_html or "")[:MAX_HTML_BYTES],
-            "dashboard_html": (dashboard_html or "")[:MAX_HTML_BYTES],
-            "ontology_html": (ontology_html or "")[:MAX_HTML_BYTES],
-            "tools_html": (tools_html or "")[:MAX_HTML_BYTES],
-            "llm_html": (llm_html or "")[:MAX_HTML_BYTES],
+            # The AgentKit page owns the structured turns, not the legacy HTML
+            # snapshots.  Its saves must never blank what the Pro UI page wrote.
+            "chat_html": (chat_html or _legacy(existing_legacy, "chat_html") or "")[:MAX_HTML_BYTES],
+            "dashboard_html": (dashboard_html or _legacy(existing_legacy, "dashboard_html") or "")[:MAX_HTML_BYTES],
+            "ontology_html": (ontology_html or _legacy(existing_legacy, "ontology_html") or "")[:MAX_HTML_BYTES],
+            "tools_html": (tools_html or _legacy(existing_legacy, "tools_html") or "")[:MAX_HTML_BYTES],
+            "llm_html": (llm_html or _legacy(existing_legacy, "llm_html") or "")[:MAX_HTML_BYTES],
             # The SOP is part of the conversation snapshot rather than a
             # process-global UI state. Keep only the small, normalized list
             # supplied by the browser; old records simply omit this field.
@@ -872,44 +978,31 @@ class ConversationStore:
                 }
                 for item in (sop_steps or [])
                 if isinstance(item, dict)
-            ][:32],
+            ][:32] or _legacy(existing_legacy, "sop_steps") or [],
             # Source selection is part of the conversation context. Keep only
             # non-secret values: credentials must remain process/environment
             # state and must never be copied into history JSON or sync payloads.
             "source_config": sanitize_source_config(raw_source_config),
+            "agentkit": bounded_agentkit(agentkit or existing_agentkit),
         }
         # Lightweight Recovery state is persisted ONLY as the small, bounded,
         # normalized server-side snapshot (see bi_agent.recovery).  Old
         # records simply omit the field; restores normalize it to PLANNED.
         if isinstance(recovery_state, dict):
             rec["recovery_state"] = normalize_recovery_state(recovery_state)
-        target = self._path(cid)
-        payload = json.dumps(rec, ensure_ascii=False)
-        # Replace the snapshot atomically. A browser save and a server-side
-        # sync can overlap; never leave a partially-written JSON document for
-        # the history list to read.
-        temp_path: Optional[str] = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.root, prefix=f".{cid}.",
-                suffix=".tmp", delete=False
-            ) as tmp:
-                temp_path = tmp.name
-                tmp.write(payload)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-            os.replace(temp_path, target)
-            temp_path = None
-        finally:
-            if temp_path:
-                try:
-                    os.unlink(temp_path)
-                except OSError:
-                    pass
+        stored_context = analysis_context if analysis_context is not None else existing_analysis_context
+        if stored_context is not None:
+            rec["analysis_context"] = stored_context
+        write_conversation_snapshot(self._path(cid), rec)
         self._prune()
         entries = self._index()
         entries[str(cid)] = self._metadata(rec)
         self._write_index(entries)
+        try:
+            from . import conversation_pg
+            conversation_pg.upsert("workbench", str(cid), rec, title=str(rec.get("title") or ""))
+        except Exception:
+            pass
         return self._summary(entries[str(cid)])
 
     def list(self, mode: Optional[str] = None) -> list[dict[str, Any]]:
@@ -935,37 +1028,30 @@ class ConversationStore:
         This deliberately keeps ``updated_at`` unchanged: opening an old
         conversation must not move it to the top of the recent list.
         """
-        rec = self._load(cid)
-        if not rec:
-            return False
-        value = (ontology_html or "")[:MAX_HTML_BYTES]
-        if rec.get("ontology_html") == value:
+        with self._lock:
+            rec = self._load(cid)
+            if not rec or rec.get("archived_at"):
+                return False
+            value = (ontology_html or "")[:MAX_HTML_BYTES]
+            if rec.get("ontology_html") != value:
+                rec["ontology_html"] = value
+                write_conversation_snapshot(self._path(cid), rec)
+                entries = self._index()
+                if str(cid) in entries:
+                    entries[str(cid)] = self._metadata(rec)
+                    self._write_index(entries)
             return True
-        rec["ontology_html"] = value
-        payload = json.dumps(rec, ensure_ascii=False)
-        temp_path: Optional[str] = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=self.root, prefix=f".{cid}.",
-                suffix=".tmp", delete=False
-            ) as tmp:
-                temp_path = tmp.name
-                tmp.write(payload)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-            os.replace(temp_path, self._path(cid))
-            temp_path = None
-        finally:
-            if temp_path:
-                try:
-                    os.unlink(temp_path)
-                except OSError:
-                    pass
-        entries = self._index()
-        if str(cid) in entries:
-            entries[str(cid)] = self._metadata(rec)
-            self._write_index(entries)
-        return True
+
+    def archive(self, cid: str) -> bool:
+        """Keep the record in place and remove it from the active history."""
+        with self._lock:
+            record = self._load(cid)
+            if not record or record.get("duplicate_of"):
+                return False
+            # Use the original snapshot so the archive changes only its marker.
+            path = self._path(cid)
+            archive_conversation_snapshot("workbench", path, json.loads(path.read_text(encoding="utf-8")))
+            return True
 
     def delete(self, cid: str) -> bool:
         """Soft-delete: move the snapshot into the recycle bin (§2.1).

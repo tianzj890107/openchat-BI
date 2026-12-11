@@ -30,6 +30,50 @@
 - 验证：`tests/test_analysis360.py` 非端点用例 34 项通过；`TestHandoffEndpoints` 5 项与
   `test_customer_cockpit_entrypoint.py` 1 项在改动前即因本机 starlette 版本不兼容失败，与本次无关。
 
+### 2026-12-07 测试基建：force-exit 运行器与不变量属性测试
+
+- 发现 `node --test tests/*.test.mjs` 会因子进程残留的 jsdom 句柄永不退出（实测 >10 分钟无输出）；
+  新增 `scripts/run_node_tests.sh` 统一加 `--test-force-exit`，同一批 246 项 19 秒完成。
+- 新增 `tests/property_invariants.test.mjs`（随机化属性测试，无外部依赖）：
+  handoff URL 往返一致、缺 anchor 的激活交接必须 invalid、任意查询串解析不抛异常、
+  storage key 稳定且按 handoffId 唯一、会话恢复幂等。
+- 这些性质对应此前真实修复过的问题（预填/交接/缓存失效），失败可复现（固定 LCG 种子）。
+
+### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调（2026-12-10 更新）
+
+- 新增 `POST /api/cockpit/ai-components/query`。四类 AI 卡片及独立明细表共用接口，
+  按卡片业务 ID（`cardId`）、视角、筛选精确读取已发布数据。成功业务码统一为 200。
+- PDT 前端经网关调用 `POST /api/ontology-agentic-analytics/api/cockpit/ai-components/query`。
+  本地验证网关路径和直连路径均可到达卡片接口，7 项应用前缀测试通过。
+- 入参示例以注释保留旧版 `componentId` 和 `embedPath` 原值，供前端对照。
+- 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。联调样例覆盖
+  25 个 ID、总裁与产品部两种视角，共 50 组请求，含图表、透视表、客户弹窗和独立明细表。
+- 卡片读取在程序内指定 `prototype` 数据集，使用标准启动方式即可读取已入库的联调结果。
+- 生成器用接口文档核对请求范围和响应结构，从完整原型样例取得文案和明细。明确共用的
+  视角按文档补齐，校验失败时停止输出。PDT 样例已按仓库完整版本恢复。
+- 按 12 月 9 日总裁与产品部原型同步 50 组样例的文案、指标和明细。原取消／变更趋势 ID
+  沿用，改为计划偏差金额折线图，返回计划内减量和计划外增量两条亿元序列。
+- 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、
+  `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
+- 83 项相关测试通过，覆盖图表与完整明细、卡片范围隔离、读取旧版存储和生成器错误阻断。
+  PDT PostgreSQL 与线上 HTTP 的 50 组出参均逐条比对通过，两种视角的金额序列通过前端折线图数据接入验证。
+
+
+### 2026-12-10 PDT 镜像构建复用 Python 依赖层
+
+- `requirements-docker.lock` 固定 PDT 已验证的运行依赖及应用构建工具版本。`Dockerfile`
+  先安装锁定的第三方依赖，再复制源码，离线安装应用并执行 `pip check`。
+- 在本地隔离镜像仓库用 Kaniko 构建两次 Linux/AMD64 镜像。第二次仅修改驾驶舱卡片样例，
+  移除依赖包来源后仍成功命中第三方依赖层。PDT 所需的 Kaniko 缓存参数记录在 `DEPLOYMENT.md`。
+
+### 2026-12-10 依赖基础镜像（构建提速）
+
+- 新增 `Dockerfile.deps` 与 `scripts/build_deps_image.sh`：把 `requirements-docker.lock` 的依赖装进
+  `eimosp-ontology-agentic-analytics-deps:deps-<lock hash>`，业务 `Dockerfile` 默认 `FROM` 该镜像，
+  构建时不再从 PyPI 下载依赖；`BASE_IMAGE` 可回退到 `python:3.13-slim` 走在线安装。
+- 背景：PDT Kaniko 无层缓存时每次重下约 145 MB（`pymupdf 2.2` 69 MB、`onnxruntime` 27.8 MB、
+  `numpy` 15.7 MB），实测 28 分钟；改用预置依赖镜像后预计 2–3 分钟。用法与回退写入 `DEPLOYMENT.md §0.1`。
+
 ### 2026-12-08 规则引擎：业务规则只读展示，执行脚本 / 输出模版迁出代码并可编辑、导入、由 Agent 生成
 
 - 新增规则引擎页面 `/rule-engine`（主服务同一端口，接口 `/api/rule-engine/*`）：按本体列出「业务规则」页全部规则，

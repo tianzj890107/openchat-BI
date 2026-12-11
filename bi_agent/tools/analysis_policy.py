@@ -63,6 +63,11 @@ _PROBLEM_INTENT_RE = re.compile(
     r"下滑|上涨|下降|变化)",
     re.IGNORECASE,
 )
+_RISK_INTENT_RE = re.compile(
+    r"(?:风险|预警|暴露|商机风险|覆盖风险|风险等级|风险点|风险清单|风险评估|"
+    r"风险排序|风险最高|潜在风险|风险治理|风险问题|问题风险)",
+    re.IGNORECASE,
+)
 _L5_INTENT_RE = re.compile(
     r"(?:怎么落地|如何落地|落地计划|执行计划|行动计划|排期|责任人|责任视角|"
     r"时间节点|完成标准|监控指标|监控|复盘|跟踪|监督)",
@@ -302,6 +307,12 @@ def wants_action(question: str | None) -> bool:
         if _ACTION_INTENT_RE.search(clause):
             pending = True
     return pending
+
+
+def wants_risk(question: str | None) -> bool:
+    """True when the question is about consuming risk ontology elements."""
+    text = re.sub(r"\s+", "", str(question or "")).strip()
+    return bool(text and _RISK_INTENT_RE.search(text))
 
 
 def classify_intent(question: str | None) -> AnalysisIntent:
@@ -830,6 +841,7 @@ def _decision(
     wants_forecast: bool = False,
     forecast_kind: str | None = None,
     forecast_assumption: str | None = None,
+    wants_risk: bool = False,
 ) -> dict[str, Any]:
     """Build one decision snapshot.
 
@@ -856,6 +868,8 @@ def _decision(
         "wants_forecast": wants_forecast,
         "forecast_kind": forecast_kind,
         "forecast_assumption": forecast_assumption,
+        # Risk-consumption routing: additive, does not change policy_version.
+        "wants_risk": wants_risk,
     }
 
 
@@ -889,12 +903,15 @@ def build_cognitive_policy_decision(
     )
     intent = classify_intent(normalized)
 
+    risk = wants_risk(normalized)
+
     def decide(**kwargs: Any) -> dict[str, Any]:
-        """Build a decision that always carries this turn's forecast flags."""
+        """Build a decision that always carries this turn's forecast/risk flags."""
 
         kwargs.setdefault("wants_forecast", wants_forecast)
         kwargs.setdefault("forecast_kind", forecast_kind)
         kwargs.setdefault("forecast_assumption", forecast_assumption)
+        kwargs.setdefault("wants_risk", risk)
         return _decision(digest, **kwargs)
 
     def doris_route_tools() -> list[str]:
@@ -983,6 +1000,30 @@ def build_cognitive_policy_decision(
     #    L2 covers anomaly / problem / fluctuation / deviation / change,
     #    L3 root-cause analysis, L4/L5 recommendation / decision / action.
     #    No second anomaly keyword list is maintained here.
+    # 2a. Risk questions first locate the risk element and its rules, then
+    #     gather evidence (same chain as the 360 SOP).  Only the available
+    #     ontology/data tools are advertised, so a missing tool degrades to the
+    #     same limitation path instead of an invented answer.
+    if risk and intent.level in {"L2", "L3", "L4", "L5"}:
+        required: list[str] = []
+        if has_semantic:
+            required.append(_TOOL_SEMANTIC_QUERY)
+        for tool in doris_route_tools():
+            if tool not in required:
+                required.append(tool)
+        if not required:
+            return limitation()
+        return decide(
+            mode=MODE_DIAGNOSTIC_ANALYSIS,
+            reason_code="RISK_ANALYSIS_REQUEST",
+            next_step=NEXT_QUERY_ONTOLOGY if has_semantic else (
+                "QUERY_DASHBOARD" if required == ["Cockpit-DashboardQuery"] else NEXT_QUERY_DORIS
+            ),
+            required_tools=required,
+            evidence_required=True,
+            needs_human=False,
+        )
+
     if (
         intent.level == "L2"
         or intent.wants_root_cause

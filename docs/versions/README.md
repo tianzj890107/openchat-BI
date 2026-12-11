@@ -4,8 +4,8 @@
 [changelog](../../changelog/) 下的当前周文件（如 `changelog_9_7_11.md`），
 不再创建日报。
 
-- 当前版本：`ontology-v0.1.14`
-- 当前 tag 与 Release：`ontology-v0.1.14`（指向 `7c586b2`，2026-11-10）；0.1.11–0.1.13 见下方补发清单。
+- 当前版本：`ontology-v0.1.16`
+- 当前 tag 与 Release：`ontology-v0.1.16`（2026-11-25，AgentKit 工作台，定版提交见对应 Release）；`ontology-v0.1.15`（2026-11-25，指向 `master` 提交 `ce405db`，驾驶舱与数据适配修复）；0.1.11–0.1.14 见下方补发清单。
 - 此前 tag 与 Release：`ontology-v0.1.10`（指向 `179a0cf`，2026-11-03 补发）、
   `ontology-v0.1.5`（v0.1.5 收口提交，2026-10-27）、
   `ontology-v0.1.4`（指向 `3287c91`，2026-10-27 补发）、
@@ -26,7 +26,9 @@
 
 | 版本 | 日期 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| [./ontology-v0.1.14.md](./ontology-v0.1.14.md) | 2026-11-10 | 正式版（当前版本） | Cockpit AI 卡片交付与 AP/DeepSeek 契约：有界取数、reasoning 回传、业务维度与风险—原因编号、证据 canvas、原型排版 |
+| [./ontology-v0.1.16.md](./ontology-v0.1.16.md) | 2026-11-25 | 正式版（当前版本） | AgentKit 工作台：`/workbench` 切换、`/workbench-legacy` 恢复 demo2 构建、assistant-ui 运行时、结果/证据/本体子图、V6.1 交接与按轮历史恢复 |
+| [./ontology-v0.1.15.md](./ontology-v0.1.15.md) | 2026-11-25 | 正式版（历史版本） | 驾驶舱商机 V3 建议/证据、V2 加固、共同分析排版与数字高亮、Process360 客户 schema、客户镜像内置本体 |
+| [./ontology-v0.1.14.md](./ontology-v0.1.14.md) | 2026-11-10 | 正式版（历史版本） | Cockpit AI 卡片交付与 AP/DeepSeek 契约：有界取数、reasoning 回传、业务维度与风险—原因编号、证据 canvas、原型排版 |
 | [./ontology-v0.1.13.md](./ontology-v0.1.13.md) | 2026-11-09（2026-11-10 补发 tag/Release） | 正式版（历史版本） | 卡片优先刷新与分析诊断：按可见性分析、阶段独立发布、手动刷新重新排队、失败诊断脱敏持久化 |
 | [./ontology-v0.1.12.md](./ontology-v0.1.12.md) | 2026-11-09（2026-11-10 补发 tag/Release） | 正式版（历史版本） | 客户离线部署、冻结年度发布与默认排序：客户 DDL 本体工作簿、env-only 配置、冻结年度 AI 发布与静默控件 |
 | [./ontology-v0.1.11.md](./ontology-v0.1.11.md) | 2026-11-06（2026-11-10 补发 tag/Release） | 正式版（历史版本） | Workbench Pro UI 与 Cockpit 期间缓存：整页 Pro UI 迁移、会话轮次导航、本体命中图谱、按期间缓存与合并刷新 |
@@ -71,5 +73,6 @@
 | [0.1.12](./ontology-v0.1.12.md) | 2026-11-09 | `6f05193` | 客户离线部署、冻结年度发布与默认排序 |
 | [0.1.13](./ontology-v0.1.13.md) | 2026-11-09 | `f887aad` | 卡片优先刷新与分析诊断 |
 | [0.1.14](./ontology-v0.1.14.md) | 2026-11-10 | `7c586b2` | AI 卡片交付与 AP/DeepSeek 契约 |
+| [0.1.15](./ontology-v0.1.15.md) | 2026-11-25 | `ce405db` | 驾驶舱商机 V3/V2 与 Process360、客户镜像适配 |
 
-当前正式版本：ontology-v0.1.14（正式版 / 当前版本）；合计 25 个正式 tag 与 Release。
+当前正式版本：ontology-v0.1.16（正式版 / 当前版本）；合计 27 个正式 tag 与 Release。

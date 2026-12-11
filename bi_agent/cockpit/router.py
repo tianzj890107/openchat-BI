@@ -19,6 +19,7 @@ from .store import Store
 from .diagnostics import record_failure, current_scope, diagnostic_scope
 from .agent import run_analysis
 from .cards import CONTRACT, card_delivery_state, valid_card
+from .component_results import router as component_results_router
 from .delivery import project_card, publication_payload
 from .risk import summarize_risk_counts
 from .metadata import build_bundle
@@ -164,6 +165,7 @@ class TaskDispatch(BaseModel):
 def build_cockpit_router(get_cwd, runner=run_analysis, *, main_runner=None, main_context=None,
                          task_dispatcher=None):
     router=APIRouter(prefix="/api/cockpit",tags=["cockpit"])
+    router.include_router(component_results_router)
     source=DemoSource();stores={};lock=threading.RLock();jobs={};capacity=threading.BoundedSemaphore(3)
     try:
         # Completed AP receipts are not reused by default.  Identical requests

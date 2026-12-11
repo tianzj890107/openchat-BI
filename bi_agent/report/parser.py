@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
 # Soft imports — availability is reported via parser_availability() so the
@@ -27,7 +28,7 @@ except Exception:
     _HAS_DOCX = False
 
 
-SUPPORTED_EXT = {".pdf", ".docx"}
+SUPPORTED_EXT = {".pdf", ".docx", ".md", ".markdown"}
 
 
 @dataclass
@@ -72,7 +73,7 @@ class ParseResult:
 
 def parser_availability() -> dict[str, bool]:
     """Report which backends are importable — used by /api/meta."""
-    return {"pdf": _HAS_PYMUPDF, "docx": _HAS_DOCX}
+    return {"pdf": _HAS_PYMUPDF, "docx": _HAS_DOCX, "markdown": True}
 
 
 def parse_report(file_path: str) -> ParseResult:
@@ -90,7 +91,9 @@ def parse_report(file_path: str) -> ParseResult:
                 "Word 解析需要 python-docx,请先 `pip install python-docx`(或安装 web extras)。"
             )
         return _parse_docx(file_path)
-    raise ValueError(f"不支持的文件类型: {ext}  (仅支持 .pdf / .docx)")
+    if ext in {".md", ".markdown"}:
+        return _parse_markdown(file_path, ext)
+    raise ValueError(f"不支持的文件类型: {ext}  (仅支持 .pdf / .docx / .md / .markdown)")
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +157,19 @@ def _extract_table_rows(table_obj: Any) -> list[list[str]]:
 # ---------------------------------------------------------------------------
 # DOCX
 # ---------------------------------------------------------------------------
+
+def _parse_markdown(path: str, ext: str = ".md") -> ParseResult:
+    """Read a Markdown report as one text block (headings/tables kept as-is)."""
+    raw = Path(path).read_text(encoding="utf-8", errors="replace")
+    text = raw.strip()
+    return ParseResult(
+        ext=ext,
+        page_count=1,
+        text=text,
+        tables_markdown=[],
+        warnings=[] if text else ["Markdown 文件为空"],
+    )
+
 
 def _parse_docx(path: str) -> ParseResult:
     document = docx.Document(path)  # type: ignore[union-attr]
