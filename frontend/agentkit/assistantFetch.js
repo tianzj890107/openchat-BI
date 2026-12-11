@@ -26,7 +26,8 @@ export function installAssistantFetch(win = window) {
       return original(api("api/analysis360/choice"), init);
     }
     if (method === "GET" && /\/api\/conversations$/.test(path)) {
-      const response = await original(api("api/analysis360/history"), {headers: {Accept: "application/json"}});
+      const response = await original(api("api/analysis360/history"), {...init, headers: {Accept: "application/json"}});
+      if (!response.ok) return response;
       const data = await response.json().catch(() => ({conversations: []}));
       const conversations = (Array.isArray(data.conversations) ? data.conversations : []).map((item) => ({
         id: item.id, title: item.title, updated_at: item.updated, created_at: item.updated,
@@ -42,12 +43,14 @@ export function installAssistantFetch(win = window) {
     if (method === "POST" && activate) {
       const id = decodeURIComponent(activate[1]);
       const response = await original(api(`api/analysis360/history/${encodeURIComponent(id)}`));
-      if (!response.ok) return jsonResponse({session_id: id, messages: [], agentkit: {turns: []}});
+      if (!response.ok) return response;
       const record = await response.json();
+      const pending = record.pending_choice;
       return jsonResponse({
-        session_id: id, mode: "data", runtime_mode: "data", messages: [],
-        agentkit: {version: 1, turns: Array.isArray(record.turns) ? record.turns : []},
-        awaiting_choice: false,
+        session_id: id, mode: "data", runtime_mode: "data", messages: record.messages || [],
+        agentkit: {version: 1, turns: Array.isArray(record.turns) ? record.turns : [],
+          pendingChoice: pending && {toolUseId: pending.tool_use_id, question: pending.question, options: pending.options}},
+        awaiting_choice: Boolean(pending),
       });
     }
     if (method === "GET" && /\/api\/conversations\/[^/]+\/assets$/.test(path)) {
@@ -59,7 +62,7 @@ export function installAssistantFetch(win = window) {
         method: "POST", headers: JSON_HEADERS,
         body: JSON.stringify({
           session_id: body.session_id || "",
-          title: body.title || body.first_user_question || "",
+          revision: body.revision,
           turns: body.agentkit?.turns || [],
         }),
       });

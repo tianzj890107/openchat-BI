@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 
 const require = createRequire(new URL('../frontend/', import.meta.url));
 const {JSDOM} = require('jsdom');
-const bundle = await readFile(new URL('../bi_agent/web/static/vendor/agentkit/workbench-assistant.js', import.meta.url), 'utf8');
+const bundle = await readFile(process.env.ASSISTANT_TEST_BUNDLE || new URL('../bi_agent/web/static/vendor/agentkit/workbench-assistant.js', import.meta.url), 'utf8');
 
 function sseResponse(frames) {
   const encoder = new TextEncoder();
@@ -42,9 +42,9 @@ async function waitFor(predicate, timeout = 4000) {
   throw new Error('timeout waiting for DOM');
 }
 
-async function boot({view = 'board', history = []} = {}) {
-  const dom = new JSDOM('<!doctype html><html><body><div id="agentkit-root" data-app-version="ontology-v0.1.16"></div></body></html>', {
-    url: `https://cockpit.example/app/workbench?a360=assistant&view=${view}`,
+async function boot({path = '/cockpit/assistant', surface = 'assistant', history = []} = {}) {
+  const dom = new JSDOM(`<!doctype html><html><body><div id="agentkit-root" data-a360="${surface}" data-app-version="ontology-v0.1.16"></div></body></html>`, {
+    url: `https://cockpit.example/app${path}`,
     runScripts: 'outside-only',
     pretendToBeVisual: true,
   });
@@ -70,49 +70,54 @@ async function boot({view = 'board', history = []} = {}) {
       return jsonResponse({conversations: history});
     }
     if (target.includes('/api/analysis360/chat')) {
-      return sseResponse([{type: 'text_delta', text: '先看商机覆盖。'}, {type: 'done'}]);
+      return sseResponse([{type: 'text_delta', text: '先看商机覆盖。'}, {type: 'done', cockpit_revision: 7}]);
     }
     if (target.includes('/api/analysis360/history/')) {
       if (target.endsWith('/archive')) {
         history = [];
         return jsonResponse({ok: true});
       }
-      return jsonResponse({id: 'x', title: 'x', turns: []});
+      return jsonResponse({id: 'a360-test', title: '客户风险', turns: [{id: 't1', user: '原来的问题', assistant: {text: '已保存的答案'}}]});
     }
     return jsonResponse({});
   };
   window.eval(bundle);
   const root = window.document.getElementById('agentkit-root');
-  await waitFor(() => root.querySelector('.ak-brand'));
+  await waitFor(() => root.querySelector('.ak-shell'));
   return {dom, window, root, calls};
 }
 
-test('the assistant opens the complete AgentKit workbench, not a reduced embed', async () => {
-  const {root} = await boot();
+test('the shareable assistant opens both panes and puts the composer last in the conversation', async () => {
+  const {root, window} = await boot();
   assert.equal(root.querySelector('.ak-brand-name')?.textContent, '储小策智能助手');
   assert.ok(root.querySelector('.ak-sessions'), 'session sidebar is mounted');
   assert.ok(root.querySelector('.ak-session-pane'), 'shared SessionList container is mounted');
-  assert.ok(root.querySelector('.ak-nav-footer'), 'bottom navigation is mounted');
-  assert.ok(root.querySelector('[data-agentkit-thread]'), 'conversation column is mounted');
+  assert.equal(root.querySelector('.ak-nav-footer'), null);
+  const thread = root.querySelector('[data-agentkit-thread]');
+  assert.ok(thread, 'conversation column is mounted');
   assert.ok(root.querySelector('[data-agentkit-board]'), 'board column is mounted');
   assert.ok(root.querySelector('.ak-composer-input'), 'sticky composer is mounted');
   assert.equal(root.querySelectorAll('.ak-divider').length, 2, 'both shared dividers are mounted');
-  assert.equal(root.querySelector('.ak-shell').dataset.akView, 'board');
-  assert.match(root.textContent, /返回主页/);
-  assert.match(root.textContent, /收起/);
-  assert.match(root.textContent, /本体库\/数据源（只读）/);
+  assert.ok(thread.lastElementChild.matches('.ak-composer-dock'));
+  assert.equal([...root.querySelectorAll('a')].find((link) => link.textContent === '返回主页')?.getAttribute('href'), '/app/cockpit/overview');
+  for (const label of ['会话', '对话', '看板', '本体库/数据源（只读）', '显示对话看板', '收起']) {
+    assert.ok(![...root.querySelectorAll('button')].some((button) => button.textContent.trim() === label));
+  }
+  window.close();
 });
 
 test('questions go to the 360 endpoints and never touch generic configuration APIs', async () => {
   const {root, calls, window} = await boot();
   [...root.querySelectorAll('.ak-suggestions button')][0].click();
-  const send = await waitFor(() => root.querySelector('.ak-send'));
+  const send = await waitFor(() => root.querySelector('.ak-send:not(:disabled)'));
   send.click();
   await waitFor(() => calls.some((call) => call.url.includes('/api/analysis360/chat')));
   const chat = calls.find((call) => call.url.includes('/api/analysis360/chat'));
   const body = JSON.parse(chat.body);
   assert.equal(body.analysis360_direct, true);
   assert.ok(chat.url.endsWith('/app/api/analysis360/chat'));
+  const saved = await waitFor(() => calls.find((call) => call.url.endsWith('/api/analysis360/history') && call.method === 'POST'));
+  assert.equal(JSON.parse(saved.body).revision, 7);
   for (const forbidden of ['/api/config', '/api/sources', '/api/conversations', '/api/report', '/api/roles']) {
     assert.equal(calls.some((call) => call.url.includes(forbidden)), false, `no ${forbidden} request`);
   }
@@ -132,12 +137,26 @@ test('archiving an assistant history entry uses the customer archive endpoint', 
   window.close();
 });
 
-test('the read-only source panel shows model and 360 ontology info', async () => {
-  const {root} = await boot();
-  root.querySelector('.ak-source-trigger').click();
-  await waitFor(() => root.querySelector('.ak-assistant-info'));
-  const panel = root.querySelector('.ak-assistant-info');
-  assert.match(panel.textContent, /360 全局本体/);
-  assert.match(panel.textContent, /团队模型/);
-  assert.ok(root.querySelector('button[aria-label="关闭本体库与数据源"]'));
+test('the session component only mounts the session list and opens full-page history', async () => {
+  for (const target of ['_blank', '_top']) {
+    const path = '/cockpit/assistant/sessions' + (target === '_top' ? '?target=top' : '');
+    const {root, window, calls} = await boot({path, surface: 'sessions', history: [{id: 'a360-test', title: '客户风险'}]});
+    const entry = await waitFor(() => root.querySelector('a.ak-session'));
+    assert.equal(entry.getAttribute('href'), '/app/cockpit/assistant?session=a360-test');
+    assert.equal(entry.target, target);
+    assert.equal(root.querySelector('a.ak-new').getAttribute('href'), '/app/cockpit/assistant?new=1');
+    assert.equal(Boolean(root.querySelector('.ak-brand, .ak-brand-chip')), false);
+    assert.equal(root.querySelector('.ak-sessions-inner').firstElementChild.textContent, '新建会话');
+    assert.equal(root.querySelector('[data-agentkit-thread], [data-agentkit-board], .ak-composer, .ak-nav-footer'), null);
+    assert.ok(calls.every(({url}) => url.endsWith('/api/analysis360/history')));
+    window.close();
+  }
+});
+
+test('a selected history entry restores in the full assistant and clears the temporary URL', async () => {
+  const {root, window, calls} = await boot({path: '/cockpit/assistant?session=a360-test'});
+  await waitFor(() => root.textContent.includes('已保存的答案'));
+  assert.ok(calls.some(({url}) => url.endsWith('/api/analysis360/history/a360-test')));
+  assert.equal(window.location.search, '');
+  window.close();
 });

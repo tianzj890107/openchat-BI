@@ -473,7 +473,7 @@ class TestHandoffEndpoints:
     def _chat(self, body, path="/api/chat"):
         def script(messages, system_prompt, allowed_tools=None, **kwargs):
             self.seen = dict(messages=messages, system=system_prompt, tools=allowed_tools)
-            yield {"type": "text", "text": "好的"}
+            yield {"type": "text_delta", "text": "好的"}
             yield {"type": "message_end", "stop_reason": "end_turn", "usage": {}}
         with patch("bi_agent.web.session.stream_message", side_effect=script):
             return self.client.post(path, json=body)
@@ -510,35 +510,94 @@ class TestHandoffEndpoints:
         self._chat(dict(message="你好", session_id="tab-general"))
         assert self.web.STATE.sessions["tab-general"].agent_def.name == "bi-analyst"
 
-    def test_customer_entry_has_a_360_only_chat_route(self):
+    def test_customer_entry_has_a_360_only_chat_route(self, cockpit_sessions):
+        store, owner, headers = cockpit_sessions
+        self.client.headers.update(headers)
         refused = self._chat(dict(message="通用问题", session_id="general-only"), path="/api/analysis360/chat")
         assert refused.status_code == 403
         created = self._handoff()
         first = self._chat(dict(message="深度分析", session_id="customer-360",
                                 analysis360_handoff=created["id"]), path="/api/analysis360/chat")
         assert first.status_code == 200
-        assert self.web.STATE.sessions["customer-360"].agent_def.name == "analysis360"
+        assert "cockpit_revision" in first.text
+        assert store.get(owner, "customer-360")["runtime"]["handoff"]["clause"]["code"] == "RK02"
         later = self._chat(dict(message="下钻根因", session_id="customer-360"), path="/api/analysis360/chat")
         assert later.status_code == 200
-        assert self.web.STATE.sessions["customer-360"].agent_def.name == "analysis360"
+        assert store.get(owner, "customer-360")["revision"] == 2
 
-    def test_the_cockpit_assistant_starts_a_360_session_from_a_plain_question(self):
+    def test_the_cockpit_assistant_starts_a_360_session_from_a_plain_question(self, cockpit_sessions):
+        store, owner, headers = cockpit_sessions
+        self.client.headers.update(headers)
         # 智能助手 (2026-11-26): no card clause; the first question itself starts the 360 session.
         response = self._chat(dict(message="本期商机推进有哪些风险？", session_id="assistant-1",
                                    analysis360_direct=True), path="/api/analysis360/chat")
         assert response.status_code == 200
-        session = self.web.STATE.sessions["assistant-1"]
-        assert session.agent_def.name == "analysis360" and session.analysis360_run.handoff is None
-        first = session.messages[0]["content"]
+        runtime = store.get(owner, "assistant-1")["runtime"]
+        assert runtime["handoff"] is None
+        first = runtime["messages"][0]["content"]
         first = first if isinstance(first, str) else json.dumps(first, ensure_ascii=False)
         assert "本期商机推进有哪些风险" in first and "360 深度分析交接" not in first
         assert set(tools.TOOL_NAMES) <= set(self.seen["tools"] or [])
         later = self._chat(dict(message="继续下钻", session_id="assistant-1", analysis360_direct=True),
                            path="/api/analysis360/chat")
-        assert later.status_code == 200 and self.web.STATE.sessions["assistant-1"] is session
+        assert later.status_code == 200
+        assert "本期商机推进有哪些风险" in json.dumps(self.seen["messages"], ensure_ascii=False)
+        assert "assistant-1" not in self.web.STATE.sessions
+        assert store.get(owner, "assistant-1")["revision"] == 2
+        history = self.client.get("/api/analysis360/history/assistant-1").json()
+        assert [msg["content"] for msg in history["messages"] if msg["role"] == "user"] == [
+            "本期商机推进有哪些风险？", "继续下钻",
+        ]
+        self.client.headers.update({"X-User-Id": "bob"})
+        self._chat(dict(message="Bob 的问题", session_id="assistant-1", analysis360_direct=True), path="/api/analysis360/chat")
+        assert "本期商机推进有哪些风险" not in json.dumps(self.seen["messages"], ensure_ascii=False)
+        assert self.client.get("/api/analysis360/history/assistant-1").json()["messages"][0]["content"] == "Bob 的问题"
         # The flag does nothing on the general route: that stays the general agent.
         self._chat(dict(message="你好", session_id="general-2", analysis360_direct=True))
         assert self.web.STATE.sessions["general-2"].agent_def.name == "bi-analyst"
+
+    def test_cockpit_choice_restores_the_checkpoint_in_a_new_runtime(self, cockpit_sessions, monkeypatch):
+        store, owner, headers = cockpit_sessions
+        self.client.headers.update(headers)
+
+        def pause(session, message, _visible):
+            session.messages = [{"role": "user", "content": message}]
+            session.analysis360_run.scope = {"primary": {"code": "RK02"}}
+            session.analysis360_run.evidence = {"E001": {"value": 9}}
+            session._pending_sibling_results = [{"type": "tool_result", "tool_use_id": "sibling", "content": "9"}]
+            yield {"type": "user_choice_requested", "tool_use_id": "ask-1", "question": "选择期间",
+                   "options": [{"id": "q3", "label": "三季度"}]}
+
+        def resume(session, ids, _labels):
+            assert session.messages[0]["content"] == "看风险"
+            assert session.pending_tool_use_id == "ask-1"
+            assert session.pending_choice_spec["question"] == "选择期间"
+            assert session._pending_sibling_results[0]["content"] == "9"
+            assert session.analysis360_run.scope["primary"]["code"] == "RK02"
+            assert session.analysis360_run.evidence == {"E001": {"value": 9}}
+            assert ids == ["q3"]
+            session.messages.append({"role": "assistant", "content": "按三季度分析"})
+            yield {"type": "done"}
+
+        monkeypatch.setattr(self.web.WebSession, "generate_turn", pause)
+        monkeypatch.setattr(self.web.WebSession, "continue_with_choice", resume)
+        first = self.client.post("/api/analysis360/chat", json={
+            "session_id": "pending", "message": "看风险", "analysis360_direct": True,
+        })
+        assert "cockpit_revision" in first.text, first.text
+        assert self.client.get("/api/analysis360/history/pending").json()["pending_choice"]["tool_use_id"] == "ask-1"
+        if hasattr(store, "config"):
+            store = type(store)(store.config)
+            store.ensure_table()
+            monkeypatch.setattr(self.web, "cockpit_store", lambda: store)
+        second = self.client.post("/api/analysis360/choice", json={
+            "session_id": "pending", "choice_ids": ["q3"], "choice_labels": ["三季度"],
+        })
+        assert "cockpit_revision" in second.text, second.text
+        record = store.get(owner, "pending")
+        assert record["revision"] == 2
+        assert record["runtime"]["pending_choice"] is None
+        assert record["runtime"]["messages"][-1]["content"] == "按三季度分析"
 
     def test_a_reaped_or_new_conversation_stays_360_and_an_expired_handoff_is_refused(self):
         created = self._handoff()
