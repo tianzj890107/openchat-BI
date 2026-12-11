@@ -26,6 +26,11 @@ class CustomerSurface:
                             '/api/mcp','/api/mcp/health','/api/mcp/process360'}
                    or path.startswith(('/cockpit/','/api/cockpit/','/api/process360/','/api/mcp/artifacts/',
                                        '/api/analysis360/','/static/','/charts/')))
+        # 规则引擎 edits the rules the cockpit judges with; a customer delivery
+        # exposes it only when RULE_ENGINE_CUSTOMER=1 is set explicitly.
+        if (not allowed and os.environ.get('RULE_ENGINE_CUSTOMER', '').strip() == '1'
+                and (path in {'/rule-engine', '/rule-engine/'} or path.startswith('/api/rule-engine/'))):
+            allowed = True
         if not allowed:
             from starlette.responses import JSONResponse
             return await JSONResponse({'detail':'此交付仅提供驾驶舱、360智能分析与Process360 MCP'},status_code=404)(scope,receive,send)

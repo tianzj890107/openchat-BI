@@ -1,0 +1,23 @@
+{
+ "version": "rule-engine-catalog-1",
+ "ontologies": [
+  {
+   "id": "opportunity-v3",
+   "name": "亿纬锂能本体文件_1117（商机获取节点 V3）",
+   "usedBy": "驾驶舱 · 商机获取风险卡（bi_agent/cockpit/opportunity_v2.py）",
+   "file": "opportunity-v3.json"
+  },
+  {
+   "id": "sales-shipment",
+   "name": "亿纬锂能_本体_销售额出货量共同问题分析_V4",
+   "usedBy": "驾驶舱 · 销售额／出货量共同问题分析卡（bi_agent/cockpit/sales_shipment.py）",
+   "file": "sales-shipment.json"
+  },
+  {
+   "id": "global-360",
+   "name": "亿纬锂能_流程360全局本体_v2.1元数据对齐版",
+   "usedBy": "360 智能分析（bi_agent/analysis360）",
+   "file": "global-360.json"
+  }
+ ]
+}

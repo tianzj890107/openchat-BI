@@ -1,0 +1,51 @@
+{
+ "note": "判定 RK01 商机预测覆盖不足",
+ "migratedFrom": "bi_agent/cockpit/opportunity_v2.py evaluate()（2026-12-08 迁移）",
+ "sample": {
+  "target": {
+   "amount": 100.0,
+   "energy": 100.0
+  },
+  "coverage": {
+   "progress_amount": 0.0,
+   "progress_energy": 0.0,
+   "forecast_amount": 10.0,
+   "forecast_energy": 5.0,
+   "coverage_amount": 10.0,
+   "coverage_energy": 5.0
+  },
+  "gap": {
+   "amount": 90.0,
+   "energy": 95.0,
+   "rateAmount": 0.9,
+   "rateEnergy": 0.95
+  },
+  "subject": {
+   "kind": "risk",
+   "code": "RK01",
+   "name": "商机预测覆盖不足",
+   "rule": "BR-A01"
+  },
+  "thresholds": {
+   "gapRateHigh": 0.1,
+   "gapRateMedium": 0.05,
+   "signLagExtremePoints": null,
+   "signLagHighPoints": null,
+   "annualCoverageRatio": null,
+   "productGapRate": null,
+   "productRiskAmountHigh": null,
+   "productRiskAmountMedium": null,
+   "impactAmountHigh": null,
+   "focusTrackingRatio": null,
+   "productPendingRatio": null,
+   "otherPendingRatio": 0.3,
+   "stageBandStagesHigh": 2.0,
+   "stageBandAmountHigh": 10.0
+  },
+  "measured": {
+   "date": "2026-11-11",
+   "month": 11
+  }
+ },
+ "sampleSource": "单元测试夹具（tests/test_cockpit_*.py）的一次运行输入"
+}

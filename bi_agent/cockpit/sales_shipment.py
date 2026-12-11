@@ -31,9 +31,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import opportunity_v2 as v2
+from ..rule_engine import engine as rules
+from ..rule_engine import store as rule_store
+from ..rule_engine.sandbox import ScriptError
 from .opportunity_judgement import judge_card, link_queries, make_item_judge
 
 SLOT_ID = "sales-shipment-issues"
+# The problem and cause rules run in the rule engine against this ontology.
+RULE_ONTOLOGY = "sales-shipment"
 STAGE = "combined"
 RULES_VERSION = "sales-shipment-rules-4"
 CONFIG_PATH = Path(__file__).resolve().parent / "assets" / "sales-shipment" / "config.json"
@@ -70,7 +75,11 @@ def load_config():
 
 
 def config_digest():
-    return hashlib.sha256(CONFIG_PATH.read_bytes()).hexdigest()
+    """Config file plus the rule engine's scripts/templates, so editing a rule
+    makes cached cards stale."""
+    hasher = hashlib.sha256(CONFIG_PATH.read_bytes())
+    hasher.update(rule_store.digest(RULE_ONTOLOGY).encode("ascii"))
+    return hasher.hexdigest()
 
 
 # ---------------------------------------------------------------- model roles
@@ -358,133 +367,8 @@ def _opportunity_value(code, rows):
 
 
 # ---------------------------------------------------------------- problem and cause rules
-def _pct(value):
-    return "—" if value is None else f"{value * 100:.1f}%"
-
-
-def _fmt(value, unit=""):
-    if value is None:
-        return "—"
-    text = f"{value:,.2f}".rstrip("0").rstrip(".") if abs(value) < 1e6 else f"{value:,.0f}"
-    return f"{text} {unit}".strip()
-
-
 # Parsed 1117 detail kept out of the published metric values.
 _DETAIL_KEYS = {"groups", "coverage", "summary", "customers", "band", "severe"}
-
-
-def _opportunity_issues(values, params, data, measured, records):
-    """IS11～IS13 by 亿纬锂能本体文件_1117 BR-A01 / BR-A06 / BR-A11, worded as the 商机获取 card.
-
-    Returns {code: dict(status, level, description, codes, missing)}.
-    """
-    out = {}
-    num = v2._number
-    month = measured.month if measured is not None else int(str(data.get("measurementDate") or "0000-12")[5:7] or 12)
-    progress_months, forecast_months = v2._month_span(1, month - 1), v2._month_span(month, 12)
-
-    # IS11 商机预测覆盖不足: 缺口 ＝ 目标 −（进度 ＋ 预测）> 0, amount and energy separately.
-    cov = values["OR01"].get("coverage") or {}
-    p = params.get("IS11") or {}
-    sides = []
-    for label, unit, key in (("金额", "亿元", "amount"), ("电量", "GWh", "energy")):
-        gap, target, rate = (num(cov.get(f"gap_{key}")), num(cov.get(f"target_{key}")),
-                             num(cov.get(f"gap_rate_{key}")))
-        if rate is None and gap is not None and target:
-            rate = gap / target
-        sides.append((label, unit, key, gap, target, rate))
-    hit = [side for side in sides if side[3] is not None and side[3] > 0]
-    if hit:
-        rates = [side[5] for side in hit if side[5] is not None]
-        rate = max(rates) if rates else None
-        level = ("" if rate is None else "高" if rate >= p.get("gapRateHigh", 0.1)
-                 else "中" if rate >= p.get("gapRateMedium", 0.05) else "低")
-        parts = []
-        for label, unit, key, gap, target, side_rate in hit:
-            # Same template as the 商机获取 card (1117 1119).
-            clauses = [f"{label}目标 {target or 0:.2f} {unit}"]
-            if progress_months:
-                clauses.append(f"{progress_months}已签单 {num(cov.get(f'progress_{key}')) or 0:.2f} {unit}")
-            clauses.append(f"{forecast_months}剩余预测 {num(cov.get(f'forecast_{key}')) or 0:.2f} {unit}")
-            clauses.append(f"全年缺口 {gap:.2f} {unit}")
-            if side_rate is not None:
-                clauses.append(f"缺口率 {side_rate * 100:.1f}%")
-            parts.append("，".join(clauses) + "。")
-        out["IS11"] = dict(status="triggered", level=level, description="".join(parts), codes=["OR01"])
-    elif not cov or all(side[3] is None for side in sides):
-        out["IS11"] = dict(status="insufficient", missing=["OR01"])
-    else:
-        out["IS11"] = dict(status="not_triggered")
-
-    # IS12 客户预测不足: only R08's 风险专用正缺口汇总 (each customer summed first).
-    entry = values["OR08"]
-    summary = entry.get("summary")
-    count = entry.get("value")
-    if entry.get("status") != "ok" or summary is None:
-        out["IS12"] = dict(status="insufficient", missing=["OR08"])
-    elif count:
-        amount_side, energy_side = summary.get("金额口径") or {}, summary.get("电量口径") or {}
-        strategic = (num(amount_side.get("战略客户数")) or 0) + (num(energy_side.get("战略客户数")) or 0)
-        unknown = (num(amount_side.get("客户等级未知数")) or 0) + (num(energy_side.get("客户等级未知数")) or 0)
-        parts = []
-        for label, side, unit in (("金额", amount_side, "亿元"), ("电量", energy_side, "GWh")):
-            side_count = num(side.get("缺口客户数"))
-            if not side_count:
-                continue
-
-            def value(name, side=side, label=label, unit=unit):
-                return num(side.get(f"{name}{label}_{unit}")) or 0
-            parts.append(f"{label}口径 {int(side_count)} 家，目标 {value('目标'):.2f} {unit}，"
-                         f"已签单 {value('进度'):.2f} {unit}，剩余预测 {value('剩余预测'):.2f} {unit}，"
-                         f"缺口合计 {value('缺口'):.2f} {unit}。")
-        customers = sorted(entry.get("customers") or [], key=lambda row: -(num(row.get("gap_amount")) or 0))
-        for item in [row for row in customers if (num(row.get("gap_amount")) or 0) > 0][:8]:
-            records.append(dict(id=f"ss:customer-gap:{item['account_id']}",
-                                label=f"客户预测缺口 {v2._text(item.get('account_name')) or item['account_id']}",
-                                value=num(item.get("gap_amount")), unit="亿元"))
-        out["IS12"] = dict(status="triggered", level="高" if strategic else ("" if unknown else "中"),
-                           description=f"共 {int(count)} 家客户存在缺口。" + "".join(parts), codes=["OR08"])
-    else:
-        out["IS12"] = dict(status="not_triggered")
-
-    # IS13 商机推进超期，影响签单: R13 / R15 / R17 severe overruns; the amount is
-    # de-duplicated by opportunity across stages (BR-V09), never a stage sum.
-    p = params.get("IS13") or {}
-    bands = {code: values[code] for code in BAND_CODES}
-    if any(item.get("status") != "ok" for item in bands.values()) or not any(item.get("band") for item in bands.values()):
-        out["IS13"] = dict(status="insufficient", missing=list(SEVERE_CODES))
-        return out
-    hits = [code for code in SEVERE_CODES if bands[code].get("value")]
-    if not hits:
-        out["IS13"] = dict(status="not_triggered", codes=list(BAND_CODES))
-        return out
-    total = bands[hits[0]].get("severe") or {}
-    if total:
-        count, amount, energy = total.get("count") or 0, total.get("amount"), total.get("energy")
-        stages, complete = total.get("stages") or len(hits), not total.get("missingAmount")
-        missing_amount, missing_energy = total.get("missingAmount"), total.get("missingEnergy")
-    else:
-        count = sum(bands[code]["value"] for code in hits)
-        amount = v2._sum(bands[code].get("amount") for code in hits)
-        energy = v2._sum(bands[code].get("energy") for code in hits)
-        missing_amount = v2._sum(bands[code]["band"].get("missingAmount") for code in hits)
-        missing_energy = v2._sum(bands[code]["band"].get("missingEnergy") for code in hits)
-        stages, complete = len(hits), not missing_amount
-    if stages >= p.get("stagesHigh", 2):
-        level = "高"
-    elif amount is None or not complete:
-        level = ""  # 金额缺失或仅部分合计：等级待核实
-    else:
-        level = "高" if amount >= p.get("amountHigh", 10) else "中"
-    for code in hits:
-        band = bands[code]["band"]
-        records.append(dict(id=f"ss:stage-band:{code}", label=f"{band.get('stage') or code}阶段严重超期",
-                            value=band.get("count"), unit="条", amount=band.get("amount"), quantity=band.get("energy")))
-    out["IS13"] = dict(status="triggered", level=level, codes=list(SEVERE_CODES), description=(
-        f"{count} 条商机出现严重超期，"
-        f"{v2._volume_phrase('金额', amount, '亿元', count, missing_amount)}，"
-        f"{v2._volume_phrase('电量', energy, 'GWh', count, missing_energy)}。"))
-    return out
 
 
 def evaluate(data, config, measured, upstream=None):
@@ -528,143 +412,42 @@ def evaluate(data, config, measured, upstream=None):
                          observed=observed(*used), evidenceIds=[fact(c) for c in used if c in values],
                          missingEvidence=list(missing))
 
-    def missing_of(*codes):
-        return [c for c in codes if num(c) is None]
+    month = (measured.month if measured is not None
+             else int(str(data.get("measurementDate") or "0000-12")[5:7] or 12))
+    base = dict(
+        values=values,
+        results={code: dict(status=item.get("status"), errorCode=(item.get("error") or {}).get("code"))
+                 for code, item in results.items()},
+        measured=dict(date=str(data.get("measurementDate") or ""), month=month),
+        metricNames={code: metric.get("name", code) for code, metric in config["metrics"].items()},
+        constants=dict(coreMetrics=list(CORE_METRICS), bandCodes=list(BAND_CODES), severeCodes=list(SEVERE_CODES),
+                       overdueHandling=dict(OVERDUE_HANDLING)),
+        issues={})
 
-    params = {code: spec.get("params") or {} for code, spec in issues.items()}
+    def run_rule(kind, code, spec):
+        """The rule engine judges and words one problem or cause by its 业务规则."""
+        ctx = dict(base, subject=dict(kind=kind, code=code, name=spec.get("name", ""), rule=spec.get("rule", "")),
+                   params=dict(spec.get("params") or {}))
+        try:
+            return rules.run(RULE_ONTOLOGY, spec.get("rule", ""), ctx), ""
+        except (rules.RuleNotConfigured, ScriptError) as exc:
+            return None, rules.failure_note(spec.get("rule", ""), exc)
 
-    # IS01 销售额与出货量双双落后时间进度
-    r01, r02, b05 = num("R01"), num("R02"), num("B05")
-    if None in (r01, r02, b05):
-        settle("IS01", "insufficient", missing=missing_of("R01", "R02", "B05"))
-    elif r01 < b05 and r02 < b05:
-        lag = max(b05 - r01, b05 - r02) * 100
-        p = params["IS01"]
-        level = "极高" if lag >= p.get("lagExtremePoints", 15) else "高" if lag >= p.get("lagHighPoints", 10) else "中"
-        settle("IS01", "triggered", level=level, description=(
-            f"销售额达成率 {_pct(r01)}、出货量达成率 {_pct(r02)}，均低于时间进度 {_pct(b05)}，"
-            f"最多落后 {lag:.1f} 个百分点。"))
-    else:
-        settle("IS01", "not_triggered")
-    # IS03 量价背离
-    r03 = num("R03")
-    if r03 is None:
-        settle("IS03", "insufficient", missing=missing_of("R01", "R02"))
-    elif abs(r03) >= params["IS03"].get("gapPoints", 10):
-        faster = "销售额" if r03 > 0 else "出货量"
-        settle("IS03", "triggered", level="高" if abs(r03) >= params["IS03"].get("highGapPoints", 20) else "中",
-               description=f"销售额达成率 {_pct(r01)}、出货量达成率 {_pct(r02)}，相差 {abs(r03):.1f} 个百分点，{faster}进度更快。")
-    else:
-        settle("IS03", "not_triggered")
-    # IS04 超期订未发积压
-    s05, s06, s08 = num("S05"), num("S06"), num("S08")
-    if s05 is None or s08 is None:
-        settle("IS04", "insufficient", missing=missing_of("S05", "S08"))
-    elif s05 > 0 and s08 >= params["IS04"].get("share", 0.2):
-        settle("IS04", "triggered", level="高" if s08 >= params["IS04"].get("highShare", 0.5) else "中",
-               description=f"超期订未发金额 {_fmt(s05, '亿元')}" + (f"、电量 {_fmt(s06, 'GWh')}" if s06 is not None else "")
-               + f"，占订未发金额 {_pct(s08)}。")
-    else:
-        settle("IS04", "not_triggered")
-    # IS05 在手订单不足以覆盖剩余目标
-    c09 = values["C09"]
-    gaps = [(name, cov, rem) for name, cov, rem in (("金额", c09.get("amount"), c09.get("remainingAmount")),
-                                                     ("电量", c09.get("energy"), c09.get("remainingEnergy")))]
-    short = [(name, cov) for name, cov, _ in gaps if cov is not None and cov < 1]
-    if short:
-        worst = min(cov for _, cov in short)
-        settle("IS05", "triggered", level="高" if worst < params["IS05"].get("highBelow", 0.5) else "中",
-               description="在手订未发对剩余目标的覆盖率：" + "、".join(f"{name} {_pct(cov)}" for name, cov in short)
-               + f"（剩余目标金额 {_fmt(c09.get('remainingAmount'), '亿元')}、电量 {_fmt(c09.get('remainingEnergy'), 'GWh')}）。")
-    elif all(rem is not None and rem <= 0 for _, _, rem in gaps):
-        settle("IS05", "not_applicable")
-    elif all(cov is None for _, cov, _ in gaps):
-        settle("IS05", "insufficient", missing=missing_of("S03", "S04", "B01", "B02", "B03", "B04"))
-    else:
-        settle("IS05", "not_triggered")
-    # IS06 订单履约率偏低
-    o03 = num("O03")
-    if o03 is None:
-        settle("IS06", "insufficient", missing=["O03"])
-    elif o03 < params["IS06"].get("below", 0.8):
-        settle("IS06", "triggered", level="高" if o03 < params["IS06"].get("highBelow", 0.6) else "中",
-               description=f"订单履约率 {_pct(o03)}，低于 {_pct(params['IS06'].get('below', 0.8))}。")
-    else:
-        settle("IS06", "not_triggered")
-    # IS08 订单取消／变更冲减
-    o04, o01 = num("O04"), num("O01")
-    if o04 is None:
-        settle("IS08", "insufficient", missing=["O04"])
-    elif o04 > 0:
-        share = o04 / o01 if o01 else None
-        settle("IS08", "triggered",
-               level="高" if share is not None and share >= params["IS08"].get("highShare", 0.05) else "中",
-               description=f"取消／变更订单电量 {_fmt(o04, 'GWh')}" + (f"，占订单接收电量 {_pct(share)}" if share is not None else "") + "。")
-    else:
-        settle("IS08", "not_triggered")
+    # Problems (IS / DQ): every one is judged by its rule's execution script and
+    # worded by its output template in the rule engine.  A rule that cannot run
+    # leaves the problem undecided with the reason; nothing falls back to code.
+    for code, spec in issues.items():
+        outcome, failure = run_rule("issue", code, spec)
+        if outcome is None:
+            settle(code, "insufficient", missing=[failure])
+            base["issues"][code] = dict(status="insufficient", level="", description="", codes=[])
+            continue
+        records.extend(outcome.records)
+        settle(code, outcome.status, level=outcome.level, description=outcome.text, codes=outcome.codes,
+               missing=outcome.missing)
+        base["issues"][code] = dict(status=outcome.status, level=outcome.level, description=outcome.text,
+                                    codes=list(outcome.codes))
 
-    # IS11～IS13 商机问题: 亿纬锂能本体文件_1117 RK01 / RK06 / RK11 on its own SQL.
-    opportunity = _opportunity_issues(values, params, data, measured, records)
-    for code, item in opportunity.items():
-        item = dict(item)
-        settle(code, item.pop("status"), **item)
-
-    # DQ01 指标取数失败或超时
-    failed = [(code, item) for code, item in results.items() if item.get("status") not in ("ok",)]
-    if failed:
-        core = set(str(params["DQ01"].get("core", "")).split(","))
-        names = [f"{code} {config['metrics'][code]['name']}（{item.get('status')}"
-                 + (f"·{(item.get('error') or {}).get('code')}" if (item.get('error') or {}).get('code') else "") + "）"
-                 for code, item in failed]
-        settle("DQ01", "triggered", level="高" if any(code in core for code, _ in failed) else "中",
-               description=f"{len(failed)} 项指标取数未成功：" + "、".join(names[:8]) + ("等。" if len(names) > 8 else "。"),
-               codes=[code for code, _ in failed])
-    else:
-        settle("DQ01", "not_triggered")
-    # DQ02 核心指标结果为空
-    empty = [code for code in CORE_METRICS if (results.get(code) or {}).get("status") == "ok" and num(code) is None]
-    if empty:
-        settle("DQ02", "triggered", level="高", description="取数成功但结果为空：" + "、".join(
-            f"{code} {config['metrics'][code]['name']}" for code in empty) + "。", codes=empty)
-    else:
-        settle("DQ02", "not_triggered")
-    # DQ03 达成率与基础指标不一致
-    tolerance = params["DQ03"].get("tolerance", 0.01)
-    pairs = [("R01", r01, num("B02"), num("B01"), "销售额达成率"), ("R02", r02, num("B04"), num("B03"), "出货量达成率")]
-    checks = [(code, rate, part / whole, label) for code, rate, part, whole, label in pairs
-              if rate is not None and part is not None and whole]
-    off = [(code, rate, recomputed, label) for code, rate, recomputed, label in checks if abs(rate - recomputed) > tolerance]
-    if off:
-        settle("DQ03", "triggered", level="中", description="；".join(
-            f"{label} {_pct(rate)}，按实绩 ÷ 目标复算为 {_pct(recomputed)}" for _, rate, recomputed, label in off) + "。")
-    elif checks:
-        settle("DQ03", "not_triggered")
-    else:
-        settle("DQ03", "insufficient", missing=missing_of("R01", "B01", "B02", "R02", "B03", "B04"))
-    # DQ04 订未发结构不闭合
-    s04, s07 = num("S04"), num("S07")
-    if None in (s04, s05, s07):
-        settle("DQ04", "insufficient", missing=missing_of("S04", "S05", "S07"))
-    elif s04 <= 0:
-        settle("DQ04", "not_applicable")
-    elif abs(s05 + s07 - s04) / s04 > params["DQ04"].get("tolerance", 0.05):
-        settle("DQ04", "triggered", level="中", description=(
-            f"超期订未发 {_fmt(s05, '亿元')} ＋ 正常订未发 {_fmt(s07, '亿元')} ＝ {_fmt(s05 + s07, '亿元')}，"
-            f"与未发货金额 {_fmt(s04, '亿元')} 相差 {_pct(abs(s05 + s07 - s04) / s04)}。"))
-    else:
-        settle("DQ04", "not_triggered")
-    # DQ05 计划外发货无法核对
-    s02, s09_status = num("S02"), (results.get("S09") or {}).get("status")
-    if s02 is None:
-        settle("DQ05", "insufficient", missing=["S02"])
-    elif s02 <= 0:
-        settle("DQ05", "not_applicable")
-    elif s09_status == "ok" and num("S09") is None:
-        settle("DQ05", "triggered", level="中", description=(
-            f"已发货金额 {_fmt(s02, '亿元')}，但计划外发货金额为空（日出货计划缺失或行匹配不唯一）。"))
-    else:
-        settle("DQ05", "not_triggered")
-    # ---- causes ---------------------------------------------------------
     causes = config["causes"]
     outcomes = {}
 
@@ -676,86 +459,17 @@ def evaluate(data, config, measured, upstream=None):
                               observed=observed(*used), evidenceIds=[fact(c) for c in used if c in values],
                               missingEvidence=list(missing))
 
-    # RC01 / RC02 judge on the 1117 商机 metrics (OR01; OR13 / OR15 / OR17).
-    coverage_status = opportunity["IS11"]["status"]
-    if coverage_status == "insufficient":
-        cause_outcome("RC01", "insufficient", reason="商机预测缺口未取到", missing=["OR01"])
-    elif coverage_status == "triggered":
-        cause_outcome("RC01", "triggered", reason=opportunity["IS11"]["description"])
-    else:
-        cause_outcome("RC01", "not_triggered", reason="商机预测（进度＋预测）已覆盖年度目标。")
-    severe_status = opportunity["IS13"]["status"]
-    if severe_status == "insufficient":
-        cause_outcome("RC02", "insufficient", reason="商机阶段周期分档未取到", missing=list(SEVERE_CODES))
-    elif severe_status == "triggered":
-        cause_outcome("RC02", "triggered", reason=opportunity["IS13"]["description"], codes=SEVERE_CODES)
-    else:
-        cause_outcome("RC02", "not_triggered", reason="商机推进各阶段没有严重超期。", codes=SEVERE_CODES)
-    s12 = values.get("S12") or {}
-    if s05 is None:
-        cause_outcome("RC03", "insufficient", reason="超期订未发金额未取到", missing=["S05"])
-    elif s05 > 0 and (s12.get("count") or 0) > 0:
-        top = sorted((g for g in s12.get("groups") or [] if g["value"]), key=lambda g: -g["value"])[:10]
-        for group in top:
-            order_no = group["dims"].get("D049") or "未知订单"
-            records.append(dict(id=f"ss:order:{order_no}", label=f"超期订单 {order_no}", value=group["value"], unit="天",
-                                customer=group["dims"].get("D006", ""), due=group["dims"].get("D050", "")))
-        cause_outcome("RC03", "triggered", reason=(
-            f"超期订未发金额 {_fmt(s05, '亿元')}，{s12.get('count')} 张订单已超期，最长 {_fmt(s12.get('value'), '天')}。"))
-    elif s05 > 0:
-        cause_outcome("RC03", "insufficient", reason="有超期订未发金额，但逐单超期天数未取到", missing=["S12"])
-    else:
-        cause_outcome("RC03", "not_triggered", reason="没有超期订未发金额。")
-    s10, s11 = num("S10"), num("S11")
-    if s10 is None or s11 is None:
-        cause_outcome("RC04", "insufficient", reason="发货平均周期或标杆未取到", missing=missing_of("S10", "S11"))
-    elif s10 > s11:
-        cause_outcome("RC04", "triggered", reason=f"发货平均周期 {_fmt(s10, '天')}，超过标杆 {_fmt(s11, '天')}。")
-    else:
-        cause_outcome("RC04", "not_triggered", reason=f"发货平均周期 {_fmt(s10, '天')}，未超过标杆 {_fmt(s11, '天')}。")
-    s09 = num("S09")
-    if s09 is None:
-        cause_outcome("RC05", "insufficient", reason="计划外发货金额为空，无法判断计划扰动", missing=["S09"])
-    elif s09 > 0:
-        cause_outcome("RC05", "triggered", reason=f"计划外发货金额 {_fmt(s09, '亿元')}。")
-    else:
-        cause_outcome("RC05", "not_triggered", reason="没有计划外发货金额。")
-    r09, r10 = num("R09"), num("R10")
-    if r09 is None or not r10:
-        cause_outcome("RC06", "insufficient", reason="实际或目标单位电量销售额无法计算", missing=missing_of("B01", "B02", "B03", "B04"))
-    elif abs(r09 - r10) / r10 >= causes["RC06"].get("params", {}).get("deviation", 0.1):
-        cause_outcome("RC06", "triggered", reason=(
-            f"实际单位电量销售额 {r09:.3f} 元/Wh，目标隐含 {r10:.3f} 元/Wh，偏离 {_pct(abs(r09 - r10) / r10)}。"))
-    else:
-        cause_outcome("RC06", "not_triggered", reason=f"实际与目标单位电量销售额偏离 {_pct(abs(r09 - r10) / r10)}，在阈值内。")
-    s13 = values.get("S13") or {}
-    if s13.get("status") != "ok":
-        cause_outcome("RC08", "insufficient", reason="发货办理状态未取到", missing=["S13"])
-    else:
-        overdue = [(g["dims"].get("D024", ""), g["value"]) for g in s13.get("groups") or []
-                   if (g["dims"].get("D024", "") in OVERDUE_HANDLING or g["dims"].get("D024", "") in OVERDUE_HANDLING.values())
-                   and g["value"] and g["value"] > 0]
-        if overdue:
-            cause_outcome("RC08", "triggered", reason="、".join(
-                f"{OVERDUE_HANDLING.get(state, state)} {_fmt(value, 'GWh')}" for state, value in overdue) + "。")
-        else:
-            cause_outcome("RC08", "not_triggered", reason="没有逾期未完成或逾期完成的发货办理电量。")
-    if o04 is None:
-        cause_outcome("RC09", "insufficient", reason="取消／变更订单电量未取到", missing=["O04"])
-    elif o04 > 0:
-        cause_outcome("RC09", "triggered", reason=f"取消／变更订单电量 {_fmt(o04, 'GWh')}。")
-    else:
-        cause_outcome("RC09", "not_triggered", reason="没有取消或变更订单。")
-    dq = {code: out[code]["ruleStatus"] == "triggered" for code in ("DQ01", "DQ02", "DQ03", "DQ04", "DQ05")}
-    cause_outcome("RC10", "triggered" if dq["DQ01"] else "not_triggered",
-                  reason=out["DQ01"]["description"] or "全部调用SQL取数成功。",
-                  codes=[code for code, _ in failed] or CORE_METRICS)
-    missing_parts = [out[code]["description"] for code in ("DQ02", "DQ05") if dq[code]]
-    cause_outcome("RC11", "triggered" if missing_parts else "not_triggered",
-                  reason="；".join(missing_parts) or "未发现结果为空或单侧缺失的源数据。")
-    mismatch = [out[code]["description"] for code in ("DQ03", "DQ04") if dq[code]]
-    cause_outcome("RC12", "triggered" if mismatch else "not_triggered",
-                  reason="；".join(mismatch) or "达成率复算与订未发结构均一致。")
+    # Causes whose rule has an execution script are settled by the engine; the
+    # others (BR-L01: AI 分析) are left to the model.
+    for code, spec in causes.items():
+        if not spec.get("rule") or not rules.has_script(RULE_ONTOLOGY, spec["rule"]):
+            continue
+        outcome, failure = run_rule("cause", code, spec)
+        if outcome is None:
+            cause_outcome(code, "insufficient", reason=failure, missing=[failure])
+            continue
+        records.extend(outcome.records)
+        cause_outcome(code, outcome.status, reason=outcome.text, codes=outcome.codes, missing=outcome.missing)
 
     triggered = [dict(code=code, name=issues[code]["name"], level=item["level"], description=item["description"])
                  for code, item in out.items() if item["ruleStatus"] == "triggered"]

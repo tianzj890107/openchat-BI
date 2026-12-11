@@ -37,8 +37,13 @@ import time
 import uuid
 
 from . import periods
+from ..rule_engine import engine as rules
+from ..rule_engine import store as rule_store
+from ..rule_engine.sandbox import ScriptError
 
 CONFIG_PATH = Path(__file__).parent / "assets/opportunity-v3/config.json"
+# The risk rules (BR-A01 / BR-A06 / BR-A11) run in the rule engine on this ontology.
+RULE_ONTOLOGY = "opportunity-v3"
 SLOT_ID = "opportunity-risk"
 RULES_VERSION = "opportunity-v3-rules-15"
 
@@ -295,7 +300,11 @@ def config_version():
 
 
 def config_digest():
-    return hashlib.sha256(CONFIG_PATH.read_bytes()).hexdigest()
+    """Config file plus the rule engine's scripts/templates, so editing a rule
+    makes cached cards stale."""
+    hasher = hashlib.sha256(CONFIG_PATH.read_bytes())
+    hasher.update(rule_store.digest(RULE_ONTOLOGY).encode("ascii"))
+    return hasher.hexdigest()
 
 
 def _database():
@@ -1846,16 +1855,6 @@ def _tier_label(tier):
     return {"strategic": "战略", "priority": "重点", "general": "一般"}.get(tier, "未分类")
 
 
-def _level_for_gap(rate, thresholds):
-    if rate is None:
-        return "中"
-    if rate >= thresholds["gapRateHigh"]:
-        return "高"
-    if rate >= thresholds["gapRateMedium"]:
-        return "中"
-    return "低"
-
-
 def _risk_name(config, code, fallback=""):
     """The risk's name as the ontology's 风险 sheet states it."""
     return _text(((config.get("risks") or {}).get(code) or {}).get("name")) or fallback
@@ -2752,22 +2751,44 @@ def evaluate(data, config=None, measured=None):
             clauses.append(f"缺口率 {rate * 100:.1f}%")
         return "，".join(clauses) + "。"
 
-    # RK01: 缺口 ＝ 目标 −（进度 ＋ 预测）> 0, amount and energy separately.
-    if (gap_amount is not None and gap_amount > 0) or (gap_energy is not None and gap_energy > 0):
-        rate = max([value for value in (gap_rate_amount if (gap_amount or 0) > 0 else None,
-                                        gap_rate_energy if (gap_energy or 0) > 0 else None)
-                    if value is not None] or [0])
-        level = _level_for_gap(rate, thresholds)
-        parts = []
-        if gap_amount is not None and gap_amount > 0:
-            parts.append(gap_sentence("金额", "亿元", target_amount, cover, gap_amount, gap_rate_amount))
-        if gap_energy is not None and gap_energy > 0:
-            parts.append(gap_sentence("电量", "GWh", target_energy, cover, gap_energy, gap_rate_energy))
+    rule_limits = []
+    rule_failures = {}
+
+    def risk_rule(code, inputs):
+        """Judge and word a risk by its 业务规则 in the rule engine.
+
+        The card prepares the inputs and the evidence; the rule's execution
+        script decides whether the risk is established and its level, and the
+        rule's output template words it.  Returns the outcome when the risk is
+        established, otherwise None; a rule that cannot run adds its reason to
+        the card's limitations and raises no risk (no code fallback).
+        """
+        spec = (config.get("risks") or {}).get(code) or {}
+        rule_code = _text(spec.get("rule"))
+        if not rule_code:
+            return None
+        ctx = dict(inputs, subject=dict(kind="risk", code=code, name=_text(spec.get("name")), rule=rule_code),
+                   thresholds={key: value for key, value in thresholds.items() if key != "sources"},
+                   measured=dict(date=measured.isoformat(), month=observed_month))
+        try:
+            outcome = rules.run(RULE_ONTOLOGY, rule_code, ctx)
+        except (rules.RuleNotConfigured, ScriptError) as exc:
+            rule_failures[code] = rules.failure_note(rule_code, exc)
+            rule_limits.append(rule_failures[code])
+            return None
+        return outcome if outcome.status == "triggered" else None
+
+    # RK01 (BR-A01): 缺口 ＝ 目标 −（进度 ＋ 预测）> 0, amount and energy separately —
+    # judged and worded by the rule engine.
+    rk01 = risk_rule("RK01", dict(
+        target=dict(amount=target_amount, energy=target_energy), coverage=dict(cover),
+        gap=dict(amount=gap_amount, energy=gap_energy, rateAmount=gap_rate_amount, rateEnergy=gap_rate_energy)))
+    if rk01 is not None:
         evidence = [f_b01_a, f_b01_e, f_r01_progress_a, f_r01_progress_e, f_r01_forecast_a, f_r01_forecast_e,
                     f_r01_a, f_r01_e, f_gap_rate_a, f_gap_rate_e]
         name = _risk_name(config, "RK01", "商机预测覆盖不足")
-        risks.append(_risk("RK01", name, level, f"RK01 {name}",
-                           "".join(parts), ["RK01", "R01", "B01", "R03"], evidence,
+        risks.append(_risk("RK01", name, rk01.level, f"RK01 {name}",
+                           rk01.text, ["RK01", "R01", "B01", "R03"], evidence,
                            dict(amount=gap_amount, energy=gap_energy, count=None), []))
 
     # RK02 (BR-A02): 签单达成率 behind the time progress, or the annual amount
@@ -2885,21 +2906,9 @@ def evaluate(data, config=None, measured=None):
                     shown = key.replace("进度", "已签单").replace("正缺口", "缺口")
                     side_facts.append(fact(f"R08-{basis}-{key}", f"客户预测缺口·{basis}口径·{shown}", number,
                                            "家" if key.endswith("数") else unit))
-        if gap_count:
-            strategic = (_number(amount_side.get("战略客户数")) or 0) + (_number(energy_side.get("战略客户数")) or 0)
-            unknown_level = ((_number(amount_side.get("客户等级未知数")) or 0)
-                             + (_number(energy_side.get("客户等级未知数")) or 0))
-            level = "高" if strategic else ("" if unknown_level else "中")
-            # RK06 template (1117 1119, 2026-11-19 without 涉及): 共 n 家客户存在缺口。金额口径 a 家，…
-            parts = [f"共 {int(gap_count)} 家客户存在缺口。"]
-            for basis, side, unit, key in (("金额", amount_side, "亿元", "金额"), ("电量", energy_side, "GWh", "电量")):
-                count = _number(side.get("缺口客户数"))
-                if not count:
-                    continue
-                value = lambda name: _number(side.get(f"{name}{key}_{unit}"))
-                parts.append(f"{basis}口径 {int(count)} 家，目标 {value('目标') or 0:.2f} {unit}，"
-                             f"已签单 {value('进度') or 0:.2f} {unit}，剩余预测 {value('剩余预测') or 0:.2f} {unit}，"
-                             f"缺口合计 {value('缺口') or 0:.2f} {unit}。")
+        # RK06 (BR-A06) — judged and worded by the rule engine.
+        rk06 = risk_rule("RK06", dict(summary=r08_summary))
+        if rk06 is not None:
             evidence = [f_r08] + side_facts
             rows = [item for item in (r08.get("detail") or []) if isinstance(item, dict) and item.get("account_id")]
             rows.sort(key=lambda item: -(_number(item.get("gap_amount")) or 0))
@@ -2908,11 +2917,12 @@ def evaluate(data, config=None, measured=None):
                                        amount=_round(item.get("gap_amount"), 4), quantity=_round(item.get("gap_energy"), 4),
                                        unit="亿元/GWh", value=item["account_id"], name=item.get("account_name")))
             name = _risk_name(config, "RK06", "客户预测不足")
-            risks.append(_risk("RK06", name, level, f"RK06 {name}",
-                               "".join(parts),
+            risks.append(_risk("RK06", name, rk06.level, f"RK06 {name}",
+                               rk06.text,
                                ["RK06", "R08", "C10", "R09"], evidence,
                                dict(amount=_number(amount_side.get("缺口金额_亿元")),
-                                    energy=_number(energy_side.get("缺口电量_GWh")), count=int(gap_count)), []))
+                                    energy=_number(energy_side.get("缺口电量_GWh")),
+                                    count=rk06.vars.get("count")), []))
     # RK06 (older ontology): customer × product pairs.
     if customer_gaps:
         level = "高" if any(gap.get("tier") == "strategic" for gap in customer_gaps) else "中"
@@ -3022,38 +3032,17 @@ def evaluate(data, config=None, measured=None):
     severe_hits = ([code for code in STAGE_BAND_CODES
                     if band_ready and band_meta[code]["severe"] and (stage_bands.get(code) or {}).get("count")]
                    if band_available else [])
-    if severe_hits:
-        severe_total = stage_bands.get("_severe") or {}
-        if severe_total:
-            # BR-V09: across stages the opportunities are counted once and
-            # their forecast is summed once; stage amounts are not added up.
-            hit_count = severe_total.get("count") or 0
-            hit_amount, hit_energy = severe_total.get("amount"), severe_total.get("energy")
-            hit_stages = severe_total.get("stages") or len(severe_hits)
-            amount_complete = not severe_total.get("missingAmount")
-            missing_amount, missing_energy = severe_total.get("missingAmount"), severe_total.get("missingEnergy")
-        else:
-            hit_count = sum(stage_bands[code]["count"] for code in severe_hits)
-            hit_amount = _sum(stage_bands[code].get("amount") for code in severe_hits)
-            hit_energy = _sum(stage_bands[code].get("energy") for code in severe_hits)
-            hit_stages, amount_complete = len(severe_hits), True
-            missing_amount = _sum(stage_bands[code].get("missingAmount") for code in severe_hits)
-            missing_energy = _sum(stage_bands[code].get("missingEnergy") for code in severe_hits)
-            amount_complete = not missing_amount
-        stages_high = thresholds.get("stageBandStagesHigh")
-        amount_high = thresholds.get("stageBandAmountHigh")
-        if stages_high is not None and hit_stages >= stages_high:
-            level = "高"
-        elif hit_amount is None or not amount_complete:
-            level = ""  # 金额缺失或仅部分合计：等级待核实
-        else:
-            level = "高" if amount_high is not None and hit_amount >= amount_high else "中"
-        # RK11 template (1117 1119, BR-V09): the de-duplicated severe count and
-        # the final forecast, worded by completeness; no algorithm or tail notes.
-        # 2026-11-20 批注: the system has no “已结束” stage, so it is not written.
-        description = (f"{hit_count} 条商机出现严重超期，"
-                       f"{_volume_phrase('金额', hit_amount, '亿元', hit_count, missing_amount)}，"
-                       f"{_volume_phrase('电量', hit_energy, 'GWh', hit_count, missing_energy)}。")
+    # RK11 (BR-A11) — judged and worded by the rule engine.  BR-V09: across
+    # stages the opportunities are counted once and their forecast is summed
+    # once; stage amounts are not added up.
+    rk11 = risk_rule("RK11", dict(
+        severeHits=list(severe_hits), severeTotal=dict(stage_bands.get("_severe") or {}) if severe_hits else {},
+        bands={code: {key: (stage_bands.get(code) or {}).get(key)
+                      for key in ("count", "amount", "energy", "missingAmount", "missingEnergy")}
+               for code in severe_hits}))
+    if rk11 is not None:
+        hit_count, hit_amount, hit_energy = rk11.vars.get("count"), rk11.vars.get("amount"), rk11.vars.get("energy")
+        level, description = rk11.level, rk11.text
         evidence = [fid for code in STAGE_BAND_CODES for fid in band_facts[code]]
         objects = []
         for code in severe_hits:
@@ -3174,6 +3163,9 @@ def evaluate(data, config=None, measured=None):
         # A rule whose required fact is empty did not fail; it could not be
         # settled from the available data.  Only rules with all required facts
         # present can be reported as a genuine not_triggered result.
+        if code in rule_failures:
+            # The rule engine could not run this risk's rule: undecided, with the reason.
+            missing = [rule_failures[code]] + missing
         rule_status = ("triggered" if triggered else
                        "insufficient" if missing else
                        "not_triggered" if applicable.get(code, True) else
@@ -3637,6 +3629,7 @@ def evaluate(data, config=None, measured=None):
             f"电量 {unknown_energy or 0:.2f} GWh；未知单列，既不计入明确未确认，也不视为已签。")
     limitations.extend(data_issues)
     limitations.extend(caliber_notes)
+    limitations[:0] = rule_limits  # first: the card keeps only ten
 
     result = dict(
         summary=summary,

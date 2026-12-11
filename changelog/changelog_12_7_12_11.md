@@ -39,7 +39,7 @@
   storage key 稳定且按 handoffId 唯一、会话恢复幂等。
 - 这些性质对应此前真实修复过的问题（预填/交接/缓存失效），失败可复现（固定 LCG 种子）。
 
-### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调（2026-12-10 更新）
+### 2026-12-09 驾驶舱 AI 卡片读取接口及原型联调（2026-12-11 更新）
 
 - 新增 `POST /api/cockpit/ai-components/query`。四类 AI 卡片及独立明细表共用接口，
   按卡片业务 ID（`cardId`）、视角、筛选精确读取已发布数据。成功业务码统一为 200。
@@ -47,16 +47,23 @@
   本地验证网关路径和直连路径均可到达卡片接口，7 项应用前缀测试通过。
 - 入参示例以注释保留旧版 `componentId` 和 `embedPath` 原值，供前端对照。
 - 结果独立表复用会话 PostgreSQL 的连接配置，原型与正式结果按数据集隔离。联调样例覆盖
-  25 个 ID、总裁与产品部两种视角，共 50 组请求，含图表、透视表、客户弹窗和独立明细表。
+  23 个 `cardId`、25 个节点或卡片场景，总裁和产品部合计 50 组请求，含图表、透视表、客户弹窗和独立明细表。
 - 卡片读取在程序内指定 `prototype` 数据集，使用标准启动方式即可读取已入库的联调结果。
 - 生成器用接口文档核对请求范围和响应结构，从完整原型样例取得文案和明细。明确共用的
   视角按文档补齐，校验失败时停止输出。PDT 样例已按仓库完整版本恢复。
 - 按 12 月 9 日总裁与产品部原型同步 50 组样例的文案、指标和明细。原取消／变更趋势 ID
   沿用，改为计划偏差金额折线图，返回计划内减量和计划外增量两条亿元序列。
+- 12 月 11 日，商机、订单、交付分析统一查询 `opportunity-order-delivery-analysis`，
+  以 `node.nodeId` 区分节点，沿用原有结果的存储范围。增长与转化洞察按条返回联动 `templateId`。
+  战略客户、重点客户和本年无预测的总结表统一为 MWh 电量、百分比覆盖率，嵌套商机明细金额使用万元。
 - 主要文件为 `bi_agent/cockpit/component_results.py`、`bi_agent/cockpit/router.py`、
-  `scripts/seed_cockpit_component_results.py` 和 `API/cockpit-component-results.md`。
+  `bi_agent/cockpit/component_contract.py`、`scripts/build_cockpit_prototype_fixture.py` 和
+  `API/cockpit-component-results.md`。
 - 83 项相关测试通过，覆盖图表与完整明细、卡片范围隔离、读取旧版存储和生成器错误阻断。
   PDT PostgreSQL 与线上 HTTP 的 50 组出参均逐条比对通过，两种视角的金额序列通过前端折线图数据接入验证。
+- 12 月 11 日按新版接口文档校验 50 组样例。48 项相关测试通过，覆盖新旧节点范围、原型完整数据、
+  旧记录补齐联动字段和夜间发布出参。用隔离 PostgreSQL 回放新版请求，两年、两个视角共 100 组旧版结果
+  均可正常读取。PDT 线上结论为 12 月 10 日原型联调记录。
 
 
 ### 2026-12-10 PDT 镜像构建复用 Python 依赖层
@@ -73,3 +80,49 @@
   构建时不再从 PyPI 下载依赖；`BASE_IMAGE` 可回退到 `python:3.13-slim` 走在线安装。
 - 背景：PDT Kaniko 无层缓存时每次重下约 145 MB（`pymupdf 2.2` 69 MB、`onnxruntime` 27.8 MB、
   `numpy` 15.7 MB），实测 28 分钟；改用预置依赖镜像后预计 2–3 分钟。用法与回退写入 `DEPLOYMENT.md §0.1`。
+
+### 2026-12-08 规则引擎：业务规则只读展示，执行脚本 / 输出模版迁出代码并可编辑、导入、由 Agent 生成
+
+- 新增规则引擎页面 `/rule-engine`（主服务同一端口，接口 `/api/rule-engine/*`）：按本体列出「业务规则」页全部规则，
+  规则属性只读展示（全部列）并列出引用它的风险 / 问题 / 根因 / 指标；执行脚本（受限 Python `judge(ctx)`）和
+  输出模版（`{{ }}` / `{% if %}` / `{% for %}`）可编辑、校验、试运行、保存、查看修改历史、恢复内置版本。
+  覆盖三个本体：商机获取节点 V3（1117）、销售额／出货量共同问题分析 V4、流程360全局本体 v2.1。
+- 驾驶舱写死在代码中的规则判断和文案迁入规则引擎：「销售额／出货量共同问题分析」卡的 14 个问题
+  （IS01～IS13、DQ01～DQ05）和 11 个根因（RC01～RC06、RC08～RC12）共 25 条规则，「商机获取」风险卡的
+  RK01（BR-A01）、RK06（BR-A06）、RK11（BR-A11）。卡片只准备输入和证据，成立 / 等级 / 文案由规则引擎给出；
+  规则无法运行时显示为“数据不足”并写明原因，不回退到代码判断。迁移前后在随机输入上逐项比对一致
+  （销售额／出货量 400 组、商机 300 组，0 差异）。修改规则后卡片配置摘要随之变化，下一次刷新即生效。
+- 输出模版为**语义输出**（2026-12-09 修订）：针对引用该规则的风险 / 问题 / 根因，按该行「术语规范」输出一句话结论
+  （全局本体 v2.1 的术语规范列，如“沿用本行风险名称。仅在触发条件成立时输出。”“证据不足标记“待核实””；1117、V4 无该列时按
+  v2.1 同类约定）。页面新增「语义输出对象与术语规范」卡片，模版可用 `element` / `elementName` / `elementCode`；试运行显示
+  是否符合术语规范，保存、模版导入、Agent 提交草稿不符合时拒绝（一句话、成立时沿用本行名称、仅成立时输出、证据不足标记待核实）。
+  内置 28 条模版改为“名称：要点。”一句话（如“商机预测覆盖不足：金额目标…，缺口率 50.0%；电量目标…。”），驾驶舱风险 / 问题 /
+  根因描述随之变化；商机卡模型根因校验比较风险结论时去掉开头的风险名称，避免提及风险名称被误判为复述。
+- 模版导入 / 导出：下载「业务规则 + 输出对象（只读）+ 执行脚本 + 输出模版」Excel，或在本体工作簿业务规则页加后两列后导入；
+  先预览后导入，只更新两列，本体属性不一致时提示并忽略，错误行不导入。
+- Agent 生成：页面右侧对话框调用 open-claude 新增的 `rule-engine` Agent，以整个本体为上下文（全局本体超长页按
+  清单列出、用工具读取），可读取规则与测试输入、测试脚本、提交草稿；草稿由人应用并保存。
+- 保存内容写入 `dataset/rule_engine/`（`RULE_ENGINE_DIR` 可改），每次保存追加历史；客户交付面默认不开放，
+  `RULE_ENGINE_CUSTOMER=1` 时开放。流程360全局本体暂无运行时调用方，脚本仅可编写、测试与导出。
+- 主要文件：`bi_agent/rule_engine/`、`bi_agent/web/static/rule-engine/`、`.claude/agents/rule-engine.md`、
+  `scripts/build_rule_engine_catalog.py`、`bi_agent/cockpit/{sales_shipment,opportunity_v2}.py`、
+  `bi_agent/cockpit/opportunity_judgement.py`、`bi_agent/web/{app,customer}.py`、`docs/rule-engine.md`、`DEPLOYMENT.md`、
+  `tests/test_rule_engine.py`。
+
+### 2026-12-08 修复：本机新版 Starlette 下所有请求 500
+
+- `_AppRootPathStripMiddleware` 的构造参数由 `inner` 改名为 `app`：Starlette 以 `cls(app=..., **options)`
+  构建中间件，旧参数名导致 fastapi 0.111 / starlette 0.37 环境下 `/healthz`、`/workbench`、`/rule-engine`
+  等全部返回 500（`unexpected keyword argument 'app'`）。行为不变。
+- 本机无 Doris 配置时可用 `python -m bi_agent.web --port 8765 --db dataset/databases/HyperFusion.db` 启动；
+  已验证 `/healthz`、`/workbench`、`/rule-engine`、`/api/rule-engine/*` 返回 200。
+- 主要文件：`bi_agent/web/app.py`。
+
+### 2026-12-11 驾驶舱卡片证据生成与正式结果写库
+
+- 夜间作业通过 `scripts/publish_cockpit_components.py` 消费按视角、日期和组织范围提供的业务证据快照，
+  加载本地本体和 V1.6 需求定义。首批生成增长总结、增长洞察、计划偏差金额图及收入确认总结和明细。
+- 程序按规则计算覆盖率、待确认收入、滞留 TOP10 和月度计划偏差。增长分析可由现有模型选择有依据的证据和候选根因。
+  成功后批量写入会话 PostgreSQL 的 `published` 数据集，继续保留 PDT 使用的 `prototype` 数据。
+- 使用实际工作簿和隔离 PostgreSQL 验证两年、两种视角共 16 组发布及回读，核对重复提交和原型隔离。
+  取数快照和卡片映射见 `API/cockpit-component-results.md`。

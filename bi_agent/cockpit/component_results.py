@@ -13,6 +13,12 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
 
 from ..web import conversation_pg
+from .component_contract import (
+    ANALYSIS_CARD_ID,
+    ANALYSIS_STORAGE_IDS,
+    LEGACY_ANALYSIS_NODES,
+    adapt_component_data,
+)
 from .publications import digest
 
 logger = logging.getLogger(__name__)
@@ -26,7 +32,7 @@ Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 
 
 # Unified business codes. HTTP status describes the transport; the business
-# `code` is the contract the frontend switches on. 0 = ok; a query that returns
+# `code` is the contract the frontend switches on. 200 = ok; a query that returns
 # no published result is a successful empty answer (200 + 10003), never a 404.
 BUSINESS_CODES = {
     "OK": 200,
@@ -90,14 +96,38 @@ class Viewpoint(BaseModel):
     label: str | None = None
 
 
+class ComponentNode(BaseModel):
+    nodeId: Identifier
+    nodeName: str | None = None
+
+
 class ComponentRequest(BaseModel):
     cardId: Identifier = Field(description="卡片业务 ID，由前端查询和后端发布共用")
     filters: list[ComponentFilter] = Field(max_length=64)
     viewpoint: Viewpoint
+    node: ComponentNode | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_nodes_for_other_cards(cls, value):
+        if isinstance(value, dict) and str(value.get("cardId", "")).strip() != ANALYSIS_CARD_ID and "node" in value:
+            return {key: item for key, item in value.items() if key != "node"}
+        return value
+
+    @model_validator(mode="after")
+    def require_analysis_node(self):
+        if self.cardId == ANALYSIS_CARD_ID and (self.node is None or self.node.nodeId not in ANALYSIS_STORAGE_IDS):
+            raise ValueError("商机/订单/交付风险分析须提供有效的 node.nodeId")
+        return self
+
+    def storage_card_id(self) -> str:
+        # The node has the same storage identity as its previous independent card.
+        # Old annual and empty-filter rows can be read without rewriting the table.
+        return ANALYSIS_STORAGE_IDS[self.node.nodeId] if self.node else self.cardId
 
     def scope_key(self) -> str:
         return digest({
-            "cardId": self.cardId,
+            "cardId": self.storage_card_id(),
             "filters": sorted(digest(_filter_identity(item)) for item in self.filters),
             "viewpoint": self.viewpoint.value,
         })
@@ -128,6 +158,7 @@ class ComponentPublication(BaseModel):
                 raise ValueError("明细表须包含 rows 数组")
         elif not isinstance(self.data.get("items"), list):
             raise ValueError("卡片组须包含 items 数组")
+        self.data = adapt_component_data(self.request.cardId, self.data)
         return self
 
 
@@ -148,7 +179,8 @@ def publish_components(
     from psycopg import sql
     from psycopg.types.json import Jsonb
 
-    scopes = [publication.request.scope_key() for publication in publications]
+    requests = [_normalise_request(publication.request) for publication in publications]
+    scopes = [request.scope_key() for request in requests]
     if len(scopes) != len(set(scopes)):
         raise ValueError("同一批次存在重复组件范围")
     if not publications:
@@ -178,9 +210,9 @@ def publish_components(
                 published_at = EXCLUDED.published_at
             WHERE stored.published_at < EXCLUDED.published_at
         """).format(table), [
-            (dataset, scope, Jsonb(publication.request.model_dump(mode="json", exclude_none=True)),
+            (dataset, scope, Jsonb(request.model_dump(mode="json", exclude_none=True)),
              Jsonb(publication.data), 200, timestamp)
-            for scope, publication in zip(scopes, publications)
+            for scope, request, publication in zip(scopes, requests, publications)
         ])
         return cur.rowcount
 
@@ -198,10 +230,13 @@ def _viewpoint_name(value, label):
 
 def _normalise_request(request: "ComponentRequest") -> "ComponentRequest":
     name = _viewpoint_name(request.viewpoint.value, request.viewpoint.label)
-    if name == request.viewpoint.value:
-        return request
-    viewpoint = request.viewpoint.model_copy(update={"value": name})
-    return request.model_copy(update={"viewpoint": viewpoint})
+    update = {}
+    if name != request.viewpoint.value:
+        update["viewpoint"] = request.viewpoint.model_copy(update={"value": name})
+    if request.cardId in LEGACY_ANALYSIS_NODES:
+        node_id, node_name = LEGACY_ANALYSIS_NODES[request.cardId]
+        update.update(cardId=ANALYSIS_CARD_ID, node=ComponentNode(nodeId=node_id, nodeName=node_name))
+    return request.model_copy(update=update) if update else request
 
 
 def _request_with_published_filters(request: "ComponentRequest", stored_requests):
@@ -234,40 +269,45 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
         table = _table(config)
         request = _normalise_request(request)
         scope = request.scope_key()
+        stored_identity = (
+            dataset, request.viewpoint.value, request.storage_card_id(),
+            request.cardId, request.node.nodeId if request.node else None,
+        )
+        identity_filter = sql.SQL("""
+            dataset = %s AND request->'viewpoint'->>'value' = %s AND (
+                request->>'cardId' = %s OR
+                (request->>'cardId' = %s AND request->'node'->>'nodeId' = %s)
+            )
+        """)
         cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
             table), (dataset, scope))
         row = cur.fetchone()
         if row is not None:
-            return row[0]
+            return adapt_component_data(request.cardId, row[0])
 
         if not request.filters:
             # The page omits filters; fall back only when the published set is
             # unambiguous for this card and viewpoint.
-            cur.execute(sql.SQL("""
-                SELECT request FROM {}
-                WHERE dataset = %s AND request->>'cardId' = %s
-                    AND request->'viewpoint'->>'value' = %s
-            """).format(table), (dataset, request.cardId, request.viewpoint.value))
+            cur.execute(sql.SQL("SELECT request FROM {} WHERE {}").format(table, identity_filter), stored_identity)
             retry = _request_with_published_filters(request, [row[0] for row in cur.fetchall()])
             if retry is not None:
                 cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
                     table), (dataset, retry.scope_key()))
                 row = cur.fetchone()
                 if row is not None:
-                    return row[0]
+                    return adapt_component_data(request.cardId, row[0])
                 request, scope = retry, retry.scope_key()
 
         # Earlier releases included placement in the key. Saved results still
         # carry the card ID and business scope needed to read them safely.
         cur.execute(sql.SQL("""
             SELECT request, data FROM {}
-            WHERE dataset = %s AND request ? 'componentId'
-                AND request->>'cardId' = %s AND request->'viewpoint'->>'value' = %s
+            WHERE {} AND request ? 'componentId'
             ORDER BY published_at DESC, scope_key
-        """).format(table), (dataset, request.cardId, request.viewpoint.value))
+        """).format(table, identity_filter), stored_identity)
         for stored_request, data in cur:
             if ComponentRequest.model_validate(stored_request).scope_key() == scope:
-                return data
+                return adapt_component_data(request.cardId, data)
         return None
 
 

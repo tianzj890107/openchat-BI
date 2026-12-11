@@ -477,13 +477,23 @@ def _tidy(value):
     return re.sub(r"([，。；])\1+", r"\1", value).strip("，； ")
 
 
+def _without_name(risk):
+    """The risk's judgement without its leading “名称：” (the rule engine's semantic
+    output names the risk first, per its 术语规范); naming the risk is not restating it."""
+    judgement = _text(risk.get("judgement"))
+    name = _text(risk.get("name"))
+    if name and judgement.startswith(name + "："):
+        return judgement[len(name) + 1:]
+    return judgement
+
+
 def _repeats_risk(cause, risk):
     """Why a cause restates its own risk instead of explaining it, or ""."""
     text = f"{cause['title']} {cause['description']}"
     name = _text(risk.get("name"))
     if name and (name in cause["title"] or cause["title"] in name):
         return f"根因名称与风险名称「{name}」重复"
-    judgement = _text(risk.get("judgement"))
+    judgement = _without_name(risk)
     for clause in re.split(r"[，。；：、（）()]+", judgement):
         clause = clause.strip()
         if len(clause) >= 8 and clause in text:
@@ -505,7 +515,7 @@ _FIGURE = re.compile(r"(?:^|[，。；：、\s（(])([\u4e00-\u9fa5]{2,6})\s*(-?
 def _conflicts_risk(cause, risk):
     """A figure the cause gives for one of the risk's own labelled figures, but different, or \"\"."""
     own = {}
-    for label, number in _FIGURE.findall(_text(risk.get("judgement"))):
+    for label, number in _FIGURE.findall(_without_name(risk)):
         if _RISK_TOTAL_LABEL.search(label):
             own.setdefault(label, set()).add(float(number))
     for label, number in _FIGURE.findall(f"{cause['title']} {cause['description']}"):

@@ -369,12 +369,12 @@ def test_opportunity_problems_are_judged_on_the_1117_sql_like_the_opportunity_ca
     coverage = findings["IS11"]
     assert coverage["decidedBy"] == "rule" and coverage["riskLevel"] == "高"
     # Same template as the 商机获取 card (1117 1119).
-    assert coverage["description"] == ("金额目标 120.00 亿元，1—9月已签单 20.00 亿元，10—12月剩余预测 40.00 亿元，"
+    assert coverage["description"] == ("商机预测覆盖不足：金额目标 120.00 亿元，1—9月已签单 20.00 亿元，10—12月剩余预测 40.00 亿元，"
                                        "全年缺口 60.00 亿元，缺口率 50.0%。")
     # IS12 (BR-A06): R08's 风险专用正缺口汇总 only; a strategic customer → 高.
     customers = findings["IS12"]
     assert customers["riskLevel"] == "高"
-    assert customers["description"] == ("共 3 家客户存在缺口。金额口径 3 家，目标 30.00 亿元，已签单 5.00 亿元，"
+    assert customers["description"] == ("客户预测不足：共 3 家客户存在缺口，金额口径 3 家，目标 30.00 亿元，已签单 5.00 亿元，"
                                         "剩余预测 10.00 亿元，缺口合计 15.00 亿元。")
     records = {r["id"]: r for r in card["evidence"]["records"]}
     assert "ss:customer-gap:A1" in records and "ss:customer-gap:A2" not in records
@@ -382,7 +382,7 @@ def test_opportunity_problems_are_judged_on_the_1117_sql_like_the_opportunity_ca
     # one stage and 8.5 亿元 < 10 → 中.
     overrun = findings["IS13"]
     assert overrun["riskLevel"] == "中"
-    assert overrun["description"] == "300 条商机出现严重超期，预测金额 8.50 亿元，预测电量 4.20 GWh。"
+    assert overrun["description"] == "商机推进超期，影响签单：300 条商机出现严重超期，预测金额 8.50 亿元，预测电量 4.20 GWh。"
     assert records["ss:stage-band:OR13"]["value"] == 300 and "ss:stage-band:OR15" not in records
     # Rule-decided: none of them goes to the model; no upstream gap is noted.
     assert not any(r.get("code") in {"IS11", "IS12", "IS13"} for r in requests)

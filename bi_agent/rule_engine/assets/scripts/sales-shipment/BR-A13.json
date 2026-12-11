@@ -1,0 +1,879 @@
+{
+ "note": "判定 IS13 商机推进超期，影响签单（1117 RK11 / BR-A11 口径）",
+ "migratedFrom": "bi_agent/cockpit/sales_shipment.py evaluate()（2026-12-08 迁移）",
+ "sample": {
+  "values": {
+   "B01": {
+    "code": "B01",
+    "name": "目标销售额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 100.0
+   },
+   "B02": {
+    "code": "B02",
+    "name": "实际销售额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 60.0
+   },
+   "B03": {
+    "code": "B03",
+    "name": "目标出货量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 50.0
+   },
+   "B04": {
+    "code": "B04",
+    "name": "实际出货量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 30.0
+   },
+   "B05": {
+    "code": "B05",
+    "name": "年度时间消耗",
+    "unit": "比值",
+    "status": "ok",
+    "value": 0.86
+   },
+   "R01": {
+    "code": "R01",
+    "name": "销售额达成率",
+    "unit": "%",
+    "status": "ok",
+    "value": 0.6
+   },
+   "R02": {
+    "code": "R02",
+    "name": "出货量达成率",
+    "unit": "比值",
+    "status": "ok",
+    "value": 0.6
+   },
+   "R08": {
+    "code": "R08",
+    "name": "还可出货量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 12.0
+   },
+   "O01": {
+    "code": "O01",
+    "name": "订单接收电量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 40.0,
+    "groups": [
+     {
+      "dims": {
+       "D003": "电芯"
+      },
+      "value": 30.0
+     },
+     {
+      "dims": {
+       "D003": "PACK"
+      },
+      "value": 10.0
+     }
+    ]
+   },
+   "O02": {
+    "code": "O02",
+    "name": "订单接收金额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 83.0,
+    "groups": [
+     {
+      "dims": {
+       "D016": "normal_order"
+      },
+      "value": 80.0
+     },
+     {
+      "dims": {
+       "D016": "order_cancel"
+      },
+      "value": 3.0
+     }
+    ]
+   },
+   "O03": {
+    "code": "O03",
+    "name": "订单履约率",
+    "unit": "比值",
+    "status": "ok",
+    "value": 0.7
+   },
+   "O04": {
+    "code": "O04",
+    "name": "取消／变更订单电量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 2.0
+   },
+   "O05": {
+    "code": "O05",
+    "name": "订单接收平均周期",
+    "unit": "天",
+    "status": "ok",
+    "value": 20.0
+   },
+   "O06": {
+    "code": "O06",
+    "name": "订单接收标杆周期",
+    "unit": "天",
+    "status": "ok",
+    "value": 15.0
+   },
+   "S01": {
+    "code": "S01",
+    "name": "已发货电量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 30.0
+   },
+   "S02": {
+    "code": "S02",
+    "name": "已发货金额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 60.0
+   },
+   "S03": {
+    "code": "S03",
+    "name": "未发货电量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 10.0
+   },
+   "S04": {
+    "code": "S04",
+    "name": "未发货金额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 25.0
+   },
+   "S05": {
+    "code": "S05",
+    "name": "超期订未发金额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 10.0
+   },
+   "S06": {
+    "code": "S06",
+    "name": "超期订未发电量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 4.0
+   },
+   "S07": {
+    "code": "S07",
+    "name": "正常订未发金额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 15.0
+   },
+   "S08": {
+    "code": "S08",
+    "name": "超期订未发金额占比",
+    "unit": "比值",
+    "status": "ok",
+    "value": 0.4
+   },
+   "S09": {
+    "code": "S09",
+    "name": "计划外发货金额",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 1.5
+   },
+   "S10": {
+    "code": "S10",
+    "name": "发货平均周期",
+    "unit": "天",
+    "status": "ok",
+    "value": 40.0
+   },
+   "S11": {
+    "code": "S11",
+    "name": "发货标杆周期",
+    "unit": "天",
+    "status": "ok",
+    "value": 30.0
+   },
+   "S12": {
+    "code": "S12",
+    "name": "订单超期天数",
+    "unit": "天",
+    "status": "ok",
+    "value": 91.0,
+    "groups": [
+     {
+      "dims": {
+       "D004": "电芯产品部",
+       "D005": "战略大客户",
+       "D006": "客户A",
+       "D049": "SO-1",
+       "D050": "2025-10-01"
+      },
+      "value": 91.0
+     },
+     {
+      "dims": {
+       "D004": "电芯产品部",
+       "D005": "一般客户",
+       "D006": "客户B",
+       "D049": "SO-2",
+       "D050": "2025-12-01"
+      },
+      "value": 30.0
+     }
+    ],
+    "count": 2
+   },
+   "S13": {
+    "code": "S13",
+    "name": "发货办理订单电量",
+    "unit": "GWh",
+    "status": "ok",
+    "value": 23.0,
+    "groups": [
+     {
+      "dims": {
+       "D024": "overdue_uncompleted"
+      },
+      "value": 3.0
+     },
+     {
+      "dims": {
+       "D024": "normal_completed"
+      },
+      "value": 20.0
+     }
+    ]
+   },
+   "OR01": {
+    "code": "OR01",
+    "name": "商机预测缺口",
+    "unit": "亿元",
+    "status": "ok",
+    "value": 60.0,
+    "coverage": {
+     "product_type": "全部",
+     "target_amount": 120.0,
+     "progress_amount": 20.0,
+     "forecast_amount": 40.0,
+     "gap_amount": 60.0,
+     "gap_rate_amount": 0.5,
+     "target_energy": 50.0,
+     "progress_energy": 10.0,
+     "forecast_energy": 45.0,
+     "gap_energy": -5.0,
+     "gap_rate_energy": -0.1
+    }
+   },
+   "OR08": {
+    "code": "OR08",
+    "name": "客户目标、商机预测及缺口",
+    "unit": "家",
+    "status": "ok",
+    "value": 3,
+    "summary": {
+     "任一口径正缺口客户数": 3,
+     "金额口径": {
+      "缺口客户数": 3,
+      "战略客户数": 1,
+      "客户等级未知数": 0,
+      "目标金额_亿元": 30.0,
+      "进度金额_亿元": 5.0,
+      "剩余预测金额_亿元": 10.0,
+      "缺口金额_亿元": 15.0
+     },
+     "电量口径": {
+      "缺口客户数": 0
+     }
+    },
+    "customers": [
+     {
+      "account_id": "A1",
+      "account_name": "客户甲",
+      "gap_amount": 9.0
+     },
+     {
+      "account_id": "A2",
+      "account_name": "客户乙",
+      "gap_amount": -1.0
+     }
+    ]
+   },
+   "OR12": {
+    "code": "OR12",
+    "name": "商机获取阶段超期商机数及预测量",
+    "unit": "条",
+    "status": "ok",
+    "value": 40,
+    "band": {
+     "code": "R12",
+     "stage": "商机获取",
+     "band": "超期",
+     "count": 40,
+     "amount": 3.0,
+     "energy": 1.0,
+     "status": "已有查询结果",
+     "means": [
+      {
+       "product": "全部",
+       "days": 32.6,
+       "samples": 120
+      }
+     ],
+     "stageRecords": null,
+     "missingAmount": null,
+     "missingEnergy": null,
+     "meanKnown": true,
+     "opportunities": []
+    },
+    "severe": {
+     "count": 300,
+     "records": 320,
+     "amount": 8.5,
+     "energy": 4.2,
+     "stages": 1,
+     "missingAmount": 0,
+     "missingEnergy": 0
+    },
+    "amount": 3.0,
+    "energy": 1.0
+   },
+   "OR13": {
+    "code": "OR13",
+    "name": "商机获取阶段严重超期商机数及预测量",
+    "unit": "条",
+    "status": "ok",
+    "value": 300,
+    "band": {
+     "code": "R13",
+     "stage": "商机获取",
+     "band": "严重超期",
+     "count": 300,
+     "amount": 9.0,
+     "energy": 4.5,
+     "status": "已有查询结果",
+     "means": [
+      {
+       "product": "全部",
+       "days": 32.6,
+       "samples": 120
+      }
+     ],
+     "stageRecords": null,
+     "missingAmount": null,
+     "missingEnergy": null,
+     "meanKnown": true,
+     "opportunities": []
+    },
+    "severe": {
+     "count": 300,
+     "records": 320,
+     "amount": 8.5,
+     "energy": 4.2,
+     "stages": 1,
+     "missingAmount": 0,
+     "missingEnergy": 0
+    },
+    "amount": 9.0,
+    "energy": 4.5
+   },
+   "OR14": {
+    "code": "OR14",
+    "name": "技术交流阶段超期商机数及预测量",
+    "unit": "条",
+    "status": "ok",
+    "value": 5,
+    "band": {
+     "code": "R14",
+     "stage": "技术交流",
+     "band": "超期",
+     "count": 5,
+     "amount": 0.5,
+     "energy": 0.1,
+     "status": "已有查询结果",
+     "means": [
+      {
+       "product": "全部",
+       "days": 32.6,
+       "samples": 120
+      }
+     ],
+     "stageRecords": null,
+     "missingAmount": null,
+     "missingEnergy": null,
+     "meanKnown": true,
+     "opportunities": []
+    },
+    "severe": {
+     "count": 300,
+     "records": 320,
+     "amount": 8.5,
+     "energy": 4.2,
+     "stages": 1,
+     "missingAmount": 0,
+     "missingEnergy": 0
+    },
+    "amount": 0.5,
+    "energy": 0.1
+   },
+   "OR15": {
+    "code": "OR15",
+    "name": "技术交流阶段严重超期商机数及预测量",
+    "unit": "条",
+    "status": "ok",
+    "value": 0,
+    "band": {
+     "code": "R15",
+     "stage": "技术交流",
+     "band": "严重超期",
+     "count": 0,
+     "amount": 0.0,
+     "energy": 0.0,
+     "status": "已有查询结果",
+     "means": [
+      {
+       "product": "全部",
+       "days": 32.6,
+       "samples": 120
+      }
+     ],
+     "stageRecords": null,
+     "missingAmount": null,
+     "missingEnergy": null,
+     "meanKnown": true,
+     "opportunities": []
+    },
+    "severe": {
+     "count": 300,
+     "records": 320,
+     "amount": 8.5,
+     "energy": 4.2,
+     "stages": 1,
+     "missingAmount": 0,
+     "missingEnergy": 0
+    },
+    "amount": 0.0,
+    "energy": 0.0
+   },
+   "OR16": {
+    "code": "OR16",
+    "name": "方案推动阶段超期商机数及预测量",
+    "unit": "条",
+    "status": "ok",
+    "value": 2,
+    "band": {
+     "code": "R16",
+     "stage": "方案推动",
+     "band": "超期",
+     "count": 2,
+     "amount": 0.2,
+     "energy": 0.1,
+     "status": "已有查询结果",
+     "means": [
+      {
+       "product": "全部",
+       "days": 32.6,
+       "samples": 120
+      }
+     ],
+     "stageRecords": null,
+     "missingAmount": null,
+     "missingEnergy": null,
+     "meanKnown": true,
+     "opportunities": []
+    },
+    "severe": {
+     "count": 300,
+     "records": 320,
+     "amount": 8.5,
+     "energy": 4.2,
+     "stages": 1,
+     "missingAmount": 0,
+     "missingEnergy": 0
+    },
+    "amount": 0.2,
+    "energy": 0.1
+   },
+   "OR17": {
+    "code": "OR17",
+    "name": "方案推动阶段严重超期商机数及预测量",
+    "unit": "条",
+    "status": "ok",
+    "value": 0,
+    "band": {
+     "code": "R17",
+     "stage": "方案推动",
+     "band": "严重超期",
+     "count": 0,
+     "amount": 0.0,
+     "energy": 0.0,
+     "status": "已有查询结果",
+     "means": [
+      {
+       "product": "全部",
+       "days": 32.6,
+       "samples": 120
+      }
+     ],
+     "stageRecords": null,
+     "missingAmount": null,
+     "missingEnergy": null,
+     "meanKnown": true,
+     "opportunities": []
+    },
+    "severe": {
+     "count": 300,
+     "records": 320,
+     "amount": 8.5,
+     "energy": 4.2,
+     "stages": 1,
+     "missingAmount": 0,
+     "missingEnergy": 0
+    },
+    "amount": 0.0,
+    "energy": 0.0
+   },
+   "R03": {
+    "code": "R03",
+    "name": "销售额与出货量达成率差",
+    "unit": "百分点",
+    "status": "derived",
+    "value": 0.0,
+    "inputs": [
+     "R01",
+     "R02"
+    ]
+   },
+   "R09": {
+    "code": "R09",
+    "name": "实际单位电量销售额",
+    "unit": "元/Wh",
+    "status": "derived",
+    "value": 0.2,
+    "inputs": [
+     "B02",
+     "B04"
+    ]
+   },
+   "R10": {
+    "code": "R10",
+    "name": "目标单位电量销售额",
+    "unit": "元/Wh",
+    "status": "derived",
+    "value": 0.2,
+    "inputs": [
+     "B01",
+     "B03"
+    ]
+   },
+   "C09": {
+    "code": "C09",
+    "name": "剩余目标订单覆盖率",
+    "unit": "比值",
+    "status": "derived",
+    "value": 0.5,
+    "inputs": [
+     "S04",
+     "B01",
+     "B02",
+     "S03",
+     "B03",
+     "B04"
+    ],
+    "amount": 0.625,
+    "energy": 0.5,
+    "remainingAmount": 40.0,
+    "remainingEnergy": 20.0
+   }
+  },
+  "results": {
+   "B01": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "B02": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "B03": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "B04": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "B05": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "R01": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "R02": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "R08": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "O01": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "O02": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "O03": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "O04": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "O05": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "O06": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S01": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S02": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S03": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S04": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S05": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S06": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S07": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S08": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S09": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S10": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S11": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S12": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "S13": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR01": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR08": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR12": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR13": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR14": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR15": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR16": {
+    "status": "ok",
+    "errorCode": null
+   },
+   "OR17": {
+    "status": "ok",
+    "errorCode": null
+   }
+  },
+  "measured": {
+   "date": "2025-12-31",
+   "month": 12
+  },
+  "metricNames": {
+   "B01": "目标销售额",
+   "B02": "实际销售额",
+   "B03": "目标出货量",
+   "B04": "实际出货量",
+   "B05": "年度时间消耗",
+   "R01": "销售额达成率",
+   "R02": "出货量达成率",
+   "R03": "销售额与出货量达成率差",
+   "R08": "还可出货量",
+   "R09": "实际单位电量销售额",
+   "R10": "目标单位电量销售额",
+   "O01": "订单接收电量",
+   "O02": "订单接收金额",
+   "O03": "订单履约率",
+   "O04": "取消／变更订单电量",
+   "O05": "订单接收平均周期",
+   "O06": "订单接收标杆周期",
+   "S01": "已发货电量",
+   "S02": "已发货金额",
+   "S03": "未发货电量",
+   "S04": "未发货金额",
+   "S05": "超期订未发金额",
+   "S06": "超期订未发电量",
+   "S07": "正常订未发金额",
+   "S08": "超期订未发金额占比",
+   "S09": "计划外发货金额",
+   "S10": "发货平均周期",
+   "S11": "发货标杆周期",
+   "S12": "订单超期天数",
+   "S13": "发货办理订单电量",
+   "OR01": "商机预测缺口",
+   "OR08": "客户目标、商机预测及缺口",
+   "OR12": "商机获取阶段超期商机数及预测量",
+   "OR13": "商机获取阶段严重超期商机数及预测量",
+   "OR14": "技术交流阶段超期商机数及预测量",
+   "OR15": "技术交流阶段严重超期商机数及预测量",
+   "OR16": "方案推动阶段超期商机数及预测量",
+   "OR17": "方案推动阶段严重超期商机数及预测量",
+   "C09": "剩余目标订单覆盖率"
+  },
+  "constants": {
+   "coreMetrics": [
+    "B01",
+    "B02",
+    "B03",
+    "B04"
+   ],
+   "bandCodes": [
+    "OR12",
+    "OR13",
+    "OR14",
+    "OR15",
+    "OR16",
+    "OR17"
+   ],
+   "severeCodes": [
+    "OR13",
+    "OR15",
+    "OR17"
+   ],
+   "overdueHandling": {
+    "overdue_uncompleted": "逾期未完成",
+    "overdue_completed": "逾期完成"
+   }
+  },
+  "issues": {
+   "IS01": {
+    "status": "triggered",
+    "level": "极高",
+    "description": "销售额达成率 60.0%、出货量达成率 60.0%，均低于时间进度 86.0%，最多落后 26.0 个百分点。",
+    "codes": []
+   },
+   "IS03": {
+    "status": "not_triggered",
+    "level": "",
+    "description": "",
+    "codes": []
+   },
+   "IS04": {
+    "status": "triggered",
+    "level": "中",
+    "description": "超期订未发金额 10 亿元、电量 4 GWh，占订未发金额 40.0%。",
+    "codes": []
+   },
+   "IS05": {
+    "status": "triggered",
+    "level": "中",
+    "description": "在手订未发对剩余目标的覆盖率：金额 62.5%、电量 50.0%（剩余目标金额 40 亿元、电量 20 GWh）。",
+    "codes": []
+   },
+   "IS06": {
+    "status": "triggered",
+    "level": "中",
+    "description": "订单履约率 70.0%，低于 80.0%。",
+    "codes": []
+   },
+   "IS08": {
+    "status": "triggered",
+    "level": "高",
+    "description": "取消／变更订单电量 2 GWh，占订单接收电量 5.0%。",
+    "codes": []
+   },
+   "IS11": {
+    "status": "triggered",
+    "level": "高",
+    "description": "金额目标 120.00 亿元，1—11月已签单 20.00 亿元，12月剩余预测 40.00 亿元，全年缺口 60.00 亿元，缺口率 50.0%。",
+    "codes": [
+     "OR01"
+    ]
+   },
+   "IS12": {
+    "status": "triggered",
+    "level": "高",
+    "description": "共 3 家客户存在缺口。金额口径 3 家，目标 30.00 亿元，已签单 5.00 亿元，剩余预测 10.00 亿元，缺口合计 15.00 亿元。",
+    "codes": [
+     "OR08"
+    ]
+   }
+  },
+  "subject": {
+   "kind": "issue",
+   "code": "IS13",
+   "name": "商机推进超期，影响签单",
+   "rule": "BR-A13"
+  },
+  "params": {
+   "stagesHigh": 2,
+   "amountHigh": 10
+  }
+ },
+ "sampleSource": "单元测试夹具（tests/test_cockpit_*.py）的一次运行输入"
+}
