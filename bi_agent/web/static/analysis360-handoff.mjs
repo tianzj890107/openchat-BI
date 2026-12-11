@@ -6,9 +6,15 @@
 // visible prompt is the clause's title; the clause context itself stays on
 // the server.
 import { waitForWorkbench } from "./url-prompt.mjs";
+import { mountAssistantMode } from "./analysis360-assistant.mjs?v=1";
 
 export const HANDOFF_PARAM = "a360";
 export const HANDOFF_FIELD = "analysis360_handoff";
+// The cockpit's 储小策智能助手 embeds this page as  …/workbench?a360=assistant:
+// 360 智能分析 without a card clause.  Each new conversation becomes a 360
+// session on its first question (analysis360_direct).
+export const ASSISTANT = "assistant";
+export const DIRECT_FIELD = "analysis360_direct";
 const MODE_KEY = "eimosp-analysis360-mode";
 
 export function isChatRequest(input, init) {
@@ -57,6 +63,23 @@ export function analysis360ApiPath(url, method) {
   return parsed.pathname + parsed.search + parsed.hash;
 }
 
+// Mark every chat request as a direct 360 question (the server ignores the
+// flag once the session is already a 360 session).
+export function withDirect(fetchImpl) {
+  return function fetchDirect(input, init) {
+    if (isChatRequest(input, init) && init && typeof init.body === "string") {
+      try {
+        const body = JSON.parse(init.body);
+        body[DIRECT_FIELD] = true;
+        return fetchImpl(input, { ...init, body: JSON.stringify(body) });
+      } catch (_) {
+        // Not a JSON body: leave the request untouched.
+      }
+    }
+    return fetchImpl(input, init);
+  };
+}
+
 export function withAnalysis360Routes(fetchImpl) {
   return function fetchForAnalysis360(input, init) {
     const method = String((init && init.method) || (input && input.method) || "GET").toUpperCase();
@@ -75,6 +98,16 @@ export function markMode(document, storage) {
 export async function bootHandoff(window, document) {
   const url = new URL(window.location.href);
   const handoffId = (url.searchParams.get(HANDOFF_PARAM) || "").trim();
+  if (handoffId === ASSISTANT) {
+    // Embedded 储小策智能助手: the conversation (and, on request, its 看板)
+    // docked in the cockpit; the sidebar is hidden and only the chat goes to
+    // the 360 agent.  The parameter stays (a reload keeps the mode) and the
+    // tab's sessionStorage, which the host cockpit page shares, is not marked.
+    document.title = "储小策智能助手";
+    mountAssistantMode(window, document);
+    window.fetch = withDirect(withAnalysis360Routes(window.fetch.bind(window)));
+    return false;
+  }
   let stored = false;
   try { stored = window.sessionStorage.getItem(MODE_KEY) === "1"; } catch (_) { /* ignore */ }
   if (handoffId || stored) markMode(document, window.sessionStorage);

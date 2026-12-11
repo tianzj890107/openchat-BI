@@ -201,6 +201,16 @@ ExecutorFactory = Callable[["SqlBackend | str"], Executor]
 # Doris query execution (pymysql, imported lazily so the module loads without it)
 # ---------------------------------------------------------------------------
 
+def _alternate_doris_url(api_url: str) -> str:
+    """The other dialect URL for the same gateway, or "" when unrecognised."""
+    url = str(api_url or "").rstrip("/")
+    if url.endswith("/agent/doris/query"):
+        return url[: -len("/agent/doris/query")] + "/api/v1/analysis/data/query"
+    if url.endswith("/api/v1/analysis/data/query"):
+        return url[: -len("/api/v1/analysis/data/query")] + "/agent/doris/query"
+    return ""
+
+
 def _doris_query(conn: DorisConn | DorisHttpConn, sql: str) -> tuple[list[str], list[tuple]]:
     """Run a read-only statement through the configured Doris transport."""
     if isinstance(conn, DorisHttpConn):
@@ -222,37 +232,47 @@ def _doris_query(conn: DorisConn | DorisHttpConn, sql: str) -> tuple[list[str], 
         # (``/api/v1/analysis/data/query``) expects a ``QueryRequest`` and
         # answers with ``data.result.rows``.  Both dialects stay live, and each
         # side tolerates the other's response shape while the fleet rolls over.
-        legacy_dialect = conn.api_url.rstrip("/").endswith("/agent/doris/query")
-        request_body = (
-            {"sql": sql}
-            if legacy_dialect
-            else {"analysisConfig": {"sql": sql}, "commonConfig": {}}
-        )
-        try:
-            request = Request(
-                conn.api_url,
-                data=json.dumps(request_body, ensure_ascii=False).encode("utf-8"),
-                headers=headers,
-                method="POST",
+        # Gateways expose either dialect; try the configured one, then the
+        # alternate form on 404 and remember what worked for this process.
+        candidates = [conn.api_url]
+        alternate = _alternate_doris_url(conn.api_url)
+        if alternate and alternate != conn.api_url:
+            candidates.append(alternate)
+        payload = None
+        last_error: DorisApiError | None = None
+        for attempt, url in enumerate(candidates):
+            request_body = (
+                {"sql": sql}
+                if url.rstrip("/").endswith("/agent/doris/query")
+                else {"analysisConfig": {"sql": sql}, "commonConfig": {}}
             )
-            with urlopen(request, timeout=60) as response:
-                payload = json.loads(response.read().decode("utf-8", errors="replace"))
-        except HTTPError as e:
-            # ``urlopen`` raises for any non-2xx status *before* the body is
-            # read.  The gateway hides the engine's real error behind a generic
-            # status line, so read and forward ``msg`` instead of dropping it.
             try:
-                body = e.read().decode("utf-8", errors="replace")
-            except Exception:  # pragma: no cover - body already consumed/closed
-                body = ""
-            detail = _gateway_error_message(body, str(e))
-            raise DorisApiError(
-                f"analysis gateway request failed: HTTP {e.code} {detail}"
-            ) from e
-        except Exception as e:
-            # Never echo the API URL / host / port: it leaks internal topology
-            # (and any embedded credentials) into the model-visible answer.
-            raise DorisApiError(f"analysis gateway request failed: {e}") from e
+                request = Request(
+                    url,
+                    data=json.dumps(request_body, ensure_ascii=False).encode("utf-8"),
+                    headers=headers,
+                    method="POST",
+                )
+                with urlopen(request, timeout=60) as response:
+                    payload = json.loads(response.read().decode("utf-8", errors="replace"))
+            except HTTPError as e:
+                try:
+                    body = e.read().decode("utf-8", errors="replace")
+                except Exception:  # pragma: no cover - body already consumed/closed
+                    body = ""
+                detail = _gateway_error_message(body, str(e))
+                last_error = DorisApiError(
+                    f"analysis gateway request failed: HTTP {e.code} {detail}"
+                )
+                if e.code == 404 and attempt + 1 < len(candidates):
+                    continue
+                raise last_error from e
+            except Exception as e:
+                raise DorisApiError(f"analysis gateway request failed: {e}") from e
+            conn.api_url = url
+            break
+        if payload is None:
+            raise last_error or DorisApiError("analysis gateway request failed: 无可用路由")
         if isinstance(payload, dict):
             code = payload.get("code")
             if payload.get("success") is False or (

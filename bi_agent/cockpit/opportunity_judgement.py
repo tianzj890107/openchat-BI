@@ -13,6 +13,10 @@ The ontology chain is applied in three layers, each one rule first:
    model call: the model infers likely causes from this round's data and
    the misses of the ontology causes.  Inferred causes are added to the
    cause list as model hypotheses (never as verified ontology causes).
+   When the ontology decides every cause by AI (overrides.causeAnalysis
+   mode "ai", BR-L01), none of that runs: one model pass over all
+   established risks and their metric results gives each risk its own
+   1–2 causes, without matching the ontology cause sheet.
 3. Advice.  An ontology advice applies when its cause is established.  This
    is fully decided by the ontology link, so advice never needs the model;
    inferred causes have no ontology advice.
@@ -25,6 +29,7 @@ card's ontology judgement so the page shows what matched and what did not.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import os
 import re
 import time
@@ -88,6 +93,60 @@ INFER_PROMPT = (
 )
 
 
+# 2026-11-19: the global cause analysis is driven by 根因规则.md (its 系统提示词
+# and 规则 sections, sent as written) and every metric result of the round; the
+# ontology's 业务规则 page is not read.  The program only adds the output
+# contract below and checks the answer before publishing.
+CAUSE_RULES_PATH = Path(__file__).parent / "assets/opportunity-v3/根因规则.md"
+CAUSES_PER_RISK = (1, 2)  # 根因规则.md 规则 11 (2026-11-20)
+_CAUSE_RULES_CACHE = {}
+
+CAUSE_CONTRACT = (
+    "输入：risks 是本卡片本轮已经成立的全部风险（code、name、level、judgement 为风险描述、relatedMetrics 为该风险"
+    "的本体关联指标编码）；metrics 是本轮取到的全部指标结果（编码、名称、口径与本轮取值 values），otherFacts 是"
+    "卡片补充取数的结果。请按上面的风险分析思维链与规则，依据这些指标结果为每条风险判断根因，根因挂载到对应风险"
+    "的 code 下：思维链中“商机储备不足（总盘子）”对应风险“商机预测覆盖不足”，“客户预测覆盖不足”对应风险"
+    "“客户预测不足”，“商机推进超期，影响签单”对应同名风险。"
+    "每条风险给出 {low}～{high} 条根因，每条已成立的风险都要给出根因；每条根因的 description 是一段话。"
+    "样例信息只示意写法，其中的数字不得引用；根因中的数字必须来自输入的指标结果；与所属风险描述相同的指标，"
+    "数值必须与风险描述一致；不要复述风险描述的原句。"
+    '只返回 JSON：{{"risks": [{{"code": "风险编码", "causes": [{{"title": "不超过20字的根因名称", '
+    '"description": "一段话，不超过240字，引用输入中的具体数值", '
+    '"dataGaps": "需要补充核实的数据，没有则为空字符串"}}]}}], "note": ""}}，不要输出其他内容。'
+)
+
+
+def cause_rules():
+    """(系统提示词, 规则) from 根因规则.md, re-read when the file changes."""
+    try:
+        stamp = CAUSE_RULES_PATH.stat().st_mtime_ns
+    except OSError:
+        return "", ""
+    cached = _CAUSE_RULES_CACHE.get("rules")
+    if cached and cached[0] == stamp:
+        return cached[1]
+    sections, current = {}, None
+    for line in CAUSE_RULES_PATH.read_text(encoding="utf-8").splitlines():
+        heading = re.match(r"^##\s+(.+?)\s*$", line)
+        if heading:
+            current = heading.group(1)
+            sections[current] = []
+        elif current:
+            sections[current].append(line)
+    value = ("\n".join(sections.get("系统提示词") or []).strip(), "\n".join(sections.get("规则") or []).strip())
+    _CAUSE_RULES_CACHE["rules"] = (stamp, value)
+    return value
+
+
+def global_cause_prompt(low, high):
+    system, rules = cause_rules()
+    return f"{system}\n\n规则：\n{rules}\n\n" + CAUSE_CONTRACT.format(low=low, high=high)
+
+
+GLOBAL_CAUSE_RULE = dict(code="BR-L01", name="AI 全局根因分析", levelRule="",
+                         condition="大模型依据本轮全部指标结果，按根因规则.md 的系统提示词与规则判断，每条风险 1～2 条根因")
+
+
 SEMANTIC_PROMPT = (
     "风险行语义控制。输入 items 是本卡片已经判定成立的全部风险行（code、title、level、decidedBy、"
     "description），ontology 给出每个风险在本体中的定义与判定规则。请逐行改写 description："
@@ -114,6 +173,21 @@ def _numbers(text):
     return sorted(values)
 
 
+def _output_tokens(messages, prompt, fallback):
+    """Output token budget of one judgement call.
+
+    With ``COCKPIT_MODEL_CONTEXT_TOKENS`` set (.env), the call may use what the
+    input leaves of that input + output budget, so a model that reasons before
+    answering is not cut off; ``fallback`` applies only when it is unset.
+    """
+    from ..llm.context_budget import cockpit_context_limit, estimate_request
+
+    limit = cockpit_context_limit()
+    if not limit:
+        return fallback
+    return max(256, limit - estimate_request(messages, prompt))
+
+
 def semantic_rewriter(payload):
     """One model call that rewrites the card's established risk rows."""
     from ..llm import provider
@@ -127,12 +201,14 @@ def semantic_rewriter(payload):
         timeout = 90
     timeout = max(15, min(timeout, 180))
     started = time.monotonic()
+    prompt = system_prompt(SEMANTIC_PROMPT)
+    max_tokens = _output_tokens(messages, prompt, 2000)
     try:
-        text, _, _ = v2._read_model_stream(provider, messages, system_prompt(SEMANTIC_PROMPT), key,
-                                           max_tokens=2000, timeout=timeout, step="风险行语义控制")
+        text, _, _ = v2._read_model_stream(provider, messages, prompt, key,
+                                           max_tokens=max_tokens, timeout=timeout, step="风险行语义控制")
         answer = v2._decode_model_json(text)
     except Exception as exc:  # noqa: BLE001 - annotated, the caller keeps the rule rows
-        v2._annotate_model_error(exc, key, messages, started, timeout, 2000)
+        v2._annotate_model_error(exc, key, messages, started, timeout, max_tokens)
         raise
     return dict(answer, _model=v2._model_route_name(key))
 
@@ -144,8 +220,10 @@ def control_risk_rows(findings, config, rewrite, progress=None):
     rule-written row; otherwise, or when the call fails, the row stays as the
     rule wrote it.  Returns a report for the card's diagnostics.
     """
+    total = len(findings or [])
+    findings = [finding for finding in findings or [] if not finding.get("metricDetails")]
     if rewrite is None or not findings:
-        return dict(status="skipped", rewritten=0, kept=len(findings or []), issues=[])
+        return dict(status="skipped", rewritten=0, kept=total, issues=[])
     if progress is not None:
         progress("judging", message=f"模型对 {len(findings)} 条风险行做语义控制")
     specs = config.get("risks") or {}
@@ -163,7 +241,7 @@ def control_risk_rows(findings, config, rewrite, progress=None):
     except Exception as exc:  # noqa: BLE001 - the card keeps its rule-written rows
         for finding in findings:
             finding["semanticControl"] = "kept"
-        return dict(status="failed", rewritten=0, kept=len(findings), issues=[_model_error(exc)])
+        return dict(status="failed", rewritten=0, kept=total, issues=[_model_error(exc)])
     rows = {(_text(item.get("code"))): _text(item.get("description"))
             for item in (answer.get("items") if isinstance(answer, dict) else None) or []
             if isinstance(item, dict)}
@@ -183,7 +261,7 @@ def control_risk_rows(findings, config, rewrite, progress=None):
         finding["semanticControl"] = "model"
         rewritten += 1
     return dict(status="completed" if not issues else "partial", rewritten=rewritten,
-                kept=len(findings) - rewritten, issues=issues,
+                kept=total - rewritten, issues=issues,
                 model=_text(answer.get("_model")) if isinstance(answer, dict) else "")
 
 
@@ -269,9 +347,17 @@ def _item_judge(request, role, infer_prompt):
     started = time.monotonic()
     label = KIND_LABELS.get(request.get("kind"), "条目")
     inference = request.get("kind") == "inference"
-    prompt = compose_system_prompt(role(), infer_prompt if inference else JUDGE_PROMPT.format(kind=label))
-    max_tokens = 1200 if inference else 800
-    step = f"{label} {request.get('code')}" if inference else f"判定{label} {request.get('code')}"
+    if request.get("kind") == "global_causes":
+        limits = request.get("causesPerRisk") or {}
+        task = global_cause_prompt(limits.get("min", 0), limits.get("max", 2))
+        prompt = compose_system_prompt(role(), task)
+        max_tokens = min(4000, 600 + 450 * len(request.get("risks") or []))
+        step = "AI 全局根因分析"
+    else:
+        prompt = compose_system_prompt(role(), infer_prompt if inference else JUDGE_PROMPT.format(kind=label))
+        max_tokens = 1200 if inference else 800
+        step = f"{label} {request.get('code')}" if inference else f"判定{label} {request.get('code')}"
+    max_tokens = _output_tokens(messages, prompt, max_tokens)
     try:
         text, _, usage = v2._read_model_stream(
             provider, messages, prompt, key,
@@ -346,9 +432,182 @@ def _infer(judge, request, progress, position):
                 model=_text(answer.get("_model")), elapsedSeconds=answer.get("_elapsed"))
 
 
+# Month spans, ordinals, years, quarters and ontology codes are labels, not
+# business figures (BR-D02 checks every other number, small ones included).
+_NUMBER_LABELS = re.compile(
+    r"\d{1,2}\s*[—–\-~～至到]\s*\d{1,2}\s*月|\d{1,2}\s*月份?|第\s*\d+|\d{4}\s*年|\d\s*季度"
+    r"|[A-Za-z]+\d+(?:-\d+)?")
+
+
+def _untraceable_numbers(text, allowed):
+    """Numbers in ``text`` that the risk's own input does not carry (BR-D02)."""
+    from .opportunity_v2 import _model_numbers
+
+    bad = []
+    for token in _model_numbers(_NUMBER_LABELS.sub(" ", text)):
+        try:
+            value = float(token)
+        except ValueError:
+            continue
+        if token not in allowed and f"{value:g}" not in allowed:
+            bad.append(token)
+    return sorted(bad)
+
+
+# 根因规则.md 规则 1～7, applied to the published cause text.
+_RULE_WORDING = (
+    (r"严重超期[（(]超基线[^）)]*[）)]", "严重超期"),
+    (r"(?<!严重)超期[（(]超基线[^）)]*[）)]", "超期"),
+    (r"P0\s*阶段", "商机获取阶段"), (r"P1\s*阶段", "技术交流阶段"), (r"P2\s*阶段", "方案推动阶段"),
+    (r"正缺口", "缺口"),
+    (r"已记录|涉及(?=预测|金额|电量)", ""),
+    (r"进度\s*[＋+]\s*预测", "已签单＋剩余预测"),
+    # 规则 9～10 (2026-11-20): “正预测” → “预测”; there is no “已结束” stage.
+    (r"正预测", "预测"),
+    (r"在已结束(?:的)?阶段", ""),
+    (r"已结束(?:的)?(?=[^，。；]{0,8}阶段)", ""),
+    (r"进度[（(]\s*([0-9—–\-]+月)\s*已签单\s*[）)]", r"\1已签单"),
+    (r"(?<!剩余)预测[（(]\s*([0-9—–\-]+月)\s*[）)]", r"\1剩余预测"),
+)
+
+
+def _tidy(value):
+    for pattern, replacement in _RULE_WORDING:
+        value = re.sub(pattern, replacement, value)
+    return re.sub(r"([，。；])\1+", r"\1", value).strip("，； ")
+
+
+def _repeats_risk(cause, risk):
+    """Why a cause restates its own risk instead of explaining it, or ""."""
+    text = f"{cause['title']} {cause['description']}"
+    name = _text(risk.get("name"))
+    if name and (name in cause["title"] or cause["title"] in name):
+        return f"根因名称与风险名称「{name}」重复"
+    judgement = _text(risk.get("judgement"))
+    for clause in re.split(r"[，。；：、（）()]+", judgement):
+        clause = clause.strip()
+        if len(clause) >= 8 and clause in text:
+            return f"复述了风险已有内容「{clause}」"
+    # Quoting several of the risk's own figures is restating it, not explaining it.
+    figures = {token for token in _numbers(judgement) if abs(token) > 12}
+    shared = figures & set(_numbers(text))
+    if len(shared) >= 3:
+        return "重复引用了风险已写出的数字 " + "、".join(f"{value:g}" for value in sorted(shared))
+    return ""
+
+
+# Labels that name the risk's own totals (目标、缺口、缺口率); “预测金额” and
+# the like also describe a stage or a customer, so they are not compared.
+_RISK_TOTAL_LABEL = re.compile(r"目标$|缺口|缺口率")
+_FIGURE = re.compile(r"(?:^|[，。；：、\s（(])([\u4e00-\u9fa5]{2,6})\s*(-?\d+(?:\.\d+)?)")
+
+
+def _conflicts_risk(cause, risk):
+    """A figure the cause gives for one of the risk's own labelled figures, but different, or \"\"."""
+    own = {}
+    for label, number in _FIGURE.findall(_text(risk.get("judgement"))):
+        if _RISK_TOTAL_LABEL.search(label):
+            own.setdefault(label, set()).add(float(number))
+    for label, number in _FIGURE.findall(f"{cause['title']} {cause['description']}"):
+        values = own.get(label)
+        if values and not any(abs(float(number) - value) < 0.005 for value in values):
+            shown = "、".join(f"{value:g}" for value in sorted(values))
+            return f"「{label} {number}」与风险中的「{label} {shown}」不一致"
+    return ""
+
+
+def _global_causes(judge, request, progress, *, low, high):
+    """One model pass over every established risk; never raises.
+
+    Returns {risk code: [cause, …]} plus a note, a model name, the number of
+    calls and, when nothing usable came back, an error.  Before anything is
+    published each cause is checked: its numbers must come from the input,
+    it must not contradict or restate its risk, nor repeat another risk's
+    cause.  Failures are sent back once; what still fails is dropped, and a
+    risk may end with no cause (“暂无可验证根因”).
+    """
+    from .opportunity_v2 import _allowed_model_numbers
+
+    codes = [risk["code"] for risk in request["risks"]]
+    risks_by_code = {risk["code"]: risk for risk in request["risks"]}
+    if progress is not None:
+        progress("judging", message=f"模型全局分析 {len(codes)} 条风险的根因")
+    if judge is None:
+        return dict(causes={}, calls=0, error="未启用模型判断，已跳过")
+    if not all(cause_rules()):
+        return dict(causes={}, calls=0, error="根因规则.md 缺失或缺少“系统提示词”“规则”章节，已跳过")
+    allowed = _allowed_model_numbers(request)
+    feedback = None
+    best, calls, note, model, error = {}, 0, "", "", ""
+    for _ in range(2):
+        ask = dict(request, validationFeedback=feedback) if feedback else request
+        calls += 1
+        try:
+            answer = judge(ask)
+        except Exception as exc:  # noqa: BLE001 - the causes are skipped, the card goes on
+            error = _model_error(exc) + "，已跳过"
+            break
+        if not isinstance(answer, dict) or not isinstance(answer.get("risks"), list):
+            error = "模型返回的不是约定的 JSON 对象，已跳过"
+            feedback = ["只返回约定的 JSON：risks 为数组，每项含 code 与 causes"]
+            continue
+        error = ""
+        model = _text(answer.get("_model")) or model
+        note = _text(answer.get("note"))[:300] or note
+        problems = []
+        found = {}
+        answered = {_text(item.get("code")): item for item in answer["risks"]
+                    if isinstance(item, dict) and _text(item.get("code")) in codes}
+        seen_titles, seen_numbers = {}, []
+        for code in codes:  # risk order: an earlier risk keeps a shared cause
+            kept = []
+            for cause in (answered.get(code) or {}).get("causes") or []:
+                if not isinstance(cause, dict) or not _text(cause.get("title")):
+                    continue
+                cause = dict(title=_tidy(_text(cause.get("title")))[:40],
+                             description=_tidy(_text(cause.get("description")))[:500],
+                             dataGaps=_text(cause.get("dataGaps"))[:200])
+                label = f"{code}「{cause['title']}」"
+                bad = _untraceable_numbers(f"{cause['title']} {cause['description']}", allowed)
+                if bad:
+                    problems.append(f"{label}引用了输入中没有的数字 {'、'.join(bad)}")
+                    continue
+                conflict = _conflicts_risk(cause, risks_by_code[code])
+                if conflict:
+                    problems.append(f"{label}{conflict}，根因数据不得与风险冲突")
+                    continue
+                repeated = _repeats_risk(cause, risks_by_code[code])
+                if repeated:
+                    problems.append(f"{label}{repeated}，根因不得重复风险已有内容")
+                    continue
+                numbers = {value for value in _numbers(cause["description"]) if abs(value) > 1}
+                duplicate = seen_titles.get(cause["title"]) or next(
+                    (other for other, values in seen_numbers if len(numbers & values) >= 3), "")
+                if duplicate and duplicate != code:
+                    problems.append(f"{label}与{duplicate}下的根因重复，跨风险只保留一处")
+                    continue
+                kept.append(cause)
+                seen_titles.setdefault(cause["title"], code)
+                seen_numbers.append((code, numbers))
+            if kept:
+                found[code] = kept[:high]
+        for code, causes in found.items():
+            if len(causes) >= len(best.get(code) or []):
+                best[code] = causes
+        missing = [code for code in codes if len(best.get(code) or []) < low]
+        if missing:
+            problems.append("以下风险没有给出合格的根因：" + "、".join(missing))
+        if not problems:
+            break
+        feedback = problems
+    return dict(causes=best, calls=calls, note=note, model=model, error=error)
+
+
 def _status_label(entry):
     if entry.get("error"):
         return "判断失败，已跳过"
+    if entry.get("aiAnalysis"):
+        return "AI 全局分析" if entry.get("established") is True else "AI 未给出根因"
     if entry.get("inferred"):
         if entry.get("dataGap"):
             return "待补数据，未推理"
@@ -425,7 +684,9 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
 
     # ---- risks ---------------------------------------------------------
     risk_entries = []
-    pending = [code for code in risk_specs if (candidates.get(code) or {}).get("ruleStatus") == "insufficient"]
+    pending = [code for code in risk_specs
+               if not (candidates.get(code) or {}).get("requiresRuleEvidence")
+               and (candidates.get(code) or {}).get("ruleStatus", "insufficient") == "insufficient"]
     for code, spec in risk_specs.items():
         candidate = candidates.get(code) or {}
         status = candidate.get("ruleStatus") or "insufficient"
@@ -442,6 +703,9 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
         elif status in {"not_triggered", "not_applicable"}:
             entry.update(decidedBy="rule", established=False,
                          reason="规则条件不成立" if status == "not_triggered" else "本轮没有适用对象")
+        elif candidate.get("requiresRuleEvidence"):
+            entry.update(decidedBy="unevaluated", established=None,
+                         reason=_text(candidate.get("unevaluatedReason")) or "阶段周期分档数据不足，无法判定")
         else:
             request = dict(kind=primary, code=code, name=entry["name"], period=period,
                            rule=entry["rule"], ontologyDescription=_text(spec.get("description")),
@@ -454,6 +718,13 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
     established_risks = {entry["code"]: entry for entry in risk_entries if entry.get("established") is True}
 
     # ---- causes --------------------------------------------------------
+    # BR-L01 (2026-11-16): when every ontology cause is decided by AI, the
+    # causes come from one global model analysis of the established risks
+    # and their metric results; the ontology cause sheet is not matched.
+    cause_analysis = (config.get("overrides") or {}).get("causeAnalysis") or {}
+    ai_causes = include_downstream and _text(cause_analysis.get("mode")) == "ai"
+    matched_specs = {} if ai_causes else cause_specs
+
     def linked_risks(cause_code):
         codes = []
         for risk_code in established_risks:
@@ -462,9 +733,9 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
         return codes
 
     cause_entries = []
-    cause_pending = [code for code in cause_specs
+    cause_pending = [code for code in matched_specs
                      if linked_risks(code) and (cause_outcomes.get(code) or {}).get("ruleStatus") == "insufficient"]
-    for code, spec in cause_specs.items():
+    for code, spec in matched_specs.items():
         outcome = cause_outcomes.get(code) or dict(ruleStatus="insufficient", reason="缺少该根因的规则实现")
         related = linked_risks(code)
         entry = dict(kind="cause", code=code, name=_text(spec.get("name")) or code,
@@ -499,7 +770,7 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
                  for risk_code in entry["linkedRisks"]}
     risk_order = sorted(established_risks.values(),
                         key=lambda item: (_LEVEL_RANK.get(item.get("level") or "", 4), item["code"]))
-    orphans = ([] if not include_downstream
+    orphans = ([] if not include_downstream or ai_causes
                else [entry for entry in risk_order if entry["code"] not in explained])
     inference_calls = 0
     for position, risk in enumerate(orphans, 1):
@@ -554,6 +825,49 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
                                       reason=item["description"] or item["title"],
                                       missingEvidence=[item["dataGaps"]] if item["dataGaps"] else [],
                                       model=answer.get("model")))
+    if ai_causes and risk_order:
+        # 根因规则.md (2026-11-19): every metric result of the round goes in;
+        # the ontology's rule page and cause page do not.
+        low, high = CAUSES_PER_RISK
+        all_codes = list(config.get("metrics") or {})
+        measured_codes = list(dict.fromkeys(
+            code for code in (_metric_code_of(fact.get("id"), all_codes) for fact in facts) if code))
+        other_facts = [{key: fact.get(key) for key in ("label", "value", "unit", "definition")
+                        if fact.get(key) not in (None, "")}
+                       for fact in facts
+                       if not _metric_code_of(fact.get("id"), all_codes) and fact.get("value") is not None]
+        request = dict(
+            kind="global_causes", code="BR-L01", period=period,
+            causesPerRisk=dict(min=low, max=high),
+            risks=[dict(code=risk["code"], name=risk["name"], level=risk.get("level") or "",
+                        judgement=risk.get("reason") or "",
+                        relatedMetrics=indicator_codes(risk_specs.get(risk["code"])))
+                   for risk in risk_order],
+            metrics=_metric_context(config, measured_codes, facts),
+            otherFacts=other_facts)
+        answer = _global_causes(judge, request, progress, low=low, high=high)
+        inference_calls += answer["calls"]
+        base = dict(kind="cause", rule=dict(GLOBAL_CAUSE_RULE), ruleStatus="inferred", inferred=True,
+                    aiAnalysis=True, observed=[])
+        for risk in risk_order:
+            found = answer["causes"].get(risk["code"]) or []
+            if not found:
+                cause_entries.append(dict(
+                    base, code=f"{risk['code']}-AI", name=f"{risk['name']}·AI 根因分析",
+                    linkedRisks=[risk["code"]], evidenceIds=list(risk["evidenceIds"])[:3],
+                    decidedBy="model" if not answer.get("error") else "none", established=None,
+                    missingEvidence=[], model=answer.get("model"),
+                    **({"error": answer["error"]} if answer.get("error")
+                       else {"reason": answer.get("note") or "模型没有给出该风险的根因"})))
+                continue
+            for index, item in enumerate(found, 1):
+                cause_entries.append(dict(
+                    base, code=f"{risk['code']}-AI{index}", name=item["title"],
+                    linkedRisks=[risk["code"]], evidenceIds=list(risk["evidenceIds"])[:3],
+                    decidedBy="model", established=True,
+                    reason=item["description"] or item["title"],
+                    missingEvidence=[item["dataGaps"]] if item["dataGaps"] else [],
+                    model=answer.get("model")))
     established_causes = {entry["code"]: entry for entry in cause_entries if entry.get("established") is True}
 
     # ---- advice --------------------------------------------------------
@@ -567,7 +881,12 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
                      rule=dict(code="", name="行动建议对应根因", condition="对应根因成立即采用",
                                levelRule=""),
                      linkedCauses=hit or causes, decidedBy="rule")
-        if hit:
+        if ai_causes:
+            # AI causes carry no ontology cause code, so no ontology advice
+            # can be linked to them.
+            entry.update(decidedBy="unevaluated", established=None,
+                         reason="根因由 AI 全局分析给出，未关联本体行动建议")
+        elif hit:
             entry.update(established=True, reason="对应根因 " + "、".join(hit) + " 已成立")
         elif skipped:
             entry.update(established=None, error="对应根因判断失败，已跳过")
@@ -586,6 +905,14 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
                                        for item in entry["observed"] if item.get("id")][:11],
         evidenceIds=entry["evidenceIds"], riskDomain="sales", riskTotalCount=len(order),
     ) for entry in order]
+    for finding in findings:
+        code = finding["riskCode"]
+        category = (risk_specs.get(code) or {}).get("category")
+        if category:
+            finding["riskCategory"] = category
+        risk = triggered.get(code) or {}
+        if risk.get("metricDetails"):
+            finding.update(metricDetails=risk["metricDetails"], metricCodes=risk["metricCodes"])
     finding_id = {item["riskCode"]: item["id"] for item in findings}
     causes = []
     for entry in cause_entries:
@@ -603,7 +930,20 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
             findingIds=[finding_id[code] for code in entry["linkedRisks"] if code in finding_id],
             riskCodes=list(entry["linkedRisks"]), evidenceIds=evidence[:20],
             missingEvidence=list(entry["missingEvidence"]) if entry.get("inferred") else [],
+            **({"analysis": "ai"} if entry.get("aiAnalysis") else {}),
         ))
+    if include_downstream:
+        # A risk without any established cause says why under it, instead of
+        # the cause list silently disappearing.
+        explained_ids = {fid for item in causes for fid in item["findingIds"]}
+        for finding in findings:
+            if finding["id"] in explained_ids:
+                continue
+            # 1117 1119 BR-L01: no qualified cause → “暂无可验证根因”; a model
+            # failure keeps its reason in brackets.
+            errors = [entry.get("error") for entry in cause_entries
+                      if finding["riskCode"] in (entry.get("linkedRisks") or []) and entry.get("error")]
+            finding["causeNote"] = ("暂无可验证根因" + (f"（{_text(errors[0])}）" if errors else ""))[:200]
     cause_by_code = {item["causeCode"]: item for item in causes}
     recommendations = []
     for entry in advice_entries:
@@ -638,7 +978,9 @@ def judge_card(evaluated, config, *, judge=None, progress=None, primary="risk", 
                f"（规则判定 {by_rule} 项，模型判定 {len(order) - by_rule} 项）"
                + (f"，成立{label}涉及 {len(causes)} 项根因、{len(recommendations)} 条建议"
                   if order and include_downstream else "")
-               + (f"（其中 {inferred_count} 项根因由模型在本体根因未命中时推理）"
+               + ("（根因由 AI 依据成立风险及其指标结果全局分析给出，待核实）"
+                  if ai_causes and causes else
+                  f"（其中 {inferred_count} 项根因由模型在本体根因未命中时推理）"
                   if include_downstream and inferred_count else "")
                + (f"；{len(failures)} 项模型判断失败已跳过" if failures else "") + "。")
     assessments = [dict(
@@ -700,14 +1042,19 @@ def link_queries(result, config):
 
 
 def _indicators(spec):
-    """Trigger metrics an ontology risk names, e.g. "R01、B01、B02"."""
-    return [code for code in re.split(r"[、,，;；\s]+", _text(spec.get("indicators"))) if code]
+    """Trigger metrics an ontology risk names, e.g. "R01、B01、B02".
+
+    The cell may add prose ("R03、B01、B02；R02作为待签规模证据"); only the
+    metric codes are taken from it.
+    """
+    # “P0-09”“B01” are codes; a bare stage name such as “P0原因” is not.
+    return list(dict.fromkeys(re.findall(r"[A-Z]\d-\d{2}|[A-Z]+\d{2}", _text(spec.get("indicators")))))
 
 
 def _public(entry):
     keep = ("kind", "code", "name", "rule", "ruleStatus", "decidedBy", "established", "level",
             "reason", "error", "statusLabel", "linkedRisks", "linkedCauses", "missingEvidence", "model",
-            "inferred")
+            "inferred", "aiAnalysis")
     value = {key: entry[key] for key in keep if key in entry and entry[key] not in (None, "", [])}
     value["established"] = entry.get("established")
     return value

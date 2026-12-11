@@ -1,3 +1,4 @@
+import re
 from copy import deepcopy
 from datetime import date
 from types import SimpleNamespace
@@ -22,15 +23,36 @@ def _opportunity(**updates):
     return value
 
 
+def _coverage(progress=(0.0, 0.0), forecast=(0.0, 0.0)):
+    return dict(progressAmount=progress[0], progressEnergy=progress[1],
+                forecastAmount=forecast[0], forecastEnergy=forecast[1],
+                rows=1, missingAmountRows=0, missingEnergyRows=0)
+
+
+def _annual(progress=(0.0, 0.0), forecast=(10.0, 5.0), products=None, accounts=None, status='ok'):
+    """The R03 全年覆盖预测 split: 进度 (signed, past months) and 预测 (from the observation month)."""
+    return dict(status=status,
+                products={'all': _coverage(progress, forecast),
+                          **{key: _coverage(*parts) for key, parts in (products or {}).items()}},
+                accounts={key: _coverage(*parts) for key, parts in (accounts or {}).items()})
+
+
 def _data(**updates):
     value = dict(
         period='2026', measurementDate='2026-11-11',
         targets=dict(amount=100.0, energy=100.0, byProduct={}, byAccount={}),
         opportunities=[], allOpportunities=[], accounts=[], bids=[], progress={},
-        errors=[],
+        errors=[], annualCoverage=_annual(),
     )
     value.update(updates)
     return value
+
+
+def _ontology_cause_config():
+    """The config with the ontology cause matching path (not the AI analysis)."""
+    config = deepcopy(load_config())
+    config['overrides']['causeAnalysis'] = dict(mode='ontology')
+    return config
 
 
 def _strategic_value(**updates):
@@ -45,41 +67,47 @@ def _judge_no(request):
     return dict(established=False, reason='测试：判定不成立')
 
 
-def test_v3_config_is_complete_and_rk07_has_no_contradictory_cause():
+def test_v3_config_is_the_1117_ontology_with_three_risks():
     config = load_config()
-    assert config_version() == 'opportunity-v3-rules-11'
+    assert config_version() == 'opportunity-v3-rules-15'
     assert len(config_digest()) == 64
-    # The bid part (R10/R11/C02/S03, RK08/RK09, RC02, AC04/AC05) is excluded,
-    # and the 精简关联版 lineage carries no R12–R17 stage-band layer.
-    assert len(config['metrics']) == 51
-    assert len(config['risks']) == 8
-    assert len(config['causes']) == 8
-    assert len(config['advice']) == 10
+    assert config['source']['path'].endswith('亿纬锂能本体文件_1117.xlsx')
+    # 第三版执行口径：只保留 RK01、RK06、RK11；RK02 签单进度滞后已去掉。
+    assert list(config['risks']) == ['RK01', 'RK06', 'RK11']
+    assert config['risks']['RK06']['name'] == '客户预测不足'
+    assert config['risks']['RK11']['name'] == '商机推进超期，影响签单'
+    assert len(config['metrics']) == 59 and {'C10', 'P0-09'} <= set(config['metrics'])
+    assert len(config['causes']) == 8 and len(config['advice']) == 9
+    assert {cause['method'] for cause in config['causes'].values()} == {'AI'}
+    analysis = config['overrides']['causeAnalysis']
+    # 1117 1119 BR-L01: 0～2 causes with independent evidence per risk.
+    assert (analysis['mode'], analysis['minPerRisk'], analysis['maxPerRisk']) == ('ai', 0, 2)
+    # Fixed stage baselines (BR-Q06) and the RK11 level bands.
+    assert config['overrides']['stageBaselines'] == {'P0': 32.6, 'P1': 21.8, 'P2': 7.2, 'P3': 57.2, 'P4': 15.3}
+    thresholds = config['overrides']['thresholds']
+    assert (thresholds['stageBandStagesHigh'], thresholds['stageBandAmountHigh']) == (2, 10)
+    assert 'signLagExtremePoints' not in thresholds and 'productGapRate' not in thresholds
     assert config['overrides']['customerTier']['strategic'] == ['1']
-    assert config['overrides']['customerTier']['priority'] == ['2']
-    assert config['overrides']['customerTier']['generalCatchAll'] is True
-    assert config['metrics']['B02']['sqlStatus']
-    assert 'new_whprice' in config['metrics']['B02']['sql']
-    assert config['links']['RK07']['causes'] == ['RC09']
-    assert config['links']['RK07']['advice'] == ['AC02', 'AC03']
-
+    assert config['overrides']['storageCustomerScope']['enabled']
+    # Every metric SQL takes [start_date, end_exclusive, observed_at] as bound parameters.
+    assert all(metric['sql'].count('%s') == 3 for metric in config['metrics'].values() if metric['sql'])
+    assert not any('CURRENT_TIMESTAMP' in metric['sql'] for metric in config['metrics'].values())
 
 def test_result_exposes_the_full_ontology_trace():
     value = evaluate(_data())
     trace = value['result']['ontologyTrace']
-    assert trace['ontology'] == '商机获取节点 V3 精简关联版'
-    assert trace['version'] == 'opportunity-v3-rules-11'
+    assert trace['ontology'] == '商机获取节点 V3 本体文件_1117（第三版执行口径）'
+    assert trace['version'] == 'opportunity-v3-rules-15'
     assert len(trace['digest']) == 12
-    assert len(trace['metrics']) == 51
-    assert len(trace['risks']) == 8
+    assert len(trace['metrics']) == 59
+    assert len(trace['risks']) == 3
     assert len(trace['causes']) == 8
-    assert len(trace['advice']) == 10
-    assert len(trace['rules']) == 31
+    assert len(trace['advice']) == 9
+    assert len(trace['rules']) == len(load_config()['rules'])
     assert trace['risks'][0]['code'] == 'RK01' and trace['risks'][0]['name']
-    assert trace['links']['RK07'] == {'risk': 'RK07', 'causes': ['RC09'],
-                                      'advice': ['AC02', 'AC03']}
-    br_a07 = next(item for item in trace['rules'] if item['code'] == 'BR-A07')
-    assert br_a07['name'] and br_a07['description'] and br_a07['trigger']
+    assert set(trace['links']) == {'RK01', 'RK06', 'RK11'}
+    br_a06 = next(item for item in trace['rules'] if item['code'] == 'BR-A06')
+    assert br_a06['name'] and br_a06['description'] and br_a06['trigger']
 
 
 def test_result_exposes_rule_assessments_and_query_sql_for_evidence_details():
@@ -90,7 +118,7 @@ def test_result_exposes_rule_assessments_and_query_sql_for_evidence_details():
                                  status='ok', durationSeconds=0.01, rowCount=1)]
     value = evaluate(data)
     assessments = value['result']['riskAssessments']
-    assert len(assessments) == 8
+    assert len(assessments) == 3
     triggered = next(item for item in assessments if item['ruleStatus'] == 'triggered')
     assert triggered['rule'] and triggered['condition']
     assert triggered['metricCodes']
@@ -104,7 +132,8 @@ def test_contract_confirmation_drives_signing_and_unknown_is_not_zero():
     value = evaluate(data)
     assert value['metrics']['R02']['amount'] == 10.0
     assert value['metrics']['R02']['energy'] == 5.0
-    assert 'RK02' in {risk['code'] for risk in value['risks']}
+    # RK02 签单进度滞后 was removed by the 1117 ontology: R02 stays a base fact only.
+    assert 'RK02' not in {risk['code'] for risk in value['risks']}
 
     known = _opportunity(contract='confirmed')
     known_data = _data(opportunities=[known], allOpportunities=[deepcopy(known)])
@@ -121,26 +150,6 @@ def test_customer_levels_follow_v3_dr04_dr05_dr06():
     assert _customer_tier('4', config) == 'general'
     assert _customer_tier('', config) == 'unknown'
 
-
-def test_rk07_is_never_linked_to_the_contradictory_rc01_hypothesis():
-    no_opportunity = dict(id='account-empty', name='无商机战略客户', level='1', tier='strategic')
-    p0 = _opportunity(id='opp-p0', accountId='account-p0', tier='strategic', stage='11',
-                      acneed='1', stage1End=None, forecastAmount=1.0, forecastEnergy=1.0)
-    data = _data(
-        targets=dict(amount=100.0, energy=100.0, byProduct={}, byAccount={}),
-        opportunities=[p0], allOpportunities=[deepcopy(p0)],
-        accounts=[no_opportunity, dict(id='account-p0', name='战略客户P0', level='1', tier='strategic')],
-    )
-    value = evaluate(data)
-    assert 'RK07' in {risk['code'] for risk in value['risks']}
-    assert all(not (cause['causeCode'] == 'RC01' and 'RK07' in cause['riskCodes'])
-               for cause in value['result']['causes'])
-    assert any(cause['causeCode'] == 'RC09' and 'RK07' in cause['riskCodes']
-               for cause in value['result']['causes'])
-    rk07_finding_ids = {finding['id'] for finding in value['result']['findings']
-                        if finding['riskCode'] == 'RK07'}
-    assert all(not (set(cause['findingIds']) & rk07_finding_ids)
-               for cause in value['result']['causes'] if cause['causeCode'] == 'RC01')
 
 
 def test_dynamic_period_is_strict_and_excludes_invalid_times(monkeypatch):
@@ -225,22 +234,6 @@ def test_advice_is_inverted_from_cause_relations_and_keeps_risk_links():
     assert all(set(cause['riskCodes']) <= finding_codes for cause in value['result']['causes'])
 
 
-def test_no_opportunity_strategic_customer_uses_rc09_advice_and_keeps_deadline_text():
-    data = _data(accounts=[dict(id='account-empty', name='无商机战略客户', level='1',
-                                tier='strategic')], queryStatus=dict(客户='ok'))
-    value = evaluate(data)
-    assert 'RK07' in {risk['code'] for risk in value['risks']}
-    causes = [cause for cause in value['result']['causes'] if cause['causeCode'] == 'RC09']
-    # V3 defines RC09 as "no recent lead/visit/demand record" without a day
-    # window; without that window the cause stays a data gap instead of a
-    # verified finding.
-    assert causes and causes[0]['kind'] == 'data_gap'
-    assert causes[0]['missingEvidence']
-    recommendations = value['result']['recommendations']
-    assert {'AC02', 'AC03'} <= {item['adviceCode'] for item in recommendations}
-    assert all(item['deadline'] for item in recommendations)
-    assert all(item['deadlineType'] == 'days' for item in recommendations)
-
 
 def test_deadline_meta_keeps_original_text_instead_of_forcing_30_days():
     from bi_agent.cockpit.opportunity_v2 import _deadline_meta
@@ -252,89 +245,52 @@ def test_deadline_meta_keeps_original_text_instead_of_forcing_30_days():
     assert _deadline_meta('20 个工作日') == (20, 'days', '20 个工作日')
 
 
-def test_ac10_uses_coverage_wording():
-    general = _opportunity(id='g1', accountId='a1', tier='general', stage='13',
-                           contract='not_confirmed', forecastAmount=10.0, forecastEnergy=5.0)
-    data = _data(opportunities=[general], allOpportunities=[deepcopy(general)],
-                 accounts=[dict(id='a1', name='一般客户', level='3', tier='general')])
-    value = evaluate(data)
-    ac10 = next(item for item in value['result']['recommendations']
-                if item['adviceCode'] == 'AC10')
-    assert ac10['action'] == '将重点跟踪覆盖率提升至 70%（当前 0.0%）'
 
 
-def test_product_risk_uses_product_specific_signing_progress():
-    confirmed = _opportunity(
-        id='confirmed-product-1', accountId='account-1', tier='strategic', productType='1',
-        contract='confirmed', forecastAmount=99.0, forecastEnergy=99.0, stage='11', createdAt='2025-01-01')
-    pending_product_1 = _opportunity(
-        id='pending-product-1', accountId='account-1', tier='strategic', productType='1',
-        contract='not_confirmed', forecastAmount=1.0, forecastEnergy=1.0, stage='11', createdAt='2025-01-01')
-    pending_product_2 = _opportunity(
-        id='pending-product-2', accountId='account-1', tier='strategic', productType='2',
-        contract='not_confirmed', forecastAmount=5.0, forecastEnergy=5.0, stage='11', createdAt='2025-01-01')
-    data = _data(
-        targets=dict(amount=150.0, energy=150.0,
-                     byProduct={'1': dict(amount=100.0, energy=100.0),
-                                '2': dict(amount=50.0, energy=50.0)}, byAccount={}),
-        opportunities=[confirmed, pending_product_1, pending_product_2],
-        allOpportunities=[deepcopy(confirmed), deepcopy(pending_product_1), deepcopy(pending_product_2)],
-    )
+
+def test_gap_risk_states_target_progress_and_forecast():
+    signed = _opportunity(id='s', contract='confirmed', forecastAmount=20.0, forecastEnergy=10.0,
+                          stage='14', createdAt='2026-01-01')
+    data = _data(opportunities=[signed], allOpportunities=[deepcopy(signed)],
+                 annualCoverage=_annual(progress=(20.0, 10.0), forecast=(30.0, 40.0)))
     value = evaluate(data, measured=date(2026, 11, 11))
-    codes = {risk['code'] for risk in value['risks']}
-    assert 'RK05' in codes
-    assert 'RK04' not in codes
+    rk01 = next(risk for risk in value['risks'] if risk['code'] == 'RK01')
+    # 缺口 ＝ 目标 −（进度 ＋ 预测）: 100 − (20 + 30) = 50, 100 − (10 + 40) = 50.
+    # 1117 1119 template: elapsed months 已签单, remaining months 剩余预测, 全年缺口.
+    assert rk01['description'] == (
+        '金额目标 100.00 亿元，1—10月已签单 20.00 亿元，11—12月剩余预测 30.00 亿元，'
+        '全年缺口 50.00 亿元，缺口率 50.0%。'
+        '电量目标 100.00 GWh，1—10月已签单 10.00 GWh，11—12月剩余预测 40.00 GWh，'
+        '全年缺口 50.00 GWh，缺口率 50.0%。')
+    # January has no elapsed months: the 已签单 clause is left out.
+    january = evaluate(data, measured=date(2026, 1, 15))
+    rk01_jan = next(risk for risk in january['risks'] if risk['code'] == 'RK01')
+    assert '已签单' not in rk01_jan['description'] and '1—12月剩余预测' in rk01_jan['description']
+    assert rk01['level'] == '高'
+    assert value['metrics']['R01']['amount'] == 50.0
+    facts = {item['id']: item for item in value['evidence']['facts']}
+    assert facts['opp-v2:metric:R01-PROGRESS-AMOUNT']['value'] == 20.0
+    assert facts['opp-v2:metric:R01-FORECAST-AMOUNT']['value'] == 30.0
+    assert '1—10月已签单' in facts['opp-v2:metric:R01-PROGRESS-AMOUNT']['definition']
+    # The B02 total forecast is not the coverage: no gap when 进度 ＋ 预测 reaches the target.
+    covered = evaluate(_data(opportunities=[signed], allOpportunities=[deepcopy(signed)],
+                             annualCoverage=_annual(progress=(60.0, 60.0), forecast=(40.0, 40.0))),
+                       measured=date(2026, 11, 11))
+    assert 'RK01' not in {risk['code'] for risk in covered['risks']}
 
 
-def test_signed_coverage_is_over_the_forecast_total_not_the_target():
-    # Ontology 2026-11-14 (R03 / BR-A02): coverage = signed forecast ÷ total
-    # opportunity forecast, amount and energy separately; the target is not
-    # the denominator, so a target far above the forecast does not lower it.
-    signed = _opportunity(
-        id='signed-1', contract='confirmed', forecastAmount=90.0, forecastEnergy=60.0,
-        stage='14', createdAt='2026-01-01')
-    unsigned = _opportunity(
-        id='unsigned-1', contract='not_confirmed', forecastAmount=10.0, forecastEnergy=40.0,
-        stage='14', createdAt='2026-01-01')
-    data = _data(
-        targets=dict(amount=1000.0, energy=1000.0,
-                     byProduct={'1': dict(amount=1000.0, energy=1000.0)}, byAccount={}),
-        opportunities=[signed, unsigned],
-        allOpportunities=[deepcopy(signed), deepcopy(unsigned)],
-    )
-    value = evaluate(data, measured=date(2026, 11, 11))
-    r03 = value['metrics']['R03']
-    assert r03['signProgressAmount'] == 0.9 and r03['signProgressEnergy'] == 0.6
-    # Amount coverage 90% is ahead of time progress (~86%), energy 60% is behind.
-    assert r03['lagAmount'] < 0 < r03['lagEnergy']
-    rk02 = next(risk for risk in value['risks'] if risk['code'] == 'RK02')
-    assert '电量口径已签单覆盖率 60.0%' in rk02['description']
-    assert '缺口' not in rk02['description']
-    assert any('商机预测总额' in item for item in value['result']['limitations'])
 
-
-def test_signed_coverage_and_unsigned_share_are_null_without_a_forecast_total():
-    unsigned = _opportunity(id='u1', contract='not_confirmed', forecastAmount=0.0, forecastEnergy=None,
+def test_signing_rate_is_null_without_a_target():
+    unsigned = _opportunity(id='u1', contract='not_confirmed', forecastAmount=10.0, forecastEnergy=None,
                             stage='14', createdAt='2026-01-01')
-    value = evaluate(_data(opportunities=[unsigned], allOpportunities=[deepcopy(unsigned)]),
+    value = evaluate(_data(targets=dict(amount=None, energy=0.0, byProduct={}, byAccount={}),
+                           opportunities=[unsigned], allOpportunities=[deepcopy(unsigned)]),
                      measured=date(2026, 11, 11))
     assert value['metrics']['R03']['signProgressAmount'] is None
     assert value['metrics']['R03']['signProgressEnergy'] is None
+    assert value['metrics']['R03']['annualCoverageRateAmount'] is None
     assert 'RK02' not in {risk['code'] for risk in value['risks']}
 
-
-def test_quarter_window_uses_the_unsigned_share_of_the_forecast_total():
-    # Q4 window 25%: 30 unsigned of 100 forecast → 30% > 25%, while the
-    # target gap (target 1000) must not be added to the share.
-    signed = _opportunity(id='s', contract='confirmed', forecastAmount=70.0, forecastEnergy=99.0,
-                          stage='14', createdAt='2026-01-01')
-    unsigned = _opportunity(id='u', contract='not_confirmed', forecastAmount=30.0, forecastEnergy=1.0,
-                            stage='14', createdAt='2026-01-01')
-    data = _data(targets=dict(amount=1000.0, energy=1000.0, byProduct={}, byAccount={}),
-                 opportunities=[signed, unsigned], allOpportunities=[deepcopy(signed), deepcopy(unsigned)])
-    value = evaluate(data, measured=date(2026, 10, 2))
-    rk02 = next(risk for risk in value['risks'] if risk['code'] == 'RK02')
-    assert '第 4 季度未签单商机预测占比超过 25% 窗口阈值' in rk02['description']
 
 
 def test_build_card_reports_internal_steps_in_execution_order():
@@ -359,10 +315,15 @@ def test_build_card_reports_internal_steps_in_execution_order():
     assert phases.index('rules') < phases.index('analysing') and phases[-1] == 'publishing'
     assert set(phases[phases.index('analysing') + 1:-1]) <= {'judging'}
     fetch = [detail for phase, detail in events if phase == 'fetching']
-    assert fetch[-1]['completed'] == fetch[-1]['total'] == 9
-    assert len(card['result']['queryCatalog']) == 9
-    assert '投标' not in {item['label'] for item in card['result']['queryCatalog']}
-    assert any(item['label'] == '产品部销售缺口' for item in card['result']['queryCatalog'])
+    assert fetch[-1]['completed'] == fetch[-1]['total'] == 15  # + 商机获取阶段在途需求与预测 (根因规则.md)
+    labels = [item['label'] for item in card['result']['queryCatalog']]
+    assert len(labels) == 15 and '投标' not in labels
+    # BR-V12: the product-team query no longer feeds a risk or cause.
+    assert '产品部销售缺口' not in labels and '全年覆盖预测' not in labels
+    assert {'商机预测缺口', '客户预测缺口', '阶段周期分档', 'P0在途超期', '战略重点商机储备', '无商机战略客户'} <= set(labels)
+    r01 = next(item for item in card['result']['queryCatalog'] if item['label'] == '商机预测缺口')
+    assert r01['params'] == [date(2026, 1, 1), date(2027, 1, 1), date(2026, 11, 11)]
+    assert r01['metricCodes'] == ['R01', 'B01', 'B02']
     assert all(item['sql'] for item in card['result']['queryCatalog'])
 
 
@@ -569,7 +530,7 @@ def test_target_rows_are_summed_not_distincted_by_customer_or_product():
 
         def run(self, sql, params, timeout_ms=0):
             # The ontology C05 query also reads the target table; it is not the target read.
-            if 'new_target_esb' in sql and "'C05'" not in sql:
+            if 'new_target_esb' in sql and 'CAST(%s AS DATE)' not in sql:
                 self.target_calls += 1
                 return Result([
                     dict(product_type_id='1', account_id='a', amount_yuan=100_000_000,
@@ -886,7 +847,10 @@ def test_truncated_detail_without_aggregate_never_uses_partial_sums():
     value = evaluate(data, measured=date(2026, 11, 11))
     assert value['metrics']['B02']['amount'] is None
     assert value['metrics']['B02']['energy'] is None
-    assert 'RK01' not in {risk['code'] for risk in value['risks']}
+    # The signed achievement needs the (truncated) detail and stays unknown;
+    # the gap comes from its own full 全年覆盖预测 query, never the partial rows.
+    assert value['metrics']['R03']['signProgressAmount'] is None
+    assert value['metrics']['R01']['amount'] == 90.0
     assert any('截断明细不参与' in item for item in value['result']['limitations'])
 
 
@@ -982,7 +946,7 @@ def test_collect_uses_three_snapshot_readers_and_reports_query_progress():
                    progress=lambda phase, **detail: events.append((phase, detail)))
     assert max_active >= 2
     fetch = [detail for phase, detail in events if phase == 'fetching']
-    assert fetch and fetch[-1]['completed'] == fetch[-1]['total'] == 9
+    assert fetch and fetch[-1]['completed'] == fetch[-1]['total'] == 15
     assert all('query' in detail and 'queryDurationSeconds' in detail for detail in fetch)
     assert data['queryStatus']['商机预测'] == 'ok'
 
@@ -1006,7 +970,7 @@ def test_query_catalog_keeps_execution_record_and_result_snapshot():
     card = build_card('2026', database=Database(), measurement_date='2026-11-11',
                       judge=_judge_no)
     catalog = card['result']['queryCatalog']
-    assert len(catalog) == 9
+    assert len(catalog) == 15
     for item in catalog:
         assert item['executionId'] and len(item['executionId']) == 32
         assert item['startedAt'] and item['finishedAt']
@@ -1088,38 +1052,10 @@ def test_model_failures_are_classified_for_the_user():
     assert category(error='MODEL_DISABLED') == '未启用模型判断'
 
 
-def _judged(value, judge):
+def _judged(value, judge, config=None):
     from bi_agent.cockpit.opportunity_judgement import judge_card
-    return judge_card(value, load_config(), judge=judge)
+    return judge_card(value, config or load_config(), judge=judge)
 
-
-def test_rules_decide_first_and_only_undecided_items_reach_the_model_one_by_one():
-    value = _strategic_value(accounts=[dict(id='account-1', name='战略客户A', level='1', tier='strategic'),
-                                     dict(id='account-9', name='战略客户B', level='1', tier='strategic')])
-    status = {item['code']: item['ruleStatus'] for item in value['riskCandidates']}
-    undecided = [code for code, state in status.items() if state == 'insufficient']
-    assert undecided
-    requests = []
-
-    def judge(request):
-        requests.append(request)
-        return dict(established=request['kind'] == 'risk', level='中', reason='模型依据取数判定')
-    judged = _judged(value, judge)
-    risk_requests = [item for item in requests if item['kind'] == 'risk']
-    # One call per undecided risk, carrying only that risk's rule and data.
-    assert [item['code'] for item in risk_requests] == undecided
-    assert all(set(item['rule']) == {'code', 'name', 'condition', 'levelRule'} for item in risk_requests)
-    assert all('observed' in item['data'] for item in risk_requests)
-    findings = {item['riskCode']: item for item in judged['findings']}
-    triggered = [code for code, state in status.items() if state == 'triggered']
-    # Every established risk is shown: rule ones and model ones, no limit.
-    assert set(findings) == set(triggered) | set(undecided)
-    assert len(findings) > 4
-    assert {findings[code]['decidedBy'] for code in triggered} == {'rule'}
-    assert {findings[code]['decidedBy'] for code in undecided} == {'model'}
-    assert findings[undecided[0]]['description'] == '模型依据取数判定'
-    # Rule-settled risks never reach the model.
-    assert not {item['code'] for item in risk_requests} & (set(status) - set(undecided))
 
 
 def test_causes_follow_established_risks_and_advice_follows_established_causes():
@@ -1131,7 +1067,7 @@ def test_causes_follow_established_risks_and_advice_follows_established_causes()
         if request['kind'] == 'inference':
             return dict(causes=[dict(title='推理根因', description='依据取数推理', dataGaps='')])
         return dict(established=request['kind'] == 'cause', reason='进展文本显示卡点')
-    judged = _judged(value, judge)
+    judged = _judged(value, judge, _ontology_cause_config())
     causes = {item['code']: item for item in judged['ontologyJudgement']['causes']
               if not item.get('inferred')}
     established = {item['riskCode'] for item in judged['findings']}
@@ -1156,21 +1092,21 @@ def test_causes_follow_established_risks_and_advice_follows_established_causes()
 
 
 def test_every_item_is_listed_with_its_status_for_the_ontology_display():
-    judged = _judged(_strategic_value(), _judge_no)
+    config = _ontology_cause_config()
+    judged = _judged(_strategic_value(), _judge_no, config)
     judgement = judged['ontologyJudgement']
-    config = load_config()
     assert [item['code'] for item in judgement['risks']] == list(config['risks'])
     assert [item['code'] for item in judgement['causes'] if not item.get('inferred')] == list(config['causes'])
     assert [item['code'] for item in judgement['advice']] == list(config['advice'])
     labels = {item['statusLabel'] for group in judgement.values() if isinstance(group, list)
               for item in group if isinstance(item, dict)}
-    # The model's "no" on items whose inputs are missing reads as undecided.
-    assert {'命中（规则判定）', '未命中（规则判定）', '无法判定（模型）'} <= labels
-    assert judged['summary'].startswith('本轮 8 项本体风险中')
+    assert '命中（规则判定）' in labels
+    assert judged['summary'].startswith('本轮 3 项本体风险中')
 
 
 def test_model_answers_are_taken_without_a_validation_pass():
-    value = _strategic_value()
+    # Without the 全年覆盖预测 inputs RK01 cannot be settled by its rule.
+    value = _strategic_value(annualCoverage={})
 
     def judge(request):
         # Unusual wording and an unknown level are accepted as given.
@@ -1182,7 +1118,7 @@ def test_model_answers_are_taken_without_a_validation_pass():
 
 
 def test_without_a_model_undecided_items_are_skipped_and_reported():
-    judged = _judged(_strategic_value(), None)
+    judged = _judged(_strategic_value(annualCoverage={}), None)
     errors = [item for item in judged['ontologyJudgement']['risks'] if item.get('error')]
     assert errors and all(item['error'] == '未启用模型判断，已跳过' for item in errors)
     assert judged['ontologyJudgement']['failures']
@@ -1206,7 +1142,7 @@ def test_risks_without_an_ontology_cause_get_model_inferred_causes():
             return dict(causes=[dict(title=f"{request['code']} 推理根因", description='依据 R02 数值推理',
                                      dataGaps='需补客户拜访记录')], note='')
         return dict(established=False, reason='模型判定不成立')
-    judged = _judged(value, judge)
+    judged = _judged(value, judge, _ontology_cause_config())
     explained, orphans = _explained_and_orphan_risks(judged)
     inference = [item for item in requests if item['kind'] == 'inference']
     # One call per established risk that no ontology cause explains, and only those.
@@ -1241,7 +1177,7 @@ def test_a_failed_inference_is_reported_and_skipped():
         if request['kind'] == 'inference':
             raise TimeoutError('模型超时')
         return dict(established=False, reason='模型判定不成立')
-    judged = _judged(value, judge)
+    judged = _judged(value, judge, _ontology_cause_config())
     _, orphans = _explained_and_orphan_risks(judged)
     assert orphans
     assert not any(item['inferred'] for item in judged['causes'])
@@ -1257,40 +1193,24 @@ def test_an_empty_inference_adds_no_cause_but_keeps_the_models_note():
         if request['kind'] == 'inference':
             return dict(causes=[], note='缺少客户拜访数据')
         return dict(established=False, reason='模型判定不成立')
-    judged = _judged(_strategic_value(), judge)
+    judged = _judged(_strategic_value(), judge, _ontology_cause_config())
     assert not any(item['inferred'] for item in judged['causes'])
     notes = [item for item in judged['ontologyJudgement']['causes'] if item.get('inferred')]
     assert notes and all(item['reason'] == '缺少客户拜访数据' and item['established'] is None for item in notes)
     assert {item['statusLabel'] for item in notes} == {'模型未能推理'}
 
 
-def test_rc04_rule_uses_the_product_team_gap_query():
-    base = dict(targets=dict(amount=100.0, energy=100.0, byProduct={}, byAccount={}))
-    short = evaluate(_data(**base, productTeamGaps=[
-        dict(team='储能电芯产品部', gapAmount=-3.5, gapEnergy=None, status='目标与实绩已配对'),
-        dict(team='PACK 产品部', gapAmount=1.2, gapEnergy=0.4, status='目标与实绩已配对')]))
-    outcome = short['causeOutcomes']['RC04']
-    assert outcome['ruleStatus'] == 'triggered'
-    assert '储能电芯产品部 金额差 -3.50 亿元' in outcome['description']
-    fine = evaluate(_data(**base, productTeamGaps=[
-        dict(team='PACK 产品部', gapAmount=1.2, gapEnergy=0.4, status='目标与实绩已配对')]))
-    assert fine['causeOutcomes']['RC04']['ruleStatus'] == 'not_triggered'
-    unknown = evaluate(_data(**base, productTeamGaps=[], productTeamGapStatus='failed'))
-    assert unknown['causeOutcomes']['RC04']['ruleStatus'] == 'insufficient'
-    assert 'failed' in unknown['causeOutcomes']['RC04']['reason']
-
 
 def test_ontology_metric_sql_is_bound_to_the_period_and_measurement_date():
-    from bi_agent.cockpit.opportunity_v2 import _ontology_metric_sql
-    sql = _ontology_metric_sql(load_config(), 'C05', 2026, date(2026, 11, 11))
-    assert "DATE '2026-01-01' AS start_date" in sql and "DATE '2027-01-01' AS end_exclusive" in sql
-    assert "'2025-01-01'" not in sql
-    assert "TIMESTAMP '2026-11-11 23:59:59'" in sql and 'CURRENT_TIMESTAMP' not in sql
-    assert not sql.endswith(';') and '%' not in sql
-    other = _ontology_metric_sql(load_config(), 'C05', 2026, date(2026, 11, 11), schema='crm_copy')
-    assert 'crm_copy.' in other and 'ded_public.' not in other
-    assert _ontology_metric_sql(load_config(), 'NOPE', 2026, date(2026, 11, 11)) == ''
-
+    from bi_agent.cockpit.opportunity_v2 import _ontology_metric_sql, _ontology_params
+    config = load_config()
+    sql = _ontology_metric_sql(config, 'R01', 2026, date(2026, 11, 11))
+    # 1117: the period and the observation day are bound parameters, not text.
+    assert sql.startswith('WITH') and sql.count('%s') == 3
+    assert 'CAST(%s AS DATE) AS start_date' in sql and 'CAST(%s AS TIMESTAMP) AS observed_at' in sql
+    assert _ontology_params(sql, 2026, date(2026, 11, 11)) == [
+        date(2026, 1, 1), date(2027, 1, 1), date(2026, 11, 11)]
+    assert _ontology_params('SELECT 1', 2026, date(2026, 11, 11)) == []
 
 def test_measurement_date_is_clamped_to_the_delivery_snapshot():
     from bi_agent.cockpit.opportunity_v2 import _measurement_date
@@ -1339,27 +1259,15 @@ def test_year_grain_card_observes_the_delivery_snapshot_instead_of_the_year_end(
 
 
 def test_every_ontology_metric_sql_binds_in_either_period_format():
-    from bi_agent.cockpit.opportunity_v2 import _ontology_metric_sql
+    from bi_agent.cockpit.opportunity_v2 import _ontology_metric_sql, _ontology_params
     config = load_config()
-    for code, metric in config['metrics'].items():
-        sql = _ontology_metric_sql(config, code, 2025, date(2025, 12, 31))
+    for code in config['metrics']:
+        sql = _ontology_metric_sql(config, code, 2025, date(2025, 10, 31))
         assert sql.startswith('WITH'), code
-        assert "DATE '2025-01-01' AS start_date" in sql and "DATE '2026-01-01' AS end_exclusive" in sql, code
+        assert len(_ontology_params(sql, 2025, date(2025, 10, 31))) == sql.count('%s') == 3, code
         assert 'CURRENT_TIMESTAMP' not in sql.upper(), code
-    # A literal "%" reaches the database unchanged: psycopg turns "%%" back into "%".
-    from psycopg._queries import PostgresQuery
-    from psycopg.adapt import Transformer
-    c07 = _ontology_metric_sql(config, 'C07', 2025, date(2025, 12, 31))
-    query = PostgresQuery(Transformer())
-    query.convert(c07, ())
-    assert '超平均周期 50% 的未签单商机' in query.query.decode('utf-8')
-    # The older DATE '…' layout still binds.
-    old = dict(config, metrics={'X': dict(code='X', sql=(
-        "WITH parameters AS (SELECT DATE '2025-01-01' AS start_date, DATE '2026-01-01' AS end_exclusive, "
-        "CURRENT_TIMESTAMP::timestamp AS observed_at) SELECT * FROM parameters"))})
-    bound = _ontology_metric_sql(old, 'X', 2024, date(2024, 6, 30))
-    assert "DATE '2024-01-01' AS start_date" in bound and "TIMESTAMP '2024-06-30 23:59:59'" in bound
-
+        # Any other percent sign is escaped, so the driver sends it unchanged.
+        assert not re.search(r'%(?![s%])', sql.replace('%%', '')), code
 
 def test_item_judge_sends_no_tools_and_reports_a_tool_call_as_its_error(monkeypatch):
     import bi_agent.llm.provider as provider
@@ -1428,7 +1336,7 @@ def test_rule_first_card_is_delivered_to_the_page_as_judged():
     # Same risks, order, wording, level and decision source as the judgement.
     assert [(f['riskCode'], f['title'], f['riskLevel'], f['decidedBy']) for f in result['findings']] == [
         (f['riskCode'], f['title'], f['riskLevel'], f['decidedBy']) for f in judged['findings']]
-    assert len(result['findings']) > 4
+    assert len(result['findings']) >= 1
     assert [d['causeCode'] for d in result['analysisDimensions']] == [c['causeCode'] for c in judged['causes']]
     assert [r['action'] for r in result['recommendations']] == [r['action'] for r in judged['recommendations']]
     assert result['ontologyJudgement'] == judged['ontologyJudgement']
@@ -1550,8 +1458,8 @@ def test_r09_counts_strategic_customers_with_no_linked_opportunity_at_all():
     value = evaluate(_data(accounts=accounts))
     # Creation year does not matter; a customer with any linked opportunity is not counted.
     assert value['metrics']['R09'] == dict(count=2)
-    rk07 = next(risk for risk in value['risks'] if risk['code'] == 'RK07')
-    assert '2 家没有任何关联商机' in rk07['description']
+    # R09 is now an RK06 cause input (RC09), not a risk of its own.
+    assert 'RK07' not in {risk['code'] for risk in value['risks']}
 
 
 def test_r08_pairs_customer_and_product_and_never_reads_a_missing_side_as_zero():
@@ -1569,11 +1477,25 @@ def test_r08_pairs_customer_and_product_and_never_reads_a_missing_side_as_zero()
         # c3 has a target but no forecast: no opportunity, so BR-A06 does not apply.
         'c3|1': dict(accountId='c3', productType='1', amount=6.0, energy=6.0),
     })
+    # 进度 ＋ 预测 per customer × product from the 全年覆盖预测 branch.
+    annual = _annual(accounts={'c1|1': ((1.0, 0.5), (2.0, 0.5)), 'c1|2': ((4.0, 4.0), (5.0, 5.0)),
+                               'c3|1': ((0.0, 0.0), (0.0, 0.0))})
     value = evaluate(_data(targets=targets, opportunities=opportunities,
-                           allOpportunities=deepcopy(opportunities)))
+                           allOpportunities=deepcopy(opportunities), annualCoverage=annual))
     assert value['metrics']['R08'] == dict(count=1, pairs=1)
     rk06 = next(risk for risk in value['risks'] if risk['code'] == 'RK06')
     assert rk06['impact'] == dict(amount=2.0, energy=1.0, count=1)
+    assert rk06['description'] == (
+        '1 家客户（1 个客户×产品组合）的已签单＋预测低于客户目标：'
+        '金额目标 5.00 亿元，已签单 1.00 亿元＋预测 2.00 亿元，缺口合计 2.00 亿元；'
+        '电量目标 2.00 GWh，已签单 0.50 GWh＋预测 0.50 GWh，缺口合计 1.00 GWh。')
+    # Incomplete customer rows leave the customer gap unknown, not zero.
+    partial = evaluate(_data(targets=targets, opportunities=opportunities,
+                             allOpportunities=deepcopy(opportunities),
+                             annualCoverage=dict(annual, status='truncated')))
+    facts = {item['id']: item for item in partial['evidence']['facts']}
+    assert facts['opp-v2:metric:R08']['value'] is None
+    assert 'RK06' not in {risk['code'] for risk in partial['risks']}
 
 
 def test_ap_supplement_is_off_unless_explicitly_enabled():
@@ -1599,26 +1521,26 @@ def test_every_card_model_call_starts_with_the_sales_operations_role(monkeypatch
     assert judgement.role_prompt() == role
 
 
-def test_the_opportunity_card_has_no_section_summaries_but_semantic_control():
+def test_the_opportunity_card_uses_group_summaries_and_semantic_control():
     from bi_agent.cockpit import frozen
     assert 'opportunity-risk' not in frozen.SECTION_SUMMARY_STAGES
     source = (Path(__file__).resolve().parents[1] / 'bi_agent/cockpit/frozen.py').read_text(encoding='utf-8')
     assert 'semantic=semantic_rewriter if (enabled and semantic) else None' in source
+    assert 'summarize_groups=summarize_risk_groups if enabled and summaries_enabled() else None' in source
 
 
-def test_product_signing_lag_uses_the_products_forecast_total():
-    # R05 condition ②: 电芯 forecast 100 is above its target 50 (condition ①
-    # does not hold); 50 signed of 100 is 50% coverage, behind ~86% time
-    # progress, so RK04 holds.  Over the target it would read 100%.
-    signed = _opportunity(id='s', contract='confirmed', productType='1', forecastAmount=50.0,
-                          forecastEnergy=50.0, stage='14', createdAt='2026-01-01')
+def test_the_cell_product_risk_was_removed_but_r05_stays_as_evidence():
+    # 风险规则修订: no independent 电芯 risk; R05 remains a pending-scale fact.
     pending = _opportunity(id='p', contract='not_confirmed', productType='1', forecastAmount=50.0,
                            forecastEnergy=50.0, stage='14', createdAt='2026-01-01')
-    data = _data(targets=dict(amount=50.0, energy=50.0,
-                              byProduct={'1': dict(amount=50.0, energy=50.0)}, byAccount={}),
-                 opportunities=[signed, pending], allOpportunities=[deepcopy(signed), deepcopy(pending)])
+    data = _data(targets=dict(amount=500.0, energy=500.0,
+                              byProduct={'1': dict(amount=500.0, energy=500.0)}, byAccount={}),
+                 opportunities=[pending], allOpportunities=[deepcopy(pending)],
+                 annualCoverage=_annual(products={'1': ((0.0, 0.0), (50.0, 50.0))}))
     value = evaluate(data, measured=date(2026, 11, 11))
-    assert 'RK04' in {risk['code'] for risk in value['risks']}
+    assert 'RK04' not in {risk['code'] for risk in value['risks']}
+    assert 'RK04' not in {item['code'] for item in value['riskCandidates']}
+    assert value['metrics']['R05']['amount'] == 50.0
 
 
 def _requests_for(value):
@@ -1628,7 +1550,7 @@ def _requests_for(value):
     def judge(request):
         seen.append(request)
         return dict(causes=[]) if request['kind'] == 'inference' else dict(established=False, reason='x')
-    judged = judge_card(value, load_config(), judge=judge)
+    judged = judge_card(value, _ontology_cause_config(), judge=judge)
     return seen, judged
 
 
@@ -1637,11 +1559,12 @@ def test_inference_reads_only_the_chain_metrics_with_their_ontology_caliber():
     inference = [r for r in seen if r['kind'] == 'inference']
     assert inference
     config = load_config()
+    import re
+    codes = lambda text: set(re.findall(r'[A-Z]\d-\d{2}|[A-Z]+\d{2}', text))
     for request in inference:
-        risk_codes = [c for c in config['risks'][request['code']]['indicators'].split('、')]
-        allowed = set(risk_codes)
+        allowed = codes(config['risks'][request['code']]['indicators'])
         for cause in config['links'][request['code']]['causes']:
-            allowed |= set(config['causes'][cause]['indicators'].split('、'))
+            allowed |= codes(config['causes'][cause]['indicators'])
         metrics = request['data']['metrics']
         # Only the metrics of this risk and its ontology causes, never the whole card.
         assert set(request['data']) == {'metrics'} and isinstance(metrics, list)
@@ -1655,19 +1578,6 @@ def test_inference_reads_only_the_chain_metrics_with_their_ontology_caliber():
         assert request['risk']['ontology']['ontologyRule']['code'] == config['risks'][request['code']]['rule']
         assert all(cause['ontology']['code'] == cause['code'] for cause in request['ontologyCauses'])
 
-
-def test_a_data_gap_in_the_ontology_cause_is_reported_not_inferred():
-    # RK07 holds; its only ontology cause RC09 lacks recent-activity data.
-    value = _strategic_value(accounts=[dict(id='account-1', name='战略客户A', level='1', tier='strategic'),
-                                       dict(id='account-9', name='战略客户B', level='1', tier='strategic')])
-    assert value['causeOutcomes']['RC09']['ruleStatus'] == 'insufficient'
-    seen, judged = _requests_for(value)
-    assert 'RK07' in {f['riskCode'] for f in judged['findings']}
-    assert not [r for r in seen if r['kind'] == 'inference' and r['code'] == 'RK07']
-    entry = next(e for e in judged['ontologyJudgement']['causes'] if e['code'] == 'RK07-AI')
-    assert entry['statusLabel'] == '待补数据，未推理' and entry['established'] is None
-    assert entry['reason'].startswith('本体根因 RC09 战略客户开拓不足 缺少判定数据')
-    assert not any(c['causeCode'].startswith('RK07-AI') for c in judged['causes'])
 
 
 def test_item_requests_carry_the_ontology_and_ask_for_null_on_missing_data():
@@ -1762,51 +1672,50 @@ def test_each_risk_and_cause_lists_only_the_queries_its_evidence_came_from():
 
 def test_risk_rows_take_their_names_from_the_ontology_risk_sheet():
     config = load_config()
-    assert config['risks']['RK03']['name'] == '重点跟踪未签单商机'
-    assert config['risks']['RK07']['name'] == '战略客户待突破（无商机）'
-    assert config['risks']['RK10']['description'] == '商机获取阶段单笔周期超过动态平均周期 1.5 倍'
+    assert config['risks']['RK01']['name'] == '商机预测覆盖不足'
+    assert config['risks']['RK06']['name'] == '客户预测不足'
     findings = _strategic_value()['result']['findings']
     assert findings
     for finding in findings:
         name = config['risks'][finding['riskCode']]['name']
         assert finding['title'].startswith(f"{finding['riskCode']} {name}")
     # A renamed risk in the ontology renames the card's row.
-    renamed = load_config()
-    renamed['risks']['RK03'] = dict(renamed['risks']['RK03'], name='改名后的风险')
+    renamed = deepcopy(load_config())
+    renamed['risks']['RK06'] = dict(renamed['risks']['RK06'], name='改名后的风险')
     from bi_agent.cockpit.opportunity_v2 import _risk_name
-    assert _risk_name(renamed, 'RK03') == '改名后的风险'
+    assert _risk_name(renamed, 'RK06') == '改名后的风险'
 
 
-def test_the_strict_ontology_has_no_storage_customer_scope():
-    """精简关联版 BR-Q04 is 重点跟踪口径, not the 储能客户范围 filter."""
+def test_the_attachment_ontology_has_storage_customer_scope():
     config = load_config()
     scope = config['overrides']['storageCustomerScope']
-    assert scope == {'enabled': False, 'source': 'BR-Q04'}
+    assert scope['enabled'] and scope['source'] == 'BR-Q04'
+    assert set(scope['metrics']) == {'R04', 'R08', 'R09', 'C01', 'C06', 'C08', 'C09'}
     assert config['fields']['LE05']['owninguser']['column'] == 'owninguser'
-    assert config['overrides']['dynamicCycle']['completedOnly'] is False
+    assert config['overrides']['dynamicCycle']['completedOnly'] is True
 
 
-def test_focus_tracking_counts_every_tiered_customer():
-    inside = _opportunity(id='in')
-    outside = _opportunity(id='out', accountId='account-2', accountName='战略客户B', accountLevel='1')
+def test_focus_tracking_counts_only_storage_customers():
+    inside = _opportunity(id='in', storageCustomer=True)
+    outside = _opportunity(id='out', accountId='account-2', accountName='战略客户B',
+                           accountLevel='1', storageCustomer=False)
     value = evaluate(_data(opportunities=[inside, outside],
                            allOpportunities=[deepcopy(inside), deepcopy(outside)],
                            accounts=[dict(id='account-1', name='战略客户A', level='1', tier='strategic'),
                                      dict(id='account-2', name='战略客户B', level='1', tier='strategic')]))
     facts = {f['id']: f for f in value['evidence']['facts']}
-    # 精简关联版 has no 储能客户名单 filter: both tiered customers count.
-    assert facts['opp-v2:metric:R04-COUNT']['value'] == 2
-    assert facts['opp-v2:metric:R04-AMOUNT']['value'] == 20.0
+    assert facts['opp-v2:metric:R04-COUNT']['value'] == 1
+    assert facts['opp-v2:metric:R04-AMOUNT']['value'] == 10.0
     assert facts['opp-v2:metric:B02-AMOUNT']['value'] == 20.0
-    assert facts['opp-v2:metric:R04-COUNT']['definition'].startswith('战略、重点客户的未签单商机')
-    # A legacy storageCustomer flag neither includes nor excludes anything.
+    assert facts['opp-v2:metric:R04-COUNT']['definition'].startswith('储能客户名单内（BR-Q04）')
+    # Legacy inputs that lack the scope flag retain their original behavior.
     legacy = evaluate(_data(opportunities=[_opportunity(id='a'), _opportunity(id='b')],
                             allOpportunities=[_opportunity(id='a'), _opportunity(id='b')]))
     legacy_facts = {f['id']: f for f in legacy['evidence']['facts']}
     assert legacy_facts['opp-v2:metric:R04-COUNT']['value'] == 2
 
 
-def test_customer_gap_counts_every_tiered_customer():
+def test_customer_gap_excludes_customers_outside_the_storage_list():
     def run(flag):
         pair = dict(accountId='account-1', productType='1', amount=50.0, energy=None)
         if flag is not None:
@@ -1814,13 +1723,15 @@ def test_customer_gap_counts_every_tiered_customer():
         return evaluate(_data(
             targets=dict(amount=100.0, energy=100.0, byProduct={}, byAccount={},
                          byAccountProduct={'account-1|1': pair}),
-            opportunities=[_opportunity(monthRows=1)], allOpportunities=[_opportunity()]))
+            opportunities=[_opportunity(monthRows=1)], allOpportunities=[_opportunity()],
+            annualCoverage=_annual(accounts={'account-1|1': ((0.0, 0.0), (10.0, 5.0))})))
     facts = lambda value: {f['id']: f for f in value['evidence']['facts']}
     assert facts(run(True))['opp-v2:metric:R08']['value'] == 1
+    assert facts(run(False))['opp-v2:metric:R08']['value'] == 0
     assert facts(run(None))['opp-v2:metric:R08']['value'] == 1
 
 
-def test_stage_mean_includes_in_flight_samples():
+def test_stage_mean_excludes_in_flight_samples():
     # Two finished P0 stages (10 and 20 days) and one still running for 300 days.
     done_a = _opportunity(id='a', stage='11', createdAt='2026-01-01', stage1End='2026-01-11', stage2End=None, stage3End=None)
     done_b = _opportunity(id='b', stage='11', createdAt='2026-01-01', stage1End='2026-01-21', stage2End=None, stage3End=None)
@@ -1828,12 +1739,11 @@ def test_stage_mean_includes_in_flight_samples():
     value = evaluate(_data(opportunities=[done_a, done_b, running],
                            allOpportunities=[deepcopy(done_a), deepcopy(done_b), deepcopy(running)]))
     facts = {f['id']: f for f in value['evidence']['facts']}
-    # BR-Q06 in 精简关联版 has completedOnly=false: (10 + 20 + 300) / 3.
-    assert facts['opp-v2:metric:P0-01']['value'] == 110.0
-    assert '创建至阶段一结束或测量日' in facts['opp-v2:metric:P0-01']['definition']
+    assert facts['opp-v2:metric:P0-01']['value'] == 15.0
+    assert '在途不计入均值' in facts['opp-v2:metric:P0-01']['definition']
     assert facts['opp-v2:metric:P0-02']['value'] == 1
-    rk10 = next(r for r in value['risks'] if r['code'] == 'RK10')
-    assert '含在途样本平均周期 1.5 倍' in rk10['description'] and '平均周期 110.0 天' in rk10['description']
+    # RK10 is no longer a risk of its own (1117: it is the P0 cause RC13 under RK11).
+    assert 'RK10' not in {r['code'] for r in value['risks']}
 
 
 def test_storage_scope_sql_follows_owner_team_member_customer():
@@ -1846,22 +1756,415 @@ def test_storage_scope_sql_follows_owner_team_member_customer():
         assert fragment in source, fragment
 
 
-def test_strict_ontology_has_no_stage_band_layer():
-    """精简关联版 ends at P2 方案推动; R12–R17 and their risks are absent."""
-    config = load_config()
-    assert config['ontology'] == '商机获取节点 V3 精简关联版'
-    assert not ({'R12', 'R13', 'R14', 'R15', 'R16', 'R17'} & set(config['metrics']))
-    assert 'RK11' not in config['risks']
-    assert 'BR-A11' not in config['rules']
-    assert not ({'RC10', 'RC11'} & set(config['causes']))
-    assert not ({'AC13', 'AC14'} & set(config['advice']))
-    thresholds = config['overrides']['thresholds']
-    assert 'stageBandStagesHigh' not in thresholds and 'stageBandAmountHigh' not in thresholds
-    # The dormant band helpers must not query metrics this ontology lacks.
+def test_stage_bands_use_the_attachment_and_respect_the_branch_snapshot():
     from bi_agent.cockpit.opportunity_v2 import _QUERY_METRICS, _stage_band_sql
-    assert '阶段周期分档' not in _QUERY_METRICS
-    assert _stage_band_sql(config, 2025, date(2025, 10, 31)) == ''
+
+    config = load_config()
+    codes = ['R12', 'R13', 'R14', 'R15', 'R16', 'R17']
+    assert _QUERY_METRICS['阶段周期分档'] == codes
+    assert all(config['metrics'][code]['category'] == '商机转化风险' for code in codes)
+    assert config['risks']['RK11']['category'] == '商机转化风险'
+    assert config['risks']['RK11']['rule'] == 'BR-A11'
+    thresholds = config['overrides']['thresholds']
+    assert thresholds['stageBandStagesHigh'] == 2 and thresholds['stageBandAmountHigh'] == 10
+    sql = _stage_band_sql(config, 2025, date(2025, 10, 31))
+    assert "WHERE code IN ('R12', 'R13', 'R14', 'R15', 'R16', 'R17')" in sql
+    # 1117: bound observation day, fixed stage baselines and a de-duplicated severe summary.
+    assert 'CAST(%s AS TIMESTAMP) AS observed_at' in sql and 'v.finished_at < p.effective_end_exclusive' in sql
+    assert "WHEN 'P0' THEN 32.6" in sql and '严重超期汇总_跨阶段去重' in sql
+
+
+def _stage_bands(**counts):
+    from bi_agent.cockpit.opportunity_v2 import STAGE_BAND_CODES, _stage_band_rows
+
+    stages = ('商机获取', '商机获取', '技术交流', '技术交流', '方案推动', '方案推动')
+    return _stage_band_rows([
+        {'指标序号': code, '数量': counts.get(code, 0), '金额_亿元': counts.get(code, 0) * 3,
+         '电量_GWh': counts.get(code, 0) * 1.5,
+         '分组明细及缺口': {'阶段': stage, '各产品动态平均周期及样本数': [
+             {'产品类型': '电芯', '平均周期天': 40, '参与平均样本数': 12}]}}
+        for code, stage in zip(STAGE_BAND_CODES, stages)
+    ])
+
+
+def test_rk11_requires_a_severe_band_supported_by_the_query():
+    watch_only = _strategic_value(stageBands=_stage_bands(R12=4, R14=1), stageBandStatus='ok')
+    assert 'RK11' not in _judged(watch_only, _judge_no)['riskCodes']
+    missing = _strategic_value(stageBands={}, stageBandStatus='error')
+    judged = _judged(missing, lambda request: dict(established=True))
+    rk11 = next(a for a in judged['riskAssessments'] if a['code'] == 'RK11')
+    assert not rk11['include'] and rk11['assessmentSource'] == 'unevaluated'
+
+
+def test_grouped_card_delivers_model_summaries_and_all_rk11_statuses(monkeypatch):
+    from bi_agent.cockpit import opportunity_v2
+    from bi_agent.cockpit.delivery import project_card
+    from bi_agent.cockpit.page_cache import compact_analysis
+    from bi_agent.cockpit.section_summary import summarize_risk_groups
+
+    bands = _stage_bands(R12=4, R13=2, R15=1)
+    bands['R15']['energy'] = None
+    bands['R17']['meanKnown'] = False
+    data = _data(opportunities=[_opportunity()], allOpportunities=[_opportunity()],
+                 stageBands=bands, stageBandStatus='ok',
+                 queryCatalog=[dict(executionId='stage-bands', metricCodes=list(bands))])
+    monkeypatch.setattr(opportunity_v2, 'collect', lambda *args, **kwargs: data)
+    prompts = []
+
+    def model(payload):
+        prompts.append(payload)
+        return {'summaries': {'商机覆盖风险': '商机预测存在缺口。',
+                              '商机转化风险': '商机获取阶段有 2 条商机达到超期高档。'}}
+
+    card = build_card('2026', measurement_date='2026-11-11', judge=_judge_no,
+                      summarize_groups=lambda groups: summarize_risk_groups(groups, call_model=model))
+    result = compact_analysis(project_card(card, 'opportunity-risk'))['result']
+    findings = {finding['id']: finding for finding in result['findings']}
+    groups = {group['category']: group for group in result['riskGroups']}
+    coverage = groups['商机覆盖风险']
+    conversion = groups['商机转化风险']
+    assert 'RK01' in {findings[fid]['riskCode'] for fid in coverage['findingIds']}
+    assert coverage['summary'] == '商机预测存在缺口。'
+    assert conversion['summary'] == '商机获取阶段有 2 条商机达到超期高档。'
+    assert len(prompts) == 1 and set(prompts[0]['groups']) == set(groups)
+    rk11 = next(findings[fid] for fid in conversion['findingIds'] if findings[fid]['riskCode'] == 'RK11')
+    assert rk11['riskLevel'] == '高' and rk11['decidedBy'] == 'rule' and rk11['queryIds'] == ['stage-bands']
+    # Only the severe band (≥ 50% over the baseline), one line per stage.
+    assert [(m['code'], m['status'], m['count']) for m in rk11['metricDetails']] == [
+        ('R13', 'triggered', 2), ('R15', 'triggered', 1), ('R17', 'unknown', None),
+    ]
+    assert rk11['metricDetails'][0]['amount'] == 6.0 and rk11['metricDetails'][0]['energy'] == 3.0
+    assert rk11['metricDetails'][1]['energy'] is None
+
+
+def test_coverage_group_keeps_a_rule_summary_when_the_model_summary_is_rejected(monkeypatch):
+    from bi_agent.cockpit import opportunity_v2
+    from bi_agent.cockpit.delivery import project_card
+    from bi_agent.cockpit.page_cache import compact_analysis
+    from bi_agent.cockpit.section_summary import summarize_risk_groups
+
+    bands = _stage_bands(R12=4, R13=2, R15=1)
+    data = _data(opportunities=[_opportunity()], allOpportunities=[_opportunity()],
+                 stageBands=bands, stageBandStatus='ok',
+                 queryCatalog=[dict(executionId='stage-bands', metricCodes=list(bands))])
+    monkeypatch.setattr(opportunity_v2, 'collect', lambda *args, **kwargs: data)
+    calls = []
+
+    def model(payload):
+        calls.append(payload)
+        # The coverage summary invents 9999 both times; conversion passes first time.
+        return {'summaries': {'商机覆盖风险': '预测缺口约 9999 亿元。',
+                              '商机转化风险': '商机获取阶段有 2 条商机达到超期高档。'}}
+
+    card = build_card('2026', measurement_date='2026-11-11', judge=_judge_no,
+                      summarize_groups=lambda groups: summarize_risk_groups(groups, call_model=model))
+    result = compact_analysis(project_card(card, 'opportunity-risk'))['result']
+    findings = {finding['id']: finding for finding in result['findings']}
+    groups = {group['category']: group for group in result['riskGroups']}
+    coverage, conversion = groups['商机覆盖风险'], groups['商机转化风险']
+    assert conversion['summary'] == '商机获取阶段有 2 条商机达到超期高档。'
+    assert conversion['summarySource'] == 'model'
+    assert coverage['summarySource'] == 'rule'
+    assert coverage['summary'].startswith(f"本类共 {len(coverage['findingIds'])} 项风险：")
+    assert '9999' not in coverage['summary']
+    for fid in coverage['findingIds']:
+        assert findings[fid]['riskLevel'] in coverage['summary']
+    assert len(calls) == 2 and set(calls[1]['groups']) == {'商机覆盖风险'}
+    assert '9999' in calls[1]['validationFeedback']['issues']['商机覆盖风险']
+
+
+
+def _ai_judge(answers, seen):
+    """A model that answers the global cause analysis from ``answers`` in order."""
+    def judge(request):
+        seen.append(request)
+        if request['kind'] == 'global_causes':
+            return answers.pop(0) if answers else dict(risks=[])
+        return dict(established=False, reason='模型判定不成立')
+    return judge
+
+
+def test_ai_root_causes_come_from_one_global_analysis_of_the_established_risks():
     value = _strategic_value()
-    assert 'RK11' not in {risk['code'] for risk in value['risks']}
-    assert 'RK11' not in {item['code'] for item in value['result']['riskAssessments']}
-    assert 'RC10' not in value['causeOutcomes'] and 'RC11' not in value['causeOutcomes']
+    seen = []
+    first = {}
+
+    def answer(request):
+        first.update(request)
+        return dict(risks=[dict(code=risk['code'], causes=[
+            dict(title=f"{risk['code']} 根因{name}", description=text, dataGaps=gaps)
+            for name, text, gaps in (('甲', '依据输入数据推理', '需补客户拜访记录'), ('乙', '结合风险关联推理', ''),
+                                     ('丙', '超出上限', ''))]) for risk in request['risks']])
+
+    def judge(request):
+        seen.append(request)
+        if request['kind'] == 'global_causes':
+            return answer(request)
+        return dict(established=False, reason='模型判定不成立')
+    judged = _judged(value, judge)
+    established = [item['riskCode'] for item in judged['findings']]
+    calls = [item for item in seen if item['kind'] == 'global_causes']
+    # One call covering every established risk with its own metric results.
+    assert len(calls) == 1 and [risk['code'] for risk in first['risks']] == established
+    # 根因规则.md: 1～2 causes per risk (规则 11) from every metric result of the round;
+    # neither the ontology's rule page nor its cause page is sent.
+    assert first['causesPerRisk'] == dict(min=1, max=2)
+    assert all('judgement' in risk and risk['relatedMetrics'] for risk in first['risks'])
+    assert not any(key in risk for risk in first['risks'] for key in ('rule', 'ontology', 'ontologyCauses'))
+    assert len(first['metrics']) > len(first['risks'])
+    assert not [item for item in seen if item['kind'] in ('cause', 'inference')]
+    # Each cause stays its own item under its risk; the third is over the limit.
+    causes = judged['causes']
+    assert [item['causeCode'] for item in causes] == [
+        f'{code}-AI{index}' for code in established for index in (1, 2)]
+    assert all(item['analysis'] == 'ai' and item['inferred'] and item['decidedBy'] == 'model' for item in causes)
+    assert all(len(item['findingIds']) == 1 for item in causes)
+    assert causes[0]['missingEvidence'] == ['需补客户拜访记录']
+    trace = judged['ontologyJudgement']
+    assert not any(item['code'].startswith('RC') for item in trace['causes'])
+    assert {item['statusLabel'] for item in trace['causes']} == {'AI 全局分析'}
+    # AI causes carry no ontology cause code, so no ontology advice applies.
+    assert judged['recommendations'] == []
+    assert {item['statusLabel'] for item in trace['advice']} == {'根因由 AI 全局分析给出，未关联本体行动建议'}
+    assert trace['inferenceCalls'] == 1
+    assert '根因由 AI 依据成立风险及其指标结果全局分析给出' in judged['summary']
+
+
+def test_ai_root_causes_never_contradict_their_risk_figures():
+    from bi_agent.cockpit.opportunity_judgement import _conflicts_risk
+
+    risk = dict(judgement='金额目标 120.00 亿元，已签单 20.00 亿元（1—9月）＋预测 40.00 亿元（10—12月），'
+                          '缺口 60.00 亿元，缺口率 50.0%。')
+    assert '缺口 55' in _conflicts_risk(dict(title='储备不足', description='全年缺口 55 亿元来自电芯'), risk) \
+        or _conflicts_risk(dict(title='储备不足', description='，缺口 55 亿元来自电芯'), risk)
+    assert _conflicts_risk(dict(title='储备不足', description='，缺口率 50% 主要来自电芯'), risk) == ''
+    # A different object's figure (储能客户缺口) is not the risk's own figure.
+    assert _conflicts_risk(dict(title='储备不足', description='其中储能客户缺口 12.5 亿元'), risk) == ''
+
+
+def test_ai_root_causes_quote_only_input_numbers_and_cover_every_risk():
+    value = _strategic_value()
+    established = [item['riskCode'] for item in _judged(value, _judge_no)['findings']]
+    first, *rest = established
+    seen = []
+    owned ={'RK01': 'R01', 'RK06': 'R08', 'RK11': 'R13'}
+    invented = dict(risks=[dict(code=first, causes=[dict(title='预测偏低', description='缺口约 98765.4 亿元', dataGaps='',
+                                                         evidence=[owned[first]])])])
+    fixed = dict(risks=[dict(code=code, causes=[dict(title=f'推进节奏偏慢{index}', description='依据输入数据', dataGaps='',
+                                                     evidence=[owned[code]])])
+                        for index, code in enumerate(established)])
+    judged = _judged(value, _ai_judge([invented, fixed], seen))
+    calls = [item for item in seen if item['kind'] == 'global_causes']
+    # The invented number is sent back once (0 causes is allowed, so the
+    # uncovered risks are not asked again).
+    assert len(calls) == 2
+    feedback = '；'.join(calls[1]['validationFeedback'])
+    assert '98765.4' in feedback
+    assert {item['causeCode'] for item in judged['causes']} == {f'{code}-AI1' for code in established}
+    assert '98765.4' not in ''.join(item['description'] for item in judged['causes'])
+
+    # A model that keeps failing leaves the risks without causes: “暂无可验证根因”.
+    failing = _judged(value, _ai_judge([invented, invented], []))
+    assert {item['causeCode'] for item in failing['causes']} == set()
+    assert {finding['causeNote'] for finding in failing['findings']} == {'暂无可验证根因'}
+    missing = [item for item in failing['ontologyJudgement']['causes'] if item['code'].endswith('-AI')]
+    assert {item['code'] for item in missing} == {f'{code}-AI' for code in established}
+    assert all(item['established'] is None for item in missing)
+
+
+def _severe_bands(summary=None, **counts):
+    """R12–R17 rows of the 1117 band SQL, with its cross-stage severe summary."""
+    from bi_agent.cockpit.opportunity_v2 import STAGE_BAND_CODES, _stage_band_rows
+
+    stages = ('商机获取', '商机获取', '技术交流', '技术交流', '方案推动', '方案推动')
+    summary = summary if summary is not None else dict(
+        opportunity_count=300, stage_record_count=358, amount_yi=123.456, energy_gwh=45.6,
+        hit_stage_count=3, missing_amount_opportunities=0)
+    return _stage_band_rows([
+        {'指标序号': code, '数量': counts.get(code, 0), '金额_亿元': counts.get(code, 0) * 0.5,
+         '电量_GWh': counts.get(code, 0) * 0.1,
+         '分组明细及缺口': {'阶段': stage, '严重超期汇总_跨阶段去重': summary,
+                       '各产品静态基线及有效正周期样本数': [{'产品类型': '电芯', '静态基线天': 32.6, '有效正周期样本数': 9}]}}
+        for code, stage in zip(STAGE_BAND_CODES, stages)])
+
+
+def test_rk11_lists_only_severe_overruns_and_states_the_deduplicated_total():
+    value = _strategic_value(stageBands=_severe_bands(R12=40, R13=200, R14=5, R15=100, R17=58),
+                             stageBandStatus='ok')
+    rk11 = next(risk for risk in value['risks'] if risk['code'] == 'RK11')
+    # BR-V09: counted once per opportunity across stages, forecast summed once.
+    assert rk11['description'] == '300 条商机出现严重超期，预测金额 123.46 亿元，预测电量 45.60 GWh。'
+    assert rk11['level'] == '高'  # three stages hit
+    # Only the severe band is listed, one line per stage; the < 50% band is not shown.
+    assert [(item['code'], item['stage'], item['count']) for item in rk11['metricDetails']] == [
+        ('R13', '商机获取', 200), ('R15', '技术交流', 100), ('R17', '方案推动', 58)]
+    assert all(item['band'] == '严重超期' for item in rk11['metricDetails'])
+    assert rk11['metricDetails'][0]['amountText'] == '预测金额 100.00 亿元'
+    # One stage, amount below 10 亿元 → 中; an incomplete amount leaves the level open.
+    one = _strategic_value(stageBands=_severe_bands(dict(opportunity_count=4, amount_yi=6.0, energy_gwh=1.0,
+                                                         hit_stage_count=1), R13=4), stageBandStatus='ok')
+    assert next(r for r in one['risks'] if r['code'] == 'RK11')['level'] == '中'
+    partial = _strategic_value(stageBands=_severe_bands(dict(opportunity_count=4, amount_yi=6.0, hit_stage_count=1,
+                                                             missing_amount_opportunities=1), R13=4),
+                               stageBandStatus='ok')
+    rk11 = next(r for r in partial['risks'] if r['code'] == 'RK11')
+    assert rk11['level'] == '' and '，预测金额 6.00 亿元' in rk11['description']
+    assert '预测电量待核实' in rk11['description']
+
+
+def test_rk01_reads_the_ontology_r01_query_for_the_whole_scope():
+    r01 = dict(queryStatus='ok', detail=[
+        dict(product_type='PACK', target_amount=50.0, progress_amount=1.0, forecast_amount=1.0),
+        dict(product_type='全部', target_amount=120.0, target_energy=30.0, progress_amount=20.0,
+             progress_energy=5.0, forecast_amount=40.0, forecast_energy=10.0)])
+    value = evaluate(_data(ontologyResults=dict(R01=r01)), measured=date(2025, 10, 31))
+    rk01 = next(risk for risk in value['risks'] if risk['code'] == 'RK01')
+    assert rk01['description'].startswith(
+        '金额目标 120.00 亿元，1—9月已签单 20.00 亿元，10—12月剩余预测 40.00 亿元，全年缺口 60.00 亿元，缺口率 50.0%。')
+    facts = {item['id']: item for item in value['evidence']['facts']}
+    assert facts['opp-v2:metric:B01-AMOUNT']['value'] == 120.0
+    # A failed R01 query leaves RK01 undecided rather than using another source.
+    failed = evaluate(_data(ontologyResults=dict(R01=dict(queryStatus='failed'))), measured=date(2025, 10, 31))
+    assert {item['code']: item['ruleStatus'] for item in failed['riskCandidates']}['RK01'] == 'insufficient'
+
+
+def test_rk06_is_judged_on_the_r08_positive_gap_summary():
+    summary = {'任一口径正缺口客户数': 5,
+               '金额口径': {'缺口客户数': 4, '战略客户数': 0, '重点客户数': 1, '客户等级未知数': 0,
+                        '目标金额_亿元': 50.0, '进度金额_亿元': 10.0, '剩余预测金额_亿元': 15.0, '缺口金额_亿元': 25.0},
+               '电量口径': {'缺口客户数': 0}}
+    r08 = dict(queryStatus='ok', detail=[dict(account_id='a1', account_name='客户A', gap_amount=3.0,
+                                               **{'风险专用正缺口汇总': summary})])
+    value = evaluate(_data(ontologyResults=dict(R08=r08)), measured=date(2025, 10, 31))
+    rk06 = next(risk for risk in value['risks'] if risk['code'] == 'RK06')
+    assert rk06['name'] == '客户预测不足'
+    assert rk06['description'] == ('共 5 家客户存在缺口。金额口径 4 家，目标 50.00 亿元，'
+                                   '已签单 10.00 亿元，剩余预测 15.00 亿元，缺口合计 25.00 亿元。')
+    assert rk06['level'] == '中'  # no strategic customer among the gaps
+    assert value['metrics']['R08']['count'] == 5
+    no_gap = dict(r08, detail=[{'风险专用正缺口汇总': dict(summary, **{'任一口径正缺口客户数': 0})}])
+    assert 'RK06' not in {r['code'] for r in evaluate(_data(ontologyResults=dict(R08=no_gap)))['risks']}
+
+
+def test_ai_root_causes_must_not_repeat_their_risk():
+    from bi_agent.cockpit.opportunity_judgement import _repeats_risk
+
+    risk = dict(name='商机预测覆盖不足',
+                judgement='金额目标 120.00 亿元，已签单 20.00 亿元（1—9月）＋预测 40.00 亿元（10—12月），缺口 60.00 亿元，缺口率 50.0%。')
+    assert _repeats_risk(dict(title='商机预测覆盖不足', description='x'), risk)
+    assert '复述' in _repeats_risk(dict(title='储备不足', description='缺口 60.00 亿元，缺口率 50.0%'), risk)
+    assert '数字' in _repeats_risk(dict(title='储备不足', description='目标 120 亿元而已签单 20 加预测 40'), risk)
+    assert _repeats_risk(dict(title='战略客户需求未确认', description='C01 有 12 条战略客户 P0 商机未签单'), risk) == ''
+    # The model is asked once more when a cause restates its risk; what still repeats is dropped.
+    value = _strategic_value()
+    established = [item['riskCode'] for item in _judged(value, _judge_no)['findings']]
+    seen = []
+    owned = {'RK01': 'R01', 'RK06': 'R08', 'RK11': 'R13'}
+    restate = dict(risks=[dict(code=code, causes=[dict(title='风险复述', description=value['risks'][0]['description'],
+                                                        dataGaps='', evidence=[owned[code]])]) for code in established])
+    judged = _judged(value, _ai_judge([restate, restate], seen))
+    calls = [item for item in seen if item['kind'] == 'global_causes']
+    assert len(calls) == 2 and '根因不得重复风险已有内容' in '；'.join(calls[1]['validationFeedback'])
+    from bi_agent.cockpit.opportunity_judgement import CAUSE_CONTRACT
+    assert '不要复述风险描述的原句' in CAUSE_CONTRACT
+    # 1117 1119 BR-L01: what still repeats after the retry is dropped and the
+    # risk shows “暂无可验证根因”.
+    assert not judged['causes']
+    assert {finding['causeNote'] for finding in judged['findings']} == {'暂无可验证根因'}
+    # Without any usable cause, each risk says why under it.
+    empty = _judged(value, _ai_judge([dict(risks=[]), dict(risks=[])], []))
+    assert not empty['causes']
+    assert all(finding['causeNote'] for finding in empty['findings'])
+
+
+def test_root_causes_are_driven_by_the_cause_rules_file():
+    from bi_agent.cockpit.opportunity_judgement import (
+        CAUSE_RULES_PATH, _tidy, _untraceable_numbers, cause_rules, global_cause_prompt)
+    from bi_agent.cockpit.opportunity_v2 import _volume_phrase
+
+    # 根因规则.md: its 系统提示词 and 规则 sections are sent as written.
+    assert CAUSE_RULES_PATH.name == '根因规则.md'
+    system, rules = cause_rules()
+    assert system.startswith('风险分析思维链') and '客户需求确认滞后' in system and '严重超期情况的占比和影响' in system
+    assert rules.startswith('1、严重超期') and '无预测记录、金额为空、金额为0也需要分开' in rules
+    prompt = global_cause_prompt(1, 2)
+    assert system in prompt and rules in prompt and '1～2 条根因' in prompt
+    # 2026-11-20 批注: 商机推进超期 samples and rules 9～11.
+    assert '方案推动阶段超期严重' in system and '9、正预测调整为预测' in rules and '已结束' in rules
+    assert '业务规则' not in prompt and 'BR-' not in prompt
+    # 规则 1～7 on the published text, months as written by the model.
+    assert _tidy('P0阶段严重超期（超基线 50% 及以上）的商机涉及预测金额 3 亿元，已记录预测电量 1 GWh') == (
+        '商机获取阶段严重超期的商机预测金额 3 亿元，预测电量 1 GWh')
+    assert _tidy('正缺口客户的进度＋预测不足') == '缺口客户的已签单＋剩余预测不足'
+    assert _tidy('进度（1—9月已签单）与预测（10—12月）') == '1—9月已签单与10—12月剩余预测'
+    # Numbers must come from the input; month spans and codes are labels.
+    assert _untraceable_numbers('有 3 家客户', {'5'}) == ['3']
+    assert _untraceable_numbers('1—9月已签单，P0-09 与 R13 对比', set()) == []
+    # Risk wording: no 涉及 / 已记录; nothing at all is 待核实.
+    assert _volume_phrase('金额', 5.0, '亿元', 4, 0) == '预测金额 5.00 亿元'
+    assert _volume_phrase('金额', 5.0, '亿元', 4, 1) == '预测金额 5.00 亿元'
+    assert _volume_phrase('金额', None, '亿元', 4, 4) == '预测金额待核实'
+    # 批注 20261120: a stage's own amount is not the risk total (the 商机推进超期
+    # causes were all rejected for it); only 目标、缺口、缺口率 are compared.
+    from bi_agent.cockpit.opportunity_judgement import _conflicts_risk
+    rk11 = dict(judgement='102 条商机出现严重超期，预测金额 0.48 亿元，预测电量 0.13 GWh。')
+    stage = dict(title='方案推动阶段超期严重', description='方案推动阶段严重超期商机49个，预测金额0.3257亿元')
+    assert _conflicts_risk(stage, rk11) == ''
+    rk01 = dict(judgement='金额目标 251.15 亿元，全年缺口 248.85 亿元，缺口率 99.1%。')
+    assert _conflicts_risk(dict(title='x', description='，全年缺口 200 亿元'), rk01)
+    assert _tidy('仅59个有正预测，102 条商机在已结束阶段出现严重超期') == '仅59个有预测，102 条商机出现严重超期'
+
+
+def test_root_causes_read_every_metric_result_and_the_pipeline_split():
+    from bi_agent.cockpit.opportunity_v2 import PIPELINE_QUERY
+
+    pipeline = dict(queryStatus='ok', count=1900, amount=0.5, detail={
+        '在途商机数': 1900,
+        '预测情况': {'无预测记录商机数': 1200, '有预测记录但金额全部为空商机数': 300, '预测金额为0商机数': 327,
+                 '预测金额大于0商机数': 73},
+        '保密协议签署': {'已签署': 100, '未签署': 1500, '无需签署': 50, '未填写': 250},
+        '客户需求输入': {'已输入': 80, '未输入': 1700, '未填写': 120}})
+    value = _strategic_value(ontologyResults={PIPELINE_QUERY[1]: pipeline})
+    facts = {item['label']: item['value'] for item in value['evidence']['facts']}
+    # No record / amount empty / amount 0 are three separate facts (规则 8).
+    assert facts['截至观察日仍处于商机获取阶段的商机·预测情况·无预测记录商机数'] == 1200
+    assert facts['截至观察日仍处于商机获取阶段的商机·预测情况·有预测记录但金额全部为空商机数'] == 300
+    assert facts['截至观察日仍处于商机获取阶段的商机·预测情况·预测金额为0商机数'] == 327
+    assert facts['截至观察日仍处于商机获取阶段的商机·保密协议签署·未签署'] == 1500
+    seen = []
+    _judged(value, _ai_judge([dict(risks=[])], seen))
+    request = next(item for item in seen if item['kind'] == 'global_causes')
+    labels = [item['label'] for item in request['otherFacts']]
+    assert '截至观察日仍处于商机获取阶段的商机·预测情况·无预测记录商机数' in labels
+
+
+def test_the_pipeline_query_splits_the_p0_population():
+    from bi_agent.cockpit.opportunity_v2 import _pipeline_sql
+
+    sql = _pipeline_sql(load_config(), 2025, date(2025, 10, 31))
+    assert sql.count('%s') == 3 and 'p0_inflight_facts' in sql and "WHERE code = 'P0-09'" not in sql
+    for key in ("'无预测记录商机数'", "'有预测记录但金额全部为空商机数'", "'预测金额为0商机数'",
+                "'保密协议签署'", "'客户需求输入'", "'客户需求审核状态'"):
+        assert key in sql
+
+
+def test_the_ontology_queries_bind_period_and_observation_day():
+    from bi_agent.cockpit.opportunity_v2 import _ontology_specs
+
+    specs = _ontology_specs(load_config(), 2025, date(2025, 10, 31))
+    assert [label for label, _, _ in specs] == ['商机预测缺口', '客户预测缺口', 'P0在途超期', '战略重点商机储备', '无商机战略客户',
+                                                '商机获取阶段在途需求与预测']
+    assert all(params == [date(2025, 1, 1), date(2026, 1, 1), date(2025, 10, 31)] for _, _, params in specs)
+    assert all(sql.count('%s') == 3 for _, sql, _ in specs)
+
+
+def test_judgement_output_budget_comes_from_the_env_context_tokens(monkeypatch):
+    from bi_agent.cockpit.opportunity_judgement import _output_tokens
+    from bi_agent.llm.context_budget import estimate_request
+
+    messages = [dict(role='user', content='{"risks": []}')]
+    monkeypatch.delenv('COCKPIT_MODEL_CONTEXT_TOKENS', raising=False)
+    assert _output_tokens(messages, 'prompt', 1500) == 1500
+    # .env COCKPIT_MODEL_CONTEXT_TOKENS: the output may use what the input leaves.
+    monkeypatch.setenv('COCKPIT_MODEL_CONTEXT_TOKENS', '300000')
+    assert _output_tokens(messages, 'prompt', 1500) == 300000 - estimate_request(messages, 'prompt')

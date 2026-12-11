@@ -543,3 +543,30 @@ test('helmet configuration bypasses saved page replay without invalidating busin
   assert.equal(error,null);assert.deepEqual(response.data,{nodes:['current']});
   assert.equal(calls,1);assert.equal(misses,0);
 });
+
+test('the 销售额口径 helmet shows its nodes as 商机 / 订单 / 订未发', () => {
+  const {relabelHelmet} = clientModule;
+  const data = {nodes: [{id: 'a', name: '商机获取'}, {id: 'b', name: '订单接收'}, {id: 'c', name: '发货'}], edges: []};
+  const shown = relabelHelmet({flowCode: 'SALES_CALIBER'}, data);
+  assert.deepEqual(shown.nodes.map(node => [node.id, node.name]), [['a', '商机'], ['b', '订单'], ['c', '订未发']]);
+  // Display only: the raw response stays as received, and other flows are untouched.
+  assert.deepEqual(data.nodes.map(node => node.name), ['商机获取', '订单接收', '发货']);
+  assert.equal(relabelHelmet({flowCode: 'OTHER'}, data), data);
+  assert.equal(relabelHelmet({flowCode: 'SALES_CALIBER'}, null), null);
+});
+
+test('KPI counts in 单 display as whole numbers while the stored evidence keeps the AP value', async () => {
+  const {wholeNumberCodes} = clientModule;
+  const runtime = {components: [{type: 'kpiCard', title: '红区报价集中，存在增量风险', dataConfig: {
+    measure: [{identifierCode: 'YWLN_M0137', unit: '单'}], subMeasure: [{identifierCode: 'YWLN_M0131', unit: '%'}]}}]};
+  const codes = wholeNumberCodes(runtime);
+  assert.deepEqual([...codes], ['YWLN_M0137']);
+  const data = {success: true, data: {resultType: 'TABLE', result: {rows: [{YWLN_M0137: {value: 1200}, YWLN_M0131: {value: 0.6234}}]}}};
+  const client = createAPDataClient({apiBase: '/api/cockpit', id: 2, integerCodes: codes,
+    request: async () => ok('receipt-red', data)});
+  const shown = await client.biAdapters.postAnalysisDataQuery({analysisConfig: {indicators: [{identifierCode: 'YWLN_M0137'}, {identifierCode: 'YWLN_M0131'}]}});
+  const row = shown.data.result.rows[0];
+  assert.deepEqual(row.YWLN_M0137, {value: 1200, formatValue: '1,200'});
+  assert.deepEqual(row.YWLN_M0131, {value: 0.6234});
+  assert.deepEqual(client.entries()[0].data.data.result.rows[0].YWLN_M0137, {value: 1200});
+});

@@ -1,16 +1,71 @@
 import {createTaskOrderController, ensureTaskOrderStyle} from './task-order/controller.js'
 import {TaskOrderDialog} from './task-order/dialog.js'
-import {highlightNumbers} from './number-highlight.js'
+import {highlightNumbers, stripOntologyCodes} from './number-highlight.js'
 
-export {highlightNumbers}
+export {highlightNumbers, stripOntologyCodes}
 
 const { computed, ref } = window.Vue
 
 const NumberText = Vue.defineComponent({
   name: 'StageNumberText',
   props: {text: {type: String, default: ''}},
-  computed: {parts() { return highlightNumbers(this.text) }},
+  computed: {parts() { return highlightNumbers(stripOntologyCodes(this.text)) }},
   template: `<template v-for="(part, index) in parts" :key="index"><span v-if="part.num" class="stage-risk-analysis__num">{{ part.text }}</span><template v-else>{{ part.text }}</template></template>`,
+})
+
+// Rule and SQL evidence of one risk or cause, collapsed under the row.
+const TraceDetails = Vue.defineComponent({
+  name: 'StageTraceDetails',
+  props: {trace: {type: Object, default: null}, count: {type: Number, default: 0},
+    durationText: {type: Function, required: true}, queryColumns: {type: Function, required: true},
+    cellText: {type: Function, required: true}},
+  template: `
+<details v-if="trace && (trace.rules.length || trace.sql.length)" class="stage-risk-analysis__trace">
+  <summary class="stage-risk-analysis__trace-summary">{{ count }} 条证据</summary>
+  <div class="stage-risk-analysis__trace-body">
+    <div class="stage-risk-analysis__trace-title">识别的规则</div>
+    <div v-for="rule in trace.rules" :key="rule.code" class="stage-risk-analysis__trace-line">
+      {{ rule.code }} {{ rule.name }} · {{ rule.status }}<template v-if="rule.ruleCode"> · 规则：{{ rule.ruleCode }} {{ rule.ruleName }}</template><template v-if="rule.ruleDescription"> · {{ rule.ruleDescription }}</template><template v-if="rule.ruleTrigger"> · 触发：{{ rule.ruleTrigger }}</template><template v-if="rule.condition"> · 成立条件：{{ rule.condition }}</template>
+    </div>
+    <template v-if="trace.sql.length">
+      <div class="stage-risk-analysis__trace-title">取数 SQL</div>
+      <details v-for="query in trace.sql" :key="query.executionId || query.label" class="stage-risk-analysis__trace-query">
+        <summary>{{ query.label }} · {{ query.status }} · {{ query.rowCount }} 行 · {{ durationText(query) }}</summary>
+        <div class="stage-risk-analysis__trace-meta">
+          <span>执行ID：{{ query.executionId || '—' }}</span>
+          <span>执行时间：{{ query.startedAt || '—' }}</span>
+          <span>耗时：{{ durationText(query) }}</span>
+          <span>数据源：{{ query.source || 'customer PostgreSQL' }} · {{ query.database || '—' }} / {{ query.schema || '—' }}<template v-if="query.host"> @ {{ query.host }}<template v-if="query.port">:{{ query.port }}</template></template></span>
+          <span>结果指纹：{{ (query.resultHash || '').slice(0,16) || '—' }}</span>
+          <span v-if="query.truncated">结果被截断（命中行数上限）</span>
+          <span v-else>未截断</span>
+        </div>
+        <pre>{{ query.sql }}</pre>
+        <div v-if="query.params && query.params.length" class="stage-risk-analysis__trace-params">参数：{{ JSON.stringify(query.params) }}</div>
+        <div v-if="query.aggregation" class="stage-risk-analysis__trace-note">汇总口径：{{ query.aggregation }}</div>
+        <div v-if="query.sampleRows && query.sampleRows.length" class="stage-risk-analysis__trace-sample">
+          <div class="stage-risk-analysis__trace-sample-head">
+            返回数据（{{ query.sampleRowCount }} / {{ query.rowCount }} 行<template v-if="query.sampleTruncated">，仅保存前 {{ query.sampleLimit }} 行</template>）
+          </div>
+          <div class="stage-risk-analysis__trace-table-wrap">
+            <table class="stage-risk-analysis__trace-table">
+              <thead><tr><th v-for="col in queryColumns(query)" :key="col">{{ col }}</th></tr></thead>
+              <tbody>
+                <tr v-for="(row, rowIndex) in query.sampleRows" :key="rowIndex">
+                  <td v-for="col in queryColumns(query)" :key="col">{{ cellText(row[col]) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div v-else-if="query.status === 'ok'" class="stage-risk-analysis__trace-note">该查询返回 0 行。</div>
+        <div v-if="query.error" class="stage-risk-analysis__trace-note stage-risk-analysis__trace-note--error">
+          错误：{{ query.error.code }}<template v-if="query.error.upstreamCode">（{{ query.error.upstreamCode }}）</template><template v-if="query.error.message"> · {{ query.error.message }}</template><template v-if="query.error.diagnosticId"> · 诊断ID {{ query.error.diagnosticId }}</template>
+        </div>
+      </details>
+    </template>
+  </div>
+</details>`,
 })
 
 export function cockpitApiBase() {
@@ -177,7 +232,7 @@ export function useInsight(props, emit) {
   const queryCatalog = computed(() => result.value?.queryCatalog || [])
   const recommendations = computed(() => result.value?.recommendations || [])
   const limitations = computed(() => result.value?.caliberNotes || result.value?.limitations || bundle.value.limitations || [])
-  const summary = computed(() => result.value?.businessSummary ?? result.value?.summary ?? '')
+  const summary = computed(() => stripOntologyCodes(result.value?.businessSummary ?? result.value?.summary ?? ''))
   // Each section opens with the model's summary of the items it displays.
   // Without one, the risk section keeps the card's overall summary.
   const sectionSummaries = computed(() => result.value?.sectionSummaries || {})
@@ -420,6 +475,7 @@ export function useInsight(props, emit) {
   }
 
   return {
+    plain: stripOntologyCodes,
     result,
     bundle,
     facts,
@@ -484,11 +540,14 @@ export function createStageRiskComponent(options = {}) {
   return Vue.defineComponent({
     name: options.name || 'StageRiskAnalysis',
     props: insightProps,
-    components: {InsightLoading, TaskOrderDialog, NumberText},
+    components: {InsightLoading, TaskOrderDialog, NumberText, TraceDetails},
     emits: ['retry'],
     setup(props, { emit }) {
       const insight = useInsight(props, emit)
       const displayStage = computed(() => insight.stageName.value || options.fallbackStage || '当前环节')
+      // A card may name its first section outright (共同分析 card) instead of
+      // "<环节>当前<风险/问题>判断".
+      const headTitle = options.headTitle || ''
       const taskApiBase = computed(() => String(props.slotProps?.apiBase || cockpitApiBase()).replace(/\/$/, ''))
       const taskIdentityId = computed(() => {
         const supplied = Number(props.slotProps?.identityId)
@@ -504,6 +563,39 @@ export function createStageRiskComponent(options = {}) {
       // the evidence footer.
       const showCauses = options.showCauses !== false
       const showRecommendations = options.showRecommendations !== false
+      // 商机获取 · 销售额口径明细: each risk lists its own causes (one risk → many
+      // causes; a cause shared by two risks is listed under both) instead of a
+      // separate 原因 section with "风险N—原因M" cross references.
+      const causesUnderRisks = Boolean(options.causesUnderRisks)
+      const causesByFinding = computed(() => {
+        const map = new Map()
+        for (const dimension of analysisDimensions.value) {
+          for (const id of new Set(dimension.findingIds || [])) {
+            if (!map.has(id)) map.set(id, [])
+            map.get(id).push(dimension)
+          }
+        }
+        return map
+      })
+      const causesFor = finding => causesByFinding.value.get(finding?.id) || []
+      // 商机获取（本体 1117 BR-V03～V05）：分类标题加“及根因分析”并加粗醒目、
+      // 不显示分类汇总行、根因默认展开、风险与根因证据暂时隐藏。
+      const groupTitleSuffix = options.groupTitleSuffix || ''
+      const showGroupSummaries = options.groupSummaries !== false
+      const causesOpen = Boolean(options.causesOpen)
+      const showEvidence = options.showEvidence !== false
+      // 销售额与出货量共同分析（BR-V01）：只显示商机、订单、发货三行各一句话。
+      const stageLinesMode = Boolean(options.stageLines)
+      const stageLines = computed(() => {
+        if (!stageLinesMode) return []
+        const given = insight.result.value?.stageLines
+        if (Array.isArray(given) && given.length) return given
+        const groups = insight.result.value?.riskGroups || []
+        return [['商机', '商机问题'], ['订单', '订单问题'], ['发货', '订未发问题']].map(([label, category]) => {
+          const group = groups.find(item => item.category === category)
+          return {label, text: group?.summary || `本期未发现${label}环节业务问题。`}
+        })
+      })
       const judgementGroups = computed(() => insight.judgementGroups.value
         .filter(group => group.kind === 'risks'
           || (group.kind === 'causes' && showCauses)
@@ -511,6 +603,18 @@ export function createStageRiskComponent(options = {}) {
         .map(group => (group.kind === 'risks' ? {...group, title: primaryLabel} : group)))
       const analysisDimensions = computed(() => riskDimensionLinks(
         props.analysis?.result?.analysisDimensions || [], insight.findings.value, primaryLabel))
+      const riskGroups = computed(() => {
+        const rows = insight.findings.value.map((finding, index) => ({finding, number: index + 1}))
+        const groups = insight.result.value?.riskGroups
+        if (!groups?.length) return [{category: '', rows}]
+        const byId = new Map(rows.map(row => [row.finding.id, row]))
+        return groups.map(group => ({
+          category: group.category,
+          summary: group.summary,
+          rows: group.findingIds.map(id => byId.get(id)).filter(Boolean),
+        })).filter(group => group.rows.length)
+      })
+      const metricStatus = {triggered: '触发风险', watch: '关注', clear: '无命中', unknown: '无法判定'}
       ensureTaskOrderStyle()
       const taskOrder = createTaskOrderController({
         analysisId, insight, apiBase: () => taskApiBase.value,
@@ -519,8 +623,11 @@ export function createStageRiskComponent(options = {}) {
       // The 共同问题 card opens with its overall summary (rule tally on the
       // ontology path, the whole-card summary on the older path).
       const showOverallSummary = Boolean(options.showOverallSummary)
-      return { ...insight, ...taskOrder, displayStage, primaryLabel, judgementGroups, analysisDimensions,
-               showOverallSummary, showSectionSummaries, showCauses, showRecommendations }
+      return { ...insight, ...taskOrder, displayStage, headTitle, primaryLabel, judgementGroups, analysisDimensions,
+               riskGroups, metricStatus, showOverallSummary, showSectionSummaries, showCauses, showRecommendations,
+               causesUnderRisks, causesFor, groupTitleSuffix, showGroupSummaries, causesOpen, showEvidence,
+               stageLinesMode, stageLines,
+               plain: stripOntologyCodes }
     },
     template: `
       <section class="stage-risk-analysis" aria-live="polite">
@@ -536,63 +643,43 @@ export function createStageRiskComponent(options = {}) {
           <article v-if="summary || findings.length" class="stage-risk-analysis__card stage-risk-analysis__card--risk stage-risk-analysis__panel">
             <div class="stage-risk-analysis__title">
               <span class="stage-risk-analysis__mark stage-risk-analysis__mark--risk">【{{ primaryLabel }}】</span>
-              {{ displayStage }}当前{{ primaryLabel }}判断
+              {{ headTitle || (displayStage + '当前' + primaryLabel + '判断') }}
             </div>
             <div v-if="showSectionSummaries && riskSummary" class="stage-risk-analysis__summary" :title="riskSummary"><number-text :text="riskSummary" /></div>
-            <div v-for="(finding,index) in findings" :key="finding.riskKey || finding.id" class="stage-risk-analysis__cause">
-              <span class="stage-risk-analysis__tag stage-risk-analysis__mark--risk">{{ primaryLabel }}{{ index+1 }}</span>
-              <div class="stage-risk-analysis__cause-text"><b><template v-if="finding.issueType">【{{ finding.issueType }}】</template>{{ finding.title }}</b><small v-if="finding.decidedBy" class="stage-risk-analysis__decided">（{{ finding.decidedBy === 'rule' ? '规则判定' : '模型判定' }}<template v-if="finding.riskLevel"> · {{ finding.riskLevel }}</template>）</small><template v-if="finding.description">——<number-text :text="finding.description" /></template>
-                <details v-if="traces[finding.id] && (traces[finding.id].rules.length || traces[finding.id].sql.length)" class="stage-risk-analysis__trace">
-                  <summary class="stage-risk-analysis__trace-summary">{{ distinctEvidenceCount(finding) }} 条证据</summary>
-                  <div class="stage-risk-analysis__trace-body">
-                    <div class="stage-risk-analysis__trace-title">识别的规则</div>
-                    <div v-for="rule in traces[finding.id].rules" :key="rule.code" class="stage-risk-analysis__trace-line">
-                      {{ rule.code }} {{ rule.name }} · {{ rule.status }}<template v-if="rule.ruleCode"> · 规则：{{ rule.ruleCode }} {{ rule.ruleName }}</template><template v-if="rule.ruleDescription"> · {{ rule.ruleDescription }}</template><template v-if="rule.ruleTrigger"> · 触发：{{ rule.ruleTrigger }}</template><template v-if="rule.condition"> · 成立条件：{{ rule.condition }}</template>
+            <div v-if="stageLinesMode" class="stage-risk-analysis__stage-lines">
+              <p v-for="line in stageLines" :key="line.label" class="stage-risk-analysis__stage-line"><b>{{ line.label }}</b>：<number-text :text="plain(line.text)" /></p>
+            </div>
+            <div v-for="group in (stageLinesMode ? [] : riskGroups)" :key="group.category">
+              <h4 v-if="group.category" :class="['stage-risk-analysis__risk-group', {'stage-risk-analysis__risk-group--strong': groupTitleSuffix}]">{{ group.category }}{{ groupTitleSuffix }}</h4>
+              <p v-if="showGroupSummaries && group.summary" class="stage-risk-analysis__risk-group-summary"><number-text :text="group.summary" /></p>
+              <div v-for="{finding, number} in group.rows" :key="finding.riskKey || finding.id" class="stage-risk-analysis__cause">
+              <span class="stage-risk-analysis__tag stage-risk-analysis__mark--risk">{{ primaryLabel }}{{ number }}</span>
+              <div class="stage-risk-analysis__cause-text"><b><template v-if="finding.issueType">【{{ plain(finding.issueType) }}】</template>{{ plain(finding.title) }}</b><small v-if="finding.decidedBy" class="stage-risk-analysis__decided">（{{ finding.decidedBy === 'rule' ? '规则判定' : '模型判定' }}<template v-if="finding.riskLevel"> · {{ finding.riskLevel }}</template>）</small><template v-if="finding.description">——<number-text :text="finding.description" /></template>
+                <ul v-if="finding.metricDetails?.length" class="stage-risk-analysis__metric-details" aria-label="阶段周期分档指标明细">
+                  <li v-for="metric in finding.metricDetails" :key="metric.code">
+                    <b>{{ metric.stage }}阶段</b> · {{ metric.band }}
+                    <template v-if="metric.count != null"> · <number-text :text="metric.count + ' 条'" /></template>
+                    · <number-text :text="metric.amountText || (metric.amount == null ? '预测金额待核实' : '预测金额 ' + Number(metric.amount).toFixed(2) + ' 亿元')" />
+                    · <number-text :text="metric.energyText || (metric.energy == null ? '预测电量待核实' : '预测电量 ' + Number(metric.energy).toFixed(2) + ' GWh')" />
+                  </li>
+                </ul>
+                <trace-details v-if="showEvidence" :trace="traces[finding.id]" :count="distinctEvidenceCount(finding)" :duration-text="durationText" :query-columns="queryColumns" :cell-text="cellText" />
+                <details v-if="causesUnderRisks && causesFor(finding).length" class="stage-risk-analysis__risk-causes" :open="causesOpen">
+                  <summary class="stage-risk-analysis__risk-causes-summary">根因</summary>
+                  <div v-for="(dimension, causeIndex) in causesFor(finding)" :key="dimension.id" class="stage-risk-analysis__cause stage-risk-analysis__risk-cause">
+                    <span class="stage-risk-analysis__tag stage-risk-analysis__tag--cause">根因</span>
+                    <div class="stage-risk-analysis__cause-text"><b>{{ dimension.title === dimension.stageLabel ? '' : plain(dimension.title) }}</b><small v-if="dimension.inferred && dimension.analysis !== 'ai'" class="stage-risk-analysis__decided">（模型推理 · 本体根因未命中，待核实）</small>——<number-text :text="dimension.description" />
+                      <trace-details v-if="showEvidence" :trace="traces[dimension.id]" :count="evidenceFor(dimension).length" :duration-text="durationText" :query-columns="queryColumns" :cell-text="cellText" />
                     </div>
-                    <template v-if="traces[finding.id].sql.length">
-                      <div class="stage-risk-analysis__trace-title">取数 SQL</div>
-                      <details v-for="query in traces[finding.id].sql" :key="query.executionId || query.label" class="stage-risk-analysis__trace-query">
-                        <summary>{{ query.label }} · {{ query.status }} · {{ query.rowCount }} 行 · {{ durationText(query) }}</summary>
-                        <div class="stage-risk-analysis__trace-meta">
-                          <span>执行ID：{{ query.executionId || '—' }}</span>
-                          <span>执行时间：{{ query.startedAt || '—' }}</span>
-                          <span>耗时：{{ durationText(query) }}</span>
-                          <span>数据源：{{ query.source || 'customer PostgreSQL' }} · {{ query.database || '—' }} / {{ query.schema || '—' }}<template v-if="query.host"> @ {{ query.host }}<template v-if="query.port">:{{ query.port }}</template></template></span>
-                          <span>结果指纹：{{ (query.resultHash || '').slice(0,16) || '—' }}</span>
-                          <span v-if="query.truncated">结果被截断（命中行数上限）</span>
-                          <span v-else>未截断</span>
-                        </div>
-                        <pre>{{ query.sql }}</pre>
-                        <div v-if="query.params && query.params.length" class="stage-risk-analysis__trace-params">参数：{{ JSON.stringify(query.params) }}</div>
-                        <div v-if="query.aggregation" class="stage-risk-analysis__trace-note">汇总口径：{{ query.aggregation }}</div>
-                        <div v-if="query.sampleRows && query.sampleRows.length" class="stage-risk-analysis__trace-sample">
-                          <div class="stage-risk-analysis__trace-sample-head">
-                            返回数据（{{ query.sampleRowCount }} / {{ query.rowCount }} 行<template v-if="query.sampleTruncated">，仅保存前 {{ query.sampleLimit }} 行</template>）
-                          </div>
-                          <div class="stage-risk-analysis__trace-table-wrap">
-                            <table class="stage-risk-analysis__trace-table">
-                              <thead><tr><th v-for="col in queryColumns(query)" :key="col">{{ col }}</th></tr></thead>
-                              <tbody>
-                                <tr v-for="(row, rowIndex) in query.sampleRows" :key="rowIndex">
-                                  <td v-for="col in queryColumns(query)" :key="col">{{ cellText(row[col]) }}</td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                        <div v-else-if="query.status === 'ok'" class="stage-risk-analysis__trace-note">该查询返回 0 行。</div>
-                        <div v-if="query.error" class="stage-risk-analysis__trace-note stage-risk-analysis__trace-note--error">
-                          错误：{{ query.error.code }}<template v-if="query.error.upstreamCode">（{{ query.error.upstreamCode }}）</template><template v-if="query.error.message"> · {{ query.error.message }}</template><template v-if="query.error.diagnosticId"> · 诊断ID {{ query.error.diagnosticId }}</template>
-                        </div>
-                      </details>
-                    </template>
                   </div>
                 </details>
+                <p v-else-if="causesUnderRisks && finding.causeNote" class="stage-risk-analysis__cause-meta stage-risk-analysis__risk-cause-note">根因：{{ plain(finding.causeNote) }}</p>
+              </div>
               </div>
             </div>
           </article>
 
-          <article v-if="showCauses && analysisDimensions.length" class="stage-risk-analysis__card stage-risk-analysis__card--cause stage-risk-analysis__panel">
+          <article v-if="showCauses && !causesUnderRisks && analysisDimensions.length" class="stage-risk-analysis__card stage-risk-analysis__card--cause stage-risk-analysis__panel">
             <div class="stage-risk-analysis__title">
               <span class="stage-risk-analysis__mark stage-risk-analysis__mark--cause">【原因】</span>
               按 {{ analysisDimensions.length }} 个业务环节展开原因分析
@@ -600,54 +687,9 @@ export function createStageRiskComponent(options = {}) {
             <div v-if="showSectionSummaries && causeSummary" class="stage-risk-analysis__summary" :title="causeSummary"><number-text :text="causeSummary" /></div>
             <div v-for="(dimension,index) in analysisDimensions" :key="dimension.id" class="stage-risk-analysis__cause">
               <span class="stage-risk-analysis__tag stage-risk-analysis__tag--cause">原因{{ index+1 }}</span>
-              <div class="stage-risk-analysis__cause-text"><b>【{{ dimension.stageLabel }}】{{ dimension.title === dimension.stageLabel ? '' : dimension.title }}</b><small v-if="dimension.inferred" class="stage-risk-analysis__decided">（模型推理 · 本体根因未命中，待核实）</small>——<number-text :text="dimension.description" /><small v-if="dimension.inferred && dimension.missingEvidence && dimension.missingEvidence.length" class="stage-risk-analysis__cause-meta">待补核实：{{ dimension.missingEvidence.join('；') }}</small>
+              <div class="stage-risk-analysis__cause-text"><b>【{{ dimension.stageLabel }}】{{ dimension.title === dimension.stageLabel ? '' : plain(dimension.title) }}</b><small v-if="dimension.inferred && dimension.analysis !== 'ai'" class="stage-risk-analysis__decided">（模型推理 · 本体根因未命中，待核实）</small>——<number-text :text="dimension.description" />
                 <small class="stage-risk-analysis__cause-meta">{{ dimension.riskLinks.map(link=>link.label).join('；') }}</small>
-                <details v-if="traces[dimension.id] && (traces[dimension.id].rules.length || traces[dimension.id].sql.length)" class="stage-risk-analysis__trace">
-                  <summary class="stage-risk-analysis__trace-summary">{{ evidenceFor(dimension).length }} 条证据</summary>
-                  <div class="stage-risk-analysis__trace-body">
-                    <div class="stage-risk-analysis__trace-title">识别的规则</div>
-                    <div v-for="rule in traces[dimension.id].rules" :key="rule.code" class="stage-risk-analysis__trace-line">
-                      {{ rule.code }} {{ rule.name }} · {{ rule.status }}<template v-if="rule.ruleCode"> · 规则：{{ rule.ruleCode }} {{ rule.ruleName }}</template><template v-if="rule.ruleDescription"> · {{ rule.ruleDescription }}</template><template v-if="rule.ruleTrigger"> · 触发：{{ rule.ruleTrigger }}</template><template v-if="rule.condition"> · 成立条件：{{ rule.condition }}</template>
-                    </div>
-                    <template v-if="traces[dimension.id].sql.length">
-                      <div class="stage-risk-analysis__trace-title">取数 SQL</div>
-                      <details v-for="query in traces[dimension.id].sql" :key="query.executionId || query.label" class="stage-risk-analysis__trace-query">
-                        <summary>{{ query.label }} · {{ query.status }} · {{ query.rowCount }} 行 · {{ durationText(query) }}</summary>
-                        <div class="stage-risk-analysis__trace-meta">
-                          <span>执行ID：{{ query.executionId || '—' }}</span>
-                          <span>执行时间：{{ query.startedAt || '—' }}</span>
-                          <span>耗时：{{ durationText(query) }}</span>
-                          <span>数据源：{{ query.source || 'customer PostgreSQL' }} · {{ query.database || '—' }} / {{ query.schema || '—' }}<template v-if="query.host"> @ {{ query.host }}<template v-if="query.port">:{{ query.port }}</template></template></span>
-                          <span>结果指纹：{{ (query.resultHash || '').slice(0,16) || '—' }}</span>
-                          <span v-if="query.truncated">结果被截断（命中行数上限）</span>
-                          <span v-else>未截断</span>
-                        </div>
-                        <pre>{{ query.sql }}</pre>
-                        <div v-if="query.params && query.params.length" class="stage-risk-analysis__trace-params">参数：{{ JSON.stringify(query.params) }}</div>
-                        <div v-if="query.aggregation" class="stage-risk-analysis__trace-note">汇总口径：{{ query.aggregation }}</div>
-                        <div v-if="query.sampleRows && query.sampleRows.length" class="stage-risk-analysis__trace-sample">
-                          <div class="stage-risk-analysis__trace-sample-head">
-                            返回数据（{{ query.sampleRowCount }} / {{ query.rowCount }} 行<template v-if="query.sampleTruncated">，仅保存前 {{ query.sampleLimit }} 行</template>）
-                          </div>
-                          <div class="stage-risk-analysis__trace-table-wrap">
-                            <table class="stage-risk-analysis__trace-table">
-                              <thead><tr><th v-for="col in queryColumns(query)" :key="col">{{ col }}</th></tr></thead>
-                              <tbody>
-                                <tr v-for="(row, rowIndex) in query.sampleRows" :key="rowIndex">
-                                  <td v-for="col in queryColumns(query)" :key="col">{{ cellText(row[col]) }}</td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                        <div v-else-if="query.status === 'ok'" class="stage-risk-analysis__trace-note">该查询返回 0 行。</div>
-                        <div v-if="query.error" class="stage-risk-analysis__trace-note stage-risk-analysis__trace-note--error">
-                          错误：{{ query.error.code }}<template v-if="query.error.upstreamCode">（{{ query.error.upstreamCode }}）</template><template v-if="query.error.message"> · {{ query.error.message }}</template><template v-if="query.error.diagnosticId"> · 诊断ID {{ query.error.diagnosticId }}</template>
-                        </div>
-                      </details>
-                    </template>
-                  </div>
-                </details>
+                <trace-details :trace="traces[dimension.id]" :count="evidenceFor(dimension).length" :duration-text="durationText" :query-columns="queryColumns" :cell-text="cellText" />
               </div>
             </div>
           </article>
@@ -688,7 +730,7 @@ export function createStageRiskComponent(options = {}) {
           </article>
             <details class="stage-risk-analysis__foot">
               <summary>数据范围、验收与 {{ limitations.length }} 项限制</summary>
-            <div v-for="(item, index) in openRecommendations" :key="'accept-' + item.id" class="stage-risk-analysis__acceptance">
+            <div v-for="(item, index) in (showRecommendations ? openRecommendations : [])" :key="'accept-' + item.id" class="stage-risk-analysis__acceptance">
                 建议 {{ index + 1 }} 验收：<number-text :text="item.acceptance" /><template v-if="hasRecommendationDetail(item)">；补充：<number-text :text="recommendationDetail(item)" /></template>
               </div>
               <a v-if="evidenceLink" :href="evidenceLink" target="_blank" rel="noopener" class="insight-evidence-link">查看完整证据</a>

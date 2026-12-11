@@ -9,9 +9,11 @@ tools so local Excel and remote ontology backends can share the same tools.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
+from collections import deque
 from typing import Any, Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -24,6 +26,17 @@ from urllib.request import ProxyHandler, Request, build_opener
 #: caller sees 502s or 30-second timeouts while ``curl`` succeeds.  Build one
 #: proxy-free opener for every request instead of mutating process-wide env.
 _ONTOLOGY_OPENER = build_opener(ProxyHandler({}))
+
+logger = logging.getLogger(__name__)
+
+#: Recent failed platform calls, surfaced by GET /api/ontology/last-errors so a
+#: 500 can be matched with the platform's own request log.
+_RECENT_ERRORS: "deque[dict[str, Any]]" = deque(maxlen=30)
+
+
+def recent_errors() -> list[dict[str, Any]]:
+    return list(_RECENT_ERRORS)
+
 
 
 def _rows_of(value: Any) -> list[dict[str, Any]]:
@@ -105,6 +118,11 @@ def _repository_fields(row: dict[str, Any]) -> dict[str, Any]:
 class OntologyApiError(RuntimeError):
     """A transport or business-level error returned by the ontology API."""
 
+    def __init__(self, message: str, *, status: Optional[int] = None) -> None:
+        super().__init__(message)
+        # HTTP status when the API answered; None for transport failures.
+        self.status = status
+
 
 def _query_scalar(value: Any) -> Any:
     """Unwrap scalar values returned by different script-query versions."""
@@ -141,8 +159,10 @@ class RemoteOntologyClient:
         self._graph_neighborhood_cache: dict[tuple[str, str, int, int, int], tuple[float, dict[str, Any]]] = {}
         if not self.base_url:
             raise ValueError("ONTOLOGY_BASE_URL is required for the remote ontology backend")
-        if not self.repository_id:
-            raise ValueError("ONTOLOGY_REPOSITORY_ID is required for the remote ontology backend")
+        # An empty repository id is allowed so the catalog can choose one at
+        # startup: deployments must not need ONTOLOGY_REPOSITORY_ID pre-set.
+        self._dialects: dict[str, str] = {}
+        self._meta_elements_cache: Optional[tuple[float, list[dict[str, Any]]]] = None
 
     @classmethod
     def from_env(cls) -> "RemoteOntologyClient":
@@ -158,6 +178,123 @@ class RemoteOntologyClient:
             namespace=os.environ.get("ONTOLOGY_NAMESPACE", ""),
             timeout=max(1.0, min(timeout, 120.0)),
         )
+
+    def relation_graph(self, codes: list[str], *, limit: int = 3000) -> list[dict[str, Any]]:
+        """Read relations among the given element codes through the platform API.
+
+        Uses the platform's opencypher meta query (same contract the backend
+        documented), never a self-built SQL statement.
+        """
+        wanted = [str(code).strip() for code in codes if str(code).strip()]
+        if not wanted:
+            return []
+        script = (
+            "MATCH (s)-[r]->(t) WHERE s.code IN $codes OR t.code IN $codes "
+            "RETURN s.code AS sourceCode, type(r) AS relationType, "
+            "properties(r) AS relationProperties, t.code AS targetCode LIMIT " + str(int(limit))
+        )
+        payload = self._request("POST", "/api/v1/analysis/meta/query", body={
+            "analysisConfig": {
+                "language": "opencypher",
+                "sql": script,
+                "paramsList": [{"codes": wanted}],
+            },
+            "commonConfig": {},
+        })
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            return []
+        result = data.get("result") if isinstance(data.get("result"), dict) else {}
+        rows = result.get("rows")
+        if not isinstance(rows, list):
+            rows = data.get("rows")
+        return [row for row in rows or [] if isinstance(row, dict)]
+
+    def discover_repository(
+        self, catalog: Optional[list[dict[str, Any]]] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Choose a usable repository from the platform catalog.
+
+        The configured id wins only when it exists and is fully bound; otherwise
+        the first fully bound repository is used, so a stale or missing
+        ``ONTOLOGY_REPOSITORY_ID`` never blocks reading the catalog. Returns
+        None when nothing in the catalog carries namespace + Doris database.
+        """
+        if catalog is None:
+            listing = self.list_repositories(page=1, size=100)
+            catalog = listing.get("items") if isinstance(listing, dict) else None
+        items = [item for item in (catalog or []) if isinstance(item, dict)]
+
+        def usable(item: dict[str, Any]) -> bool:
+            return bool(str(item.get("namespace") or item.get("namespaceCode") or "").strip()) and bool(
+                str(item.get("dorisDatabase") or item.get("currentDatabase") or "").strip()
+            )
+
+        chosen = next(
+            (item for item in items
+             if str(item.get("id") or "") == self.repository_id and usable(item)),
+            None,
+        )
+        if chosen is None:
+            chosen = next((item for item in items if usable(item)), None)
+        if chosen is None:
+            return None
+        self.repository_id = str(chosen["id"])
+        namespace = str(chosen.get("namespace") or chosen.get("namespaceCode") or "").strip()
+        if namespace:
+            self.namespace = namespace
+        return chosen
+
+    def _request_fallback(
+        self,
+        family: str,
+        attempts: list[tuple[str, str, dict[str, Any]]],
+    ) -> dict[str, Any]:
+        """Try the documented dialects in order; skip routes answering 404.
+
+        Gateways differ in which analysis routes they expose (pdt exposes the
+        legacy ``/agent/scriptQuery`` while demo2 serves ``/api/v1/analysis``),
+        so the working route is discovered once per client and reused.
+        """
+        preferred = self._dialects.get(family)
+        ordered = sorted(attempts, key=lambda item: 0 if item[1] == preferred else 1)
+        attempted: list[str] = []
+        first_error: Optional[OntologyApiError] = None
+        for method, path, kwargs in ordered:
+            attempted.append(path)
+            try:
+                payload = self._request(method, path, **kwargs)
+            except OntologyApiError as exc:
+                if exc.status == 404:
+                    first_error = first_error or exc
+                    continue
+                raise
+            self._dialects[family] = path
+            return payload
+        raise OntologyApiError(
+            "本体服务没有可用的分析查询路由（已尝试 "
+            + "、".join(attempted)
+            + "）；需要平台开启新版 MAL 或旧版 scriptQuery 路由："
+            + (str(first_error) if first_error else "全部返回 404"),
+            status=404,
+        )
+
+    def list_meta_elements(self, *, enabled: bool = True) -> list[dict[str, Any]]:
+        """Element types exposed by the platform meta-model.
+
+        ``GET /manual/modeling/meta-elements`` returns
+        ``{code,label,name,pgTableName,graphObjectType}``; the app uses it to
+        discover new ontology types instead of only the hard-coded candidates.
+        """
+        now = time.monotonic()
+        if self._meta_elements_cache and now - self._meta_elements_cache[0] <= self.cache_ttl:
+            return self._meta_elements_cache[1]
+        payload = self._request("GET", "/manual/modeling/meta-elements",
+                                query={"enabled": "true"} if enabled else None)
+        data = payload.get("data")
+        items = [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+        self._meta_elements_cache = (now, items)
+        return items
 
     def _request(
         self,
@@ -192,7 +329,28 @@ class RemoteOntologyClient:
                 raw = response.read().decode("utf-8", errors="replace")
         except HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:1000]
-            raise OntologyApiError(f"HTTP {e.code} from {path}: {detail}") from e
+            request_id = (
+                e.headers.get("X-Request-Id")
+                or e.headers.get("x-request-id")
+                or e.headers.get("X-Trace-Id")
+                or ""
+            )
+            _RECENT_ERRORS.append({
+                "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "method": method.upper(),
+                "path": path,
+                "repository": self.repository_id,
+                "status": e.code,
+                "request_id": request_id,
+                "body": detail[:500],
+            })
+            logger.warning(
+                "ontology API %s %s -> %s request_id=%s body=%s",
+                method.upper(), path, e.code, request_id or "-", detail[:300],
+            )
+            raise OntologyApiError(
+                f"HTTP {e.code} from {path}: {detail}", status=e.code,
+            ) from e
         except URLError as e:
             raise OntologyApiError(f"无法连接本体服务 {self.base_url}: {e.reason}") from e
         except TimeoutError as e:
@@ -272,6 +430,18 @@ class RemoteOntologyClient:
         if not rows:
             return {"found": False, "objectInfo": None}
         return {"found": True, "objectInfo": self._object_info_of(rows[0])}
+
+    def find_by_code(self, type_name: str, code: str, *, limit: int = 5) -> list[dict[str, Any]]:
+        """Read one element by its authoritative code (meta query, no client SQL)."""
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", type_name or ""):
+            return []
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", code or ""):
+            return []
+        sql = f"SELECT FROM {type_name} WHERE code = '{code}' LIMIT {max(1, min(int(limit), 50))}"
+        payload = self.script_query("sql", sql)
+        results = payload.get("results")
+        rows = results[0].get("rows") if isinstance(results, list) and results else []
+        return [row for row in rows or [] if isinstance(row, dict)]
 
     def find_related(self, type_name: str, code: str, depth: int = 2) -> dict[str, Any]:
         query = {"type": type_name, "code": code, "depth": max(1, min(int(depth), 5))}
@@ -382,7 +552,7 @@ class RemoteOntologyClient:
                 f"LIMIT {safe_objects}"
             )
             vertex_data = self.script_query(
-                "opencypher", vertex_script, [["code", normalized_code]],
+                "opencypher", vertex_script, [{"code": normalized_code}],
             )
             for result in vertex_data.get("results") or []:
                 for row in result.get("rows") or []:
@@ -412,7 +582,7 @@ class RemoteOntologyClient:
                 f"LIMIT {safe_relations}"
             )
             try:
-                edge_data = self.script_query("opencypher", script, [["codes", codes]])
+                edge_data = self.script_query("opencypher", script, [{"codes": codes}])
                 for result in edge_data.get("results") or []:
                     for row in result.get("rows") or []:
                         if isinstance(row, dict):
@@ -485,7 +655,7 @@ class RemoteOntologyClient:
         return rows[:safe_limit]
 
     def script_query(
-        self, language: str, script: str, params_list: Optional[list[list[Any]]] = None
+        self, language: str, script: str, params_list: Optional[list[dict[str, Any]]] = None
     ) -> dict[str, Any]:
         analysis_config: dict[str, Any] = {"language": language, "sql": script}
         if params_list is not None:
@@ -493,11 +663,12 @@ class RemoteOntologyClient:
         legacy_body: dict[str, Any] = {"language": language, "script": script}
         if params_list is not None:
             legacy_body["paramsList"] = params_list
-        payload = self._dual_request([
+        payload = self._request_fallback("meta", [
             ("POST", "/api/v1/analysis/meta/query", {
                 "body": {"analysisConfig": analysis_config, "commonConfig": {}},
             }),
             ("POST", "/agent/ontology/scriptQuery", {"body": legacy_body}),
+            ("POST", "/agent/scriptQuery", {"body": legacy_body}),
         ])
         data = payload.get("data")
         if not isinstance(data, dict):
@@ -508,20 +679,32 @@ class RemoteOntologyClient:
         return {"results": [{"rows": rows, "columns": columns}]}
 
     def metadata_query(self, analysis_config: dict[str, Any], common_config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-        payload = self._request(
-            "POST",
-            "/api/v1/analysis/meta/query",
-            body={"analysisConfig": analysis_config, "commonConfig": common_config or {}},
-        )
+        payload = self._request_fallback("meta", [
+            ("POST", "/api/v1/analysis/meta/query", {
+                "body": {"analysisConfig": analysis_config, "commonConfig": common_config or {}},
+            }),
+            ("POST", "/agent/ontology/scriptQuery", {
+                "body": {"language": analysis_config.get("language", "sql"),
+                         "script": analysis_config.get("sql", "")},
+            }),
+            ("POST", "/agent/scriptQuery", {
+                "body": {"language": analysis_config.get("language", "sql"),
+                         "script": analysis_config.get("sql", "")},
+            }),
+        ])
         return payload.get("data") or {}
 
     def data_query(self, analysis_config: dict[str, Any], common_config: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Execute a semantic metric/dimension query through the MAL API."""
-        payload = self._request(
-            "POST",
-            "/api/v1/analysis/data/query",
-            body={"analysisConfig": analysis_config, "commonConfig": common_config or {}},
-        )
+        payload = self._request_fallback("data", [
+            ("POST", "/api/v1/analysis/data/query", {
+                "body": {"analysisConfig": analysis_config, "commonConfig": common_config or {}},
+            }),
+            ("POST", "/agent/doris/query", {
+                "body": {"sql": analysis_config.get("sql", ""),
+                         "analysisConfig": analysis_config},
+            }),
+        ])
         return payload.get("data") or {}
 
     def repository_info(self) -> dict[str, Any]:

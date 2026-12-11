@@ -23,7 +23,7 @@ ontology-vMAJOR.MINOR.PATCH
 - 目前处于 `ontology-v0.x` 快速迭代阶段，当前正式版本保持为：
 
 ```text
-ontology-v0.1.14
+ontology-v0.1.16
 ```
 
 ### 与包管理清单的关系（两处强制例外）

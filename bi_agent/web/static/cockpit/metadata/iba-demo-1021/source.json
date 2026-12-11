@@ -29,11 +29,11 @@
   "files": [
     {
       "file": "components.json",
-      "sha256": "6d2793d414c20d05443d8ba02c153bce8009fe4ea62a3f59d8091cbfd9225052"
+      "sha256": "85bc55865d6a3f26eac6fed34c4f2e7a00756ed258c065eaea182858e97f1d0e"
     },
     {
       "file": "template-registry.json",
-      "sha256": "a84861324df5c17ccdd0920e73a906650c5adae28c225ac18791696e3ce4bf8a"
+      "sha256": "4cd743e95da244b5a8af3c15656958acc30c7c5253a2e2ed048c0dad4feaadaf"
     },
     {
       "file": "insights.js",

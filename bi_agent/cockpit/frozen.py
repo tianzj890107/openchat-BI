@@ -327,7 +327,13 @@ class FrozenAnnualService:
         # A page-wide refresh keeps the shared stage targets.  Independent
         # cards join only when the user targets them or they are visible.
         candidates += [_item_key(s) for s in registry.values() if s['page']==page]
-        return list(dict.fromkeys(candidates + list(STAGES)))
+        order = list(dict.fromkeys(candidates + list(STAGES)))
+        # The 共同分析 card reads the 商机获取 card's published categories, so
+        # when both run in one round the 商机获取 card publishes first.
+        if 'opportunity-risk' in order and order.index('opportunity-risk') > order.index('combined'):
+            order.remove('opportunity-risk')
+            order.insert(order.index('combined'), 'opportunity-risk')
+        return order
 
     def _progress(self):
         self.store.progress(runId=self.round_id,activeStage=self.active, pendingStages=list(self.pending),
@@ -900,8 +906,25 @@ def _sales_shipment_ontology_enabled():
     return os.getenv('COCKPIT_SALES_SHIPMENT_ONTOLOGY_ENABLED', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
 
 
-def recompute_from_router(app, cwd):
-    """Reuse the registered main-service executor; never add another LLM route."""
+def _published_for_period(published, key, period):
+    """Another card's last published item, only when it is for the same period."""
+    if published is None:
+        return None
+    try:
+        item = published(key)
+    except Exception:  # noqa: BLE001 - a missing upstream card never fails this one
+        return None
+    if not isinstance(item, dict) or str((item.get('context') or {}).get('period') or '') != str(period):
+        return None
+    return item
+
+
+def recompute_from_router(app, cwd, published=None):
+    """Reuse the registered main-service executor; never add another LLM route.
+
+    ``published(key)`` returns the last published item of another card (the
+    customer store); the 共同分析 card reads the 商机获取 card through it.
+    """
     from .ap_gateway import get_gateway
     from .refresh import RefreshManager
     from .store import Store
@@ -936,16 +959,15 @@ def recompute_from_router(app, cwd):
 
         def run_slot(self, period, stage):
             item = self._analyse_slot(period, stage)
-            if stage in SECTION_SUMMARY_STAGES:
+            # The ontology 共同分析 card summarises each problem group instead
+            # (商机 / 订单 / 订未发问题), like the 商机获取 card.
+            grouped = stage == 'combined' and _sales_shipment_ontology_enabled()
+            if stage in SECTION_SUMMARY_STAGES and not grouped:
                 # The 销售额口径明细 cards open each section with a model
                 # summary of the items that section displays.
                 from .section_summary import with_section_summaries
-                role = ''
-                if stage == 'combined' and _sales_shipment_ontology_enabled():
-                    from .sales_shipment import summary_role
-                    role = summary_role()
                 item = with_section_summaries(item, stage_name=STAGE_LABELS.get(stage, stage),
-                                              progress=self._progress_callback, role=role)
+                                              progress=self._progress_callback)
             return item
 
         def _analyse_slot(self, period, stage):
@@ -961,12 +983,20 @@ def recompute_from_router(app, cwd):
                     return record_query_failure(diagnostic_store, identity=1, stage='combined',
                                                 **_diagnostic_fields(entry))
 
+                from .section_summary import enabled as summaries_enabled, summarize_risk_groups
+
+                def summarize_combined(groups):
+                    return summarize_risk_groups(groups, card='销售额与出货量共同分析', label='问题')
+
                 return build_sales_shipment(period, judge=item_judge if enabled else None,
                                             progress=self._progress_callback,
-                                            diagnostic_reporter=report_combined)
+                                            diagnostic_reporter=report_combined,
+                                            summarize_groups=summarize_combined if enabled and summaries_enabled() else None,
+                                            upstream=_published_for_period(published, 'opportunity-risk', period))
             if stage == 'opportunity-risk':
                 from .opportunity_v2 import build_card, default_ap_supplement
                 from .opportunity_judgement import default_item_judge, semantic_rewriter
+                from .section_summary import enabled as summaries_enabled, summarize_risk_groups
                 from .store import Store
                 enabled = os.getenv('COCKPIT_OPPORTUNITY_V2_MODEL_ENABLED', '1').strip().lower() not in {'0', 'false', 'no', 'off'}
                 supplement_enabled = os.getenv('COCKPIT_OPPORTUNITY_V2_AP_SUPPLEMENT', '0').strip().lower() in {'1', 'true', 'yes', 'on'}
@@ -981,7 +1011,8 @@ def recompute_from_router(app, cwd):
                                   supplement=default_ap_supplement if supplement_enabled else None,
                                   progress=self._progress_callback,
                                   diagnostic_reporter=report_diagnostic,
-                                  semantic=semantic_rewriter if (enabled and semantic) else None)
+                                  semantic=semantic_rewriter if (enabled and semantic) else None,
+                                  summarize_groups=summarize_risk_groups if enabled and summaries_enabled() else None)
             return self.run_stage(period, stage)
 
         def run_stage(self, period, stage):

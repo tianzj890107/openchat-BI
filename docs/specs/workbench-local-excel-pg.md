@@ -20,7 +20,7 @@
 - `WORKBENCH_PG_CONNECT_TIMEOUT`、`WORKBENCH_PG_STATEMENT_TIMEOUT_MS`。
 - `WORKBENCH_PG_ONTOLOGY_SCHEMA_ALIAS`：可选的明确schema前缀映射，只作用于新建本地本体副本，不改写原Excel或其他会话。
 
-配置缺少、Excel越出项目目录或不存在时，不出现可选项；显式请求时返回错误，不回退到SQLite／Doris。环境变量变更需要重新启动服务；已创建的SQL执行器保留当时的PG连接配置。
+配置完整且 Excel 存在时才列出 PostgreSQL。Excel 可位于项目目录，或发布目录中受管的 `dataset-local`、`dataset/spreadsheets` 共享目录。超出受管目录的文件链接不可选。环境变量变更需要重新启动服务；已创建的 SQL 执行器保留当时的 PostgreSQL 连接配置。
 
 ## 实现
 
