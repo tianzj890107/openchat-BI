@@ -1498,7 +1498,7 @@ def _render_agentkit_assistant_index(surface: Literal["assistant", "sessions"] =
     root = APP_ROOT_PATH
     js = f"{root}/static/vendor/agentkit/workbench-assistant.js?v={_assistant_asset_version('workbench-assistant.js')}"
     css = f"{root}/static/vendor/agentkit/workbench-assistant.css?v={_assistant_asset_version('workbench-assistant.css')}"
-    title = "储小策会话" if surface == "sessions" else "储小策智能助手"
+    title = "储小策对话" if surface == "sessions" else "储小策智能助手"
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>

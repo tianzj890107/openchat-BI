@@ -1,7 +1,6 @@
 import {withBasePath} from "./api.js";
 
 export const assistantHome = () => withBasePath("cockpit/overview");
-export const assistantPage = () => withBasePath("cockpit/assistant");
 
 const LAST_SESSION = "chuxiaoce.assistant.session";
 

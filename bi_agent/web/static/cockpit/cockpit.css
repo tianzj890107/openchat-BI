@@ -210,16 +210,16 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 .stage-risk-analysis__judgement>summary{font-weight:600;color:var(--cockpit-text)}
 
 /* 储小策独立助手入口和驾驶舱首页会话组件 */
-:root{--cockpit-assistant-w:244px}
+:root{--cockpit-assistant-w:clamp(320px,29vw,420px)}
 .cockpit-assistant-fab{position:fixed;right:24px;bottom:24px;z-index:1002;display:inline-flex;align-items:center;gap:10px;height:46px;padding:5px 18px 5px 6px;border:1px solid #4c9dff;border-radius:26px;background:linear-gradient(100deg,#0877ed,#1676e6);color:#fff;text-decoration:none;font-size:14px;font-weight:600;line-height:1;white-space:nowrap;box-shadow:0 3px 10px rgba(22,118,230,.17);cursor:pointer}
 .cockpit-assistant-fab__icon{display:flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:#fff;color:#4d86b8;font-size:13px;font-weight:700;box-shadow:0 1px 3px rgba(0,76,144,.13)}
 .cockpit-assistant-fab:hover{background:linear-gradient(100deg,#066bdb,#0c65cf);border-color:#1676e6;box-shadow:0 4px 14px rgba(22,118,230,.26)}
 .cockpit-assistant-fab:focus-visible{outline:2px solid var(--cockpit-primary);outline-offset:3px}
 .cockpit-assistant-sidebar{position:fixed;inset:0 auto 0 0;width:var(--cockpit-assistant-w);z-index:40;box-sizing:border-box;border-right:1px solid var(--cockpit-border,#e4e7ec);background:var(--cockpit-surface,#fff)}
 .cockpit-assistant-sidebar iframe{display:block;width:100%;height:100%;border:0}
-html.cockpit-with-assistant-sessions body{padding-left:var(--cockpit-assistant-w)}
+html.cockpit-with-assistant-conversation body{padding-left:var(--cockpit-assistant-w)}
 @media (max-width:900px){
   .cockpit-assistant-fab{right:16px;bottom:16px}
-  html.cockpit-with-assistant-sessions body{padding-left:0}
-  .cockpit-assistant-sidebar{position:static;width:100%;height:220px;border-right:0;border-bottom:1px solid var(--cockpit-border,#e4e7ec)}
+  html.cockpit-with-assistant-conversation body{padding-left:0}
+  .cockpit-assistant-sidebar{position:static;width:100%;height:clamp(380px,60dvh,540px);border-right:0;border-bottom:1px solid var(--cockpit-border,#e4e7ec)}
 }

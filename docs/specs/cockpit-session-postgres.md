@@ -5,7 +5,7 @@
 | 类型 | 入口 | 主存储 |
 | --- | --- | --- |
 | WorkBench | `/api/chat`、`/api/choice`、`/api/conversations` | 现有 WorkBench 会话链路 |
-| Cockpit | `/cockpit/assistant`、会话栏和 `/api/analysis360` 的聊天、澄清、历史入口 | `bi_agent_analysis360_sessions` |
+| Cockpit | `/cockpit/assistant`、嵌入式对话和 `/api/analysis360` 的聊天、澄清、历史入口 | `bi_agent_analysis360_sessions` |
 
 Cockpit 表复用会话 PostgreSQL 连接，以 `(tenant_id, user_id, session_id)` 定位记录，保存标题、归档时间、最后更新时间、前端回看快照及服务端续聊状态。列表、详情、归档、聊天及澄清使用同一归属条件。数据库不可用时接口返回可重试错误。
 
