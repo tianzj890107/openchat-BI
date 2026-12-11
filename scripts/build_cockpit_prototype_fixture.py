@@ -24,6 +24,19 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+from bi_agent.cockpit.component_contract import (
+    ANALYSIS_CARD_ID,
+    ANALYSIS_STORAGE_IDS,
+    CHILD_FIELDS,
+    CUSTOMER_FIELDS,
+    CUSTOMER_SUMMARIES,
+    INSIGHT_TEMPLATES,
+    adapt_component_data,
+)
+
 DOC = ROOT / "API/AI组件出入参定义.md"
 OUT = ROOT / "API/fixtures/cockpit-component-prototype.json"
 VIEWPOINTS = ("总裁视角", "产品部视角")
@@ -128,11 +141,14 @@ def units(text: str):
 
 
 def scope_key(request: dict) -> str:
-    return json.dumps({
+    scope = {
         "cardId": request["cardId"],
         "filters": sorted(json.dumps(item, sort_keys=True) for item in request.get("filters") or []),
         "viewpoint": request["viewpoint"]["value"],
-    }, sort_keys=True, ensure_ascii=False)
+    }
+    if request["cardId"] == ANALYSIS_CARD_ID:
+        scope["nodeId"] = (request.get("node") or {}).get("nodeId")
+    return json.dumps(scope, sort_keys=True, ensure_ascii=False)
 
 
 def check_component(component_type: str, data) -> str | None:
@@ -154,6 +170,24 @@ def check_component(component_type: str, data) -> str | None:
     return None
 
 
+def check_revised_contract(card_id: str, data: dict) -> str | None:
+    if templates := INSIGHT_TEMPLATES.get(card_id):
+        for item in data["items"]:
+            if not isinstance(item, dict) or item.get("id") not in templates:
+                return "风险洞察项缺少有效的 id"
+            if item.get("templateId") != templates[item["id"]]:
+                return f"{item['id']} 缺少或使用了错误的 templateId"
+    if card_id in CUSTOMER_SUMMARIES:
+        table = (data.get("datasets") or {}).get("table") or {}
+        fields = [slot["identifierCode"] for slot in table.get("slots", {}).get("tableFields", [])]
+        children = table.get("children", {}).get("slots", {}).get("tableFields", [])
+        if tuple(fields) != CUSTOMER_FIELDS or tuple(slot["identifierCode"] for slot in children) != CHILD_FIELDS:
+            return "客户主表或子表字段未对齐 MWh/万元契约"
+        if not isinstance(table.get("rows"), list):
+            return "客户表缺少 rows"
+    return None
+
+
 def build(text: str, prototype: dict):
     fixture = {"requests": [], "payloads": {}}
     errors, notes = [], []
@@ -162,14 +196,18 @@ def build(text: str, prototype: dict):
         return fixture, ["完整原型样例中存在重复查询范围"], notes
     seen: dict[str, str] = {}
     accepted = {}
+    payloads = dict(prototype["payloads"])
     for title, body in units(text):
         blocks = parse_blocks(body)
         requests = [block for _, block in blocks if "cardId" in block and block.get("success") is not True]
         responses = [block for _, block in blocks if block.get("success") is True]
         if not requests:
             continue
-        if len({request["cardId"] for request in requests}) != 1:
-            errors.append(f"{title}: 同一章节含多个 cardId，无法确认出参归属")
+        identities = {
+            (request["cardId"], (request.get("node") or {}).get("nodeId")) for request in requests
+        }
+        if len(identities) != 1:
+            errors.append(f"{title}: 同一章节含多个卡片或节点，无法确认出参归属")
             continue
         if len(requests) == 1 and len(responses) == 1 and SHARED_VIEWPOINTS in body:
             declared_view = (requests[0].get("viewpoint") or {}).get("value")
@@ -194,6 +232,9 @@ def build(text: str, prototype: dict):
             if viewpoint not in VIEWPOINTS:
                 errors.append(f"{title}: {card_id} 的 viewpoint={viewpoint!r} 不在 {VIEWPOINTS}")
                 continue
+            if card_id == ANALYSIS_CARD_ID and (request.get("node") or {}).get("nodeId") not in ANALYSIS_STORAGE_IDS:
+                errors.append(f"{title}: {card_id} 缺少有效的 node.nodeId")
+                continue
             key = scope_key(request)
             if key in seen:
                 errors.append(f"{title}: {card_id}/{viewpoint} 与 {seen[key]} 的查询范围重复")
@@ -213,18 +254,21 @@ def build(text: str, prototype: dict):
                 continue
             if not declared_type:
                 notes.append(f"{title}: {card_id}/{viewpoint} 使用完整原型定义的 {component_type}")
-            problem = check_component(component_type, response.get("data"))
+            problem = check_component(component_type, response.get("data")) or check_revised_contract(card_id, response["data"])
             if problem:
                 errors.append(f"{title}: {card_id}/{viewpoint} 出参结构不符：{problem}")
                 continue
-            problem = check_component(component_type, complete_payload["data"])
+            complete_data = adapt_component_data(card_id, complete_payload["data"])
+            problem = check_component(component_type, complete_data) or check_revised_contract(card_id, complete_data)
             if problem:
                 errors.append(f"{title}: {card_id}/{viewpoint} 完整原型结构不符：{problem}")
                 continue
-            if response["data"] != complete_payload["data"]:
+            if response["data"] != complete_data:
                 notes.append(f"{title}: {card_id}/{viewpoint} 保留完整原型出参")
+            payloads[payload_key] = {**complete_payload, "data": complete_data}
+            keys = ("cardId", "filters", "viewpoint", "node") if card_id == ANALYSIS_CARD_ID else ("cardId", "filters", "viewpoint")
             accepted[key] = {
-                "request": {name: request[name] for name in ("cardId", "filters", "viewpoint")},
+                "request": {name: request[name] for name in keys},
                 "payload": payload_key,
             }
 
@@ -234,7 +278,7 @@ def build(text: str, prototype: dict):
     fixture["requests"] = [accepted[key] for key in complete_cases if key in accepted]
     referenced = {case["payload"] for case in fixture["requests"]}
     fixture["payloads"] = {
-        key: payload for key, payload in prototype["payloads"].items() if key in referenced
+        key: payload for key, payload in payloads.items() if key in referenced
     }
     return fixture, errors, notes
 

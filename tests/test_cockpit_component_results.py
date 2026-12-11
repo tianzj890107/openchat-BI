@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from bi_agent.cockpit import component_results
+from bi_agent.cockpit.component_contract import ANALYSIS_CARD_ID, CHILD_FIELDS, CUSTOMER_FIELDS
 from bi_agent.cockpit.router import build_cockpit_router
 from bi_agent.web import conversation_pg
 from scripts.seed_cockpit_component_results import load_publications
@@ -33,7 +34,9 @@ def client(tmp_path):
 def test_fixture_covers_the_documented_component_contract():
     cases = PUBLICATIONS
     assert len(cases) == len({case.request.scope_key() for case in cases}) == 50
-    assert len({case.request.cardId for case in cases}) == 25
+    assert len({case.request.cardId for case in cases}) == 23
+    assert len({(case.request.cardId, case.request.node.nodeId if case.request.node else None)
+                for case in cases}) == 25
     assert {case.componentType for case in cases} == {
         "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table",
     }
@@ -45,7 +48,12 @@ def test_fixture_covers_the_documented_component_contract():
         rows = table["rows"]
         assert [row["客户"] for row in rows] == [f"S{number}" for number in range(1, 21)]
         assert len(rows[0]["商机列表"]) == 6
-        assert table["children"]["slots"]["tableFields"][0]["identifierCode"] == "商机 ID"
+        assert tuple(field["identifierCode"] for field in table["slots"]["tableFields"]) == CUSTOMER_FIELDS
+        assert tuple(field["identifierCode"] for field in table["children"]["slots"]["tableFields"]) == CHILD_FIELDS
+        assert rows[0]["覆盖率"]["value"] == pytest.approx(
+            100 * rows[0]["商机预测合计(MWh)"]["value"] / rows[0]["规划目标(MWh)"]["value"],
+        )
+        assert rows[0]["商机列表"][0]["本年预测电量（MWh）"]["unit"] == "MWh"
     no_opportunity = next(case for case in cases if case.request.cardId == "no-opportunity-summary")
     assert len(no_opportunity.data["datasets"]["table"]["rows"]) == 10
     details = [case for case in cases if case.componentType == "table"]
@@ -79,8 +87,8 @@ def test_plan_deviation_line_uses_prototype_amounts_and_injected_slots():
 
 
 def test_scope_uses_filter_values_and_excludes_display_metadata():
-    order = next(case for case in PUBLICATIONS if case.request.cardId == "order-analysis")
-    original = order.request.model_dump(mode="json")
+    average_price = next(case for case in PUBLICATIONS if case.request.cardId == "average-price-trend")
+    original = average_price.request.model_dump(mode="json")
     original["filters"].append({
         "identifierCode": "department",
         "operator": {"code": "EQ", "type": "STRING"},
@@ -112,6 +120,18 @@ def test_invalid_request_uses_component_error_envelope(client):
     request["cardId"] = PUBLICATIONS[0].request.cardId
     request["filters"][0]["value"] = ["2025-02-30", "2025-12-31"]
     assert client.post(API, json=request).status_code == 422
+
+
+@pytest.mark.parametrize("node", [None, {}, {"nodeId": "unknown"}, {"nodeId": 2109840325158682625}])
+def test_shared_analysis_card_requires_a_known_string_node_id(client, node):
+    case = next(case for case in PUBLICATIONS if case.request.cardId == ANALYSIS_CARD_ID)
+    request = case.request.model_dump(mode="json", exclude={"node"})
+    if node is not None:
+        request["node"] = node
+    response = client.post(API, json=request)
+    assert response.status_code == 422
+    assert response.json()["code"] == 10001
+    assert "node" in response.json()["message"]
 
 
 def test_unconfigured_database_returns_unavailable(client, monkeypatch):
@@ -161,8 +181,11 @@ def postgres(monkeypatch):
 def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres):
     assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 50
     for case in PUBLICATIONS:
-        request = case.request.model_dump(mode="json")
-        assert request.keys() == {"cardId", "filters", "viewpoint"}
+        request = case.request.model_dump(mode="json", exclude_none=True)
+        expected_keys = {"cardId", "filters", "viewpoint"}
+        if case.request.cardId == ANALYSIS_CARD_ID:
+            expected_keys.add("node")
+        assert request.keys() == expected_keys
         response = client.post(API, json=request)
         assert response.status_code == 200
         assert response.json() == {"success": True, "code": 200, "message": "ok", "data": case.data}
@@ -219,6 +242,104 @@ def test_postgres_reads_existing_results_with_the_new_request(client, postgres):
     request["filters"][0]["value"] = ["2025-01-01", "2025-12-31"]
     no_result = client.post(API, json=request)
     assert no_result.status_code == 200 and no_result.json()["code"] == 10003
+
+
+def test_postgres_matches_each_analysis_node_to_its_legacy_scope(client, postgres):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+
+    cases = {case.request.node.nodeId: case for case in PUBLICATIONS
+             if case.request.cardId == ANALYSIS_CARD_ID and case.request.viewpoint.value == "总裁视角"}
+    ids = [
+        ("2109840325158682625", "opportunity-analysis"),
+        ("2109840573998350338", "order-analysis"),
+        ("2109840696539136002", "delivery-analysis"),
+    ]
+    now = datetime.now(timezone.utc)
+    component_results.publish_components(postgres, [PUBLICATIONS[0]], dataset="prototype", published_at=now)
+    table = sql.Identifier(postgres.schema, component_results.TABLE)
+    with conversation_pg._connect(postgres) as conn, conn.cursor() as cursor:
+        for index, (node_id, alias) in enumerate(ids):
+            case = cases[node_id]
+            request = case.request.model_dump(mode="json", exclude_none=True)
+            if index == 1:
+                request["filters"] = _date_filter()
+            legacy = {**request, "cardId": alias}
+            legacy.pop("node")
+            scope = component_results.ComponentRequest.model_validate(legacy).scope_key()
+            assert component_results.ComponentRequest.model_validate(request).scope_key() == scope
+            cursor.execute(sql.SQL("""
+                INSERT INTO {} (dataset, scope_key, request, data, code, published_at)
+                VALUES ('prototype', %s, %s, %s, 0, %s)
+            """).format(table), (scope, Jsonb(legacy), Jsonb(case.data), now))
+
+    for node_id, alias in ids:
+        case = cases[node_id]
+        request = case.request.model_dump(mode="json", exclude_none=True)
+        response = client.post(API, json={**request, "filters": [], "node": {"nodeId": node_id}})
+        assert response.json()["data"] == case.data
+        response = client.post(API, json={**request, "cardId": alias, "filters": []})
+        assert response.json()["data"] == case.data
+
+    node_id, alias = ids[0]
+    case = cases[node_id]
+    legacy = component_results.ComponentPublication(
+        request={**case.request.model_dump(mode="json"), "cardId": alias},
+        componentType=case.componentType, data=case.data,
+    )
+    with pytest.raises(ValueError, match="重复组件范围"):
+        component_results.publish_components(postgres, [case, legacy], dataset="prototype")
+    assert component_results.publish_components(
+        postgres, [legacy], dataset="prototype", published_at=now + timedelta(seconds=1),
+    ) == 1
+    with conversation_pg._connect(postgres) as conn, conn.cursor() as cursor:
+        cursor.execute(sql.SQL("SELECT request FROM {} WHERE scope_key = %s").format(table),
+                       (case.request.scope_key(),))
+        request = cursor.fetchone()[0]
+        assert request["cardId"] == ANALYSIS_CARD_ID
+        assert request["node"]["nodeId"] == node_id
+
+
+def test_postgres_applies_new_fields_when_reading_previous_payloads(client, postgres):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+
+    cases = {case.request.cardId: case for case in PUBLICATIONS
+             if case.request.viewpoint.value == "总裁视角"}
+    old_growth = {"items": [{"id": "opportunity", "risk": "原增长风险"}]}
+    old_conversion = {"items": [{"id": "contract-sign", "risk": "原转化风险"}]}
+    old_customer = {"title": "AI 总结", "content": "目标 1.2 GWh", "datasets": {"table": {"rows": [{
+        "客户": "S1", "规划目标": "1.2GWh", "商机预测合计": "0.9GWh", "目标差距": "-0.3GWh",
+        "覆盖率 (已签／未签／总)": "19%／38%／57%",
+        "商机列表": [{"商机 ID": "old-opportunity", "电量": "0.25GWh", "预测金额": "0.01亿元"}],
+    }]}}}
+    now = datetime.now(timezone.utc)
+    component_results.publish_components(postgres, [PUBLICATIONS[0]], dataset="prototype", published_at=now)
+    table = sql.Identifier(postgres.schema, component_results.TABLE)
+    with conversation_pg._connect(postgres) as conn, conn.cursor() as cursor:
+        for card_id, data in (("growth-insight", old_growth), ("conversion-insight", old_conversion),
+                              ("strategic-customers-summary", old_customer)):
+            request = cases[card_id].request
+            cursor.execute(sql.SQL("""
+                INSERT INTO {} (dataset, scope_key, request, data, code, published_at)
+                VALUES ('prototype', %s, %s, %s, 0, %s)
+            """).format(table), (request.scope_key(), Jsonb(request.model_dump(mode="json")), Jsonb(data), now))
+
+    for card_id, original, template in (
+        ("growth-insight", old_growth, "2130853939575308289"),
+        ("conversion-insight", old_conversion, "2130912652461916161"),
+    ):
+        response = client.post(API, json=cases[card_id].request.model_dump(mode="json"))
+        assert response.json()["data"]["items"] == [{**original["items"][0], "templateId": template}]
+
+    response = client.post(API, json=cases["strategic-customers-summary"].request.model_dump(mode="json"))
+    data = response.json()["data"]
+    assert data["content"] == "目标 1,200 MWh"
+    row = data["datasets"]["table"]["rows"][0]
+    assert row["目标差距(MWh)"]["value"] == 300
+    assert row["覆盖率"] == {"value": 75, "unit": "%", "formatValue": "75.0"}
+    assert row["商机列表"][0]["商机 ID"] == "old-opportunity"
+    assert row["商机列表"][0]["本年预测金额（万元）"] == {"value": 100, "unit": "万元", "formatValue": "100"}
 
 
 def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, postgres, monkeypatch):
