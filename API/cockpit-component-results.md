@@ -64,7 +64,18 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 战略客户、重点客户和本年无预测继续通过原 `cardId` 一次返回总结及 `data.datasets.table`。主表的规划目标、签单和未签单预测、预测合计、目标差距、已下单、订单缺口均使用带 `(MWh)` 的字段名。覆盖率为预测合计相对规划目标的百分比，目标为零时显示 `—`。子表从主表行的 `商机列表` 读取，表头在 `table.children.slots.tableFields`，电量、金额字段分别为 `本年预测电量（MWh）`、`本年预测金额（万元）`。数值单元格提供 `value`、`unit` 和 `formatValue`，缺少数据的单元格显示 `—`。
 
-TOP5 订单明细随对应总结卡从 `data.datasets.table` 返回。商机转化风险明细表和商机流失风险明细表各自传自己的 `cardId`，从 `data.slots.tableFields` 和 `data.rows` 取表。
+商机转化风险明细表和商机流失风险明细表各自传自己的 `cardId`，从 `data.slots.tableFields` 和 `data.rows` 取表。
+
+### 2.10–2.12 结构变化堆叠图
+
+三张总结卡从 `data.datasets["stacked-bar"]` 返回堆叠图。横轴 `月份` 使用「截至1月」至「截至10月」格式。下列序列名同时用于 `slots.valueAxis[].identifierCode` 和 `rows` 中的字段名，数值单位均为 `%`。
+
+| 卡片 | 序列 |
+| --- | --- |
+| 产品结构变化 | 电芯、PACK、其他 |
+| 客户结构变化 | 战略客户、重点客户、一般客户 |
+| 总裁视角的区域结构变化 | 国内、海外 |
+| 产品部视角的销售部结构变化 | 运营商销售部、集成商销售部 |
 
 ### 响应状态
 
@@ -101,24 +112,27 @@ TOP5 订单明细随对应总结卡从 `data.datasets.table` 返回。商机转�
 | 产品结构变化 | `product-mix-summary` |
 | 客户结构变化 | `customer-mix-summary` |
 | 区域结构／销售部结构变化 | `regional-sales-mix-summary` |
-| 计划偏差分析（金额折线图） | `order-cancellation-change-trend` |
+| 计划偏差分析（金额折线图） | `plan-deviation` |
 | 预测偏差分析（电量透视表） | `plan-deviation-summary` |
 | 产能偏差分析 | `capacity-deviation-summary` |
-| 生产偏差分析 | `production-deviation-summary` |
-| TOP5 订单明细总结 | `top5-pending-orders-summary` |
+| 出货确认分析（未按计划出货 TOP10） | `recognition-unplanned-ship` |
 | 商机转化风险明细表 | `opportunity-conversion-details` |
 | 商机流失风险明细表 | `opportunity-loss-details` |
 | 增长风险洞察 | `growth-insight` |
 | 转化风险洞察 | `conversion-insight` |
 | 商机、订单、交付风险分析 | `opportunity-order-delivery-analysis`，各自传入 `node.nodeId` |
 
-联调数据覆盖 23 个 `cardId`，按节点展开后为 25 项业务场景，总裁与产品部两种视角合计 50 组请求。样例沿用 12 月 9 日两份原型的完整明细，并同步 12 月 11 日《AI组件出入参定义》标注的字段调整。
+联调数据覆盖 22 个 `cardId`，按节点展开后为 24 项业务场景，总裁与产品部两种视角合计 48 组请求。订单取消与变更电量占比、生产偏差、TOP5 订单明细和收入确认独立明细表已退出新版联调范围。
 
-运行 `python -m scripts.build_cockpit_prototype_fixture --check` 可用本地《AI组件出入参定义》校验 50 组入参与出参结构。生成器从[完整原型样例](fixtures/cockpit-component-prototype.json)取出参文案和明细，文档里的表格摘录用于说明字段。新增或调整联调卡片时，在完整原型样例中同步相应的视角、文案和数据。校验有错时，`--write` 和 `--out` 均停止输出。
+运行 `python -m scripts.build_cockpit_prototype_fixture --check` 可用本地《AI组件出入参定义》校验 48 组入参与出参结构。生成器从完整原型样例取出参文案和明细，文档里的表格摘录用于说明字段。新增或调整联调卡片时，在完整原型样例中同步相应的视角、文案和数据。校验有错时，`--write` 和 `--out` 均停止输出。[完整原型样例](fixtures/cockpit-component-prototype.json)
 
-### 计划偏差金额折线图
+### 2.18 出货确认分析
 
-收入确认风险下方的计划偏差分析沿用 `dataConfig.cardId: "order-cancellation-change-trend"`。总裁和产品部用现有年度筛选及 `viewpoint` 区分数据。AI 总结卡在 `baseConfig.aiFeedTargets[].targetComponentId` 填写目标折线图 ID，接口原稿记录的目标为 `line-wztfwwhu`。目标图使用 `type: "line"` 和 `dataConfig.sourceType: "inject"`。接口输出 `data.datasets.line`，以以下槽位绑定 `rows`。
+收入确认风险下的出货确认卡片传 `cardId: "recognition-unplanned-ship"`。一次返回 AI 总结和 `data.datasets.table`，包含按滞留天数降序排列的未按计划出货 TOP10。电量字段为 `计划出货电量（GWh）`，包含数字 `value`、`unit` 和 `formatValue`。滞留天数包含数字 `value` 和 `formatValue`。新版可读取同范围下先前以 `revenue-confirmation-summary` 发布的出货确认结果。
+
+### 2.19 计划偏差金额折线图
+
+收入确认风险下的计划偏差卡片传 `cardId: "plan-deviation"`。总裁和产品部用现有年度筛选及 `viewpoint` 区分数据。接口输出 `data.datasets.line`，以以下槽位绑定 `rows`。
 
 | 槽位 | `identifierCode` 和行字段 | 单位 |
 | --- | --- | --- |
@@ -126,7 +140,7 @@ TOP5 订单明细随对应总结卡从 `data.datasets.table` 返回。商机转�
 | `slots.valueAxis` 第一条 | `计划内减量` | 亿元 |
 | `slots.valueAxis` 第二条 | `计划外增量` | 亿元 |
 
-每个视角覆盖 1 至 10 月。金额单元格包含数值 `value`、单位 `unit` 和显示值 `formatValue`。计划内减量按金额大小绘制，总结来自对应视角的原型。电量预测偏差透视表继续通过 `plan-deviation-summary` 读取。收入确认风险的独立明细表需要补齐接口样例。
+每个联调视角覆盖 1 至 10 月。金额单元格包含数值 `value`、单位 `unit` 和显示值 `formatValue`。新版可读取同范围下先前以 `order-cancellation-change-trend` 发布的兼容金额结果。电量预测偏差透视表仍通过 2.14 的 `plan-deviation-summary` 读取。
 
 ### 夜间卡片生成和写库
 
@@ -135,7 +149,7 @@ TOP5 订单明细随对应总结卡从 `data.datasets.table` 返回。商机转�
 | V1.6 场景 | 首批发布项 |
 | --- | --- |
 | HOME-01 增长风险 | `growth-summary`、`growth-insight` |
-| DEL-02 收入确认 | `order-cancellation-change-trend`，以及待前端配置的 `revenue-confirmation-summary` |
+| DEL-02 收入确认 | `recognition-unplanned-ship`、`plan-deviation` |
 
 收入确认总结随 `data.datasets.table` 返回按滞留天数降序的未按计划出货 TOP10。统计全量未按计划出货订单及影响金额，明细只截取展示所需的前十项。金额计划偏差以月、型号和客户为粒度计算，月内的正负差额分别累加。计划偏差率的等级边界在本体中仍待确认，折线展示金额事实。
 

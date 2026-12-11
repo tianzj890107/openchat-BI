@@ -12,6 +12,21 @@ LEGACY_ANALYSIS_NODES = {
     "delivery-analysis": ("2109840696539136002", "交付"),
 }
 ANALYSIS_STORAGE_IDS = {node_id: card_id for card_id, (node_id, _) in LEGACY_ANALYSIS_NODES.items()}
+SHIPMENT_CONFIRMATION_CARD = "recognition-unplanned-ship"
+PLAN_DEVIATION_CARD = "plan-deviation"
+RENAMED_CARD_STORAGE_IDS = {
+    SHIPMENT_CONFIRMATION_CARD: "revenue-confirmation-summary",
+    PLAN_DEVIATION_CARD: "order-cancellation-change-trend",
+}
+PLAN_AMOUNT_FIELDS = ("计划内减量", "计划外增量")
+SHIPMENT_POWER_FIELD = "计划出货电量（GWh）"
+LEGACY_SHIPMENT_POWER_FIELD = "计划出货电量（MWh）"
+
+MIX_SERIES_RENAMES = {
+    "product-mix-summary": {},
+    "customer-mix-summary": {"战略": "战略客户", "重要": "重点客户", "一般": "一般客户"},
+    "regional-sales-mix-summary": {"国外": "海外"},
+}
 
 INSIGHT_TEMPLATES = {
     "growth-insight": {
@@ -64,7 +79,10 @@ def _value(value, default_unit: str, target_unit: str) -> Decimal | None:
     source_unit = match[2] or unit
     if source_unit == target_unit:
         return number
-    factor = {("GWh", "MWh"): 1000, ("亿元", "万元"): 10000, ("元", "万元"): Decimal("0.0001")}
+    factor = {
+        ("GWh", "MWh"): 1000, ("MWh", "GWh"): Decimal("0.001"),
+        ("亿元", "万元"): 10000, ("元", "万元"): Decimal("0.0001"),
+    }
     multiplier = factor.get((source_unit, target_unit))
     return number * multiplier if multiplier is not None else None
 
@@ -126,8 +144,70 @@ def _customer_content(content: str) -> str:
     return re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*GWh", scale, content).replace("尚无商机", "本年无预测")
 
 
+def _rename_slots(slots: list[dict], names: dict[str, str]) -> list[dict]:
+    return [
+        {**slot, "identifierCode": names[slot["identifierCode"]], "label": names[slot["identifierCode"]]}
+        if slot.get("identifierCode") in names else slot
+        for slot in slots
+    ]
+
+
+def _adapt_mix(data: dict, names: dict[str, str]) -> dict:
+    datasets = data.get("datasets", {})
+    chart = datasets.get("stacked-bar")
+    if not chart:
+        return data
+    rows = []
+    for original in chart["rows"]:
+        row = {names.get(key, key): value for key, value in original.items()}
+        month = row.get("月份")
+        if isinstance(month, str) and re.fullmatch(r"\d{1,2}月", month):
+            row["月份"] = "截至" + month
+        rows.append(row)
+    slots = chart["slots"]
+    return {**data, "datasets": {**datasets, "stacked-bar": {
+        **chart, "slots": {**slots, "valueAxis": _rename_slots(slots["valueAxis"], names)}, "rows": rows,
+    }}}
+
+
+def _adapt_shipment(data: dict) -> dict:
+    datasets = data.get("datasets", {})
+    table = datasets.get("table")
+    if not table:
+        return data
+    rows = []
+    for original in table["rows"]:
+        row = dict(original)
+        if LEGACY_SHIPMENT_POWER_FIELD in row:
+            power = _value(row.pop(LEGACY_SHIPMENT_POWER_FIELD), "MWh", "GWh")
+            row.setdefault(SHIPMENT_POWER_FIELD, _cell(power, "GWh"))
+        days = row.get("滞留天数")
+        if isinstance(days, int):
+            row["滞留天数"] = {"value": days, "formatValue": str(days)}
+        rows.append(row)
+    slots = table["slots"]
+    fields = _rename_slots(slots["tableFields"], {LEGACY_SHIPMENT_POWER_FIELD: SHIPMENT_POWER_FIELD})
+    return {**data, "datasets": {**datasets, "table": {**table, "slots": {**slots, "tableFields": fields}, "rows": rows}}}
+
+
+def is_amount_plan(data: dict) -> bool:
+    line = (data.get("datasets") or {}).get("line") or {}
+    series = (line.get("slots") or {}).get("valueAxis") or []
+    if tuple(slot.get("identifierCode") for slot in series) != PLAN_AMOUNT_FIELDS:
+        return False
+    rows = line.get("rows")
+    return isinstance(rows, list) and all(
+        isinstance(row.get(field), dict) and row[field].get("unit") == "亿元"
+        for row in rows for field in PLAN_AMOUNT_FIELDS
+    )
+
+
 def adapt_component_data(card_id: str, data: dict) -> dict:
     """Adapt earlier publications without changing their date/view or source rows."""
+    if card_id in MIX_SERIES_RENAMES:
+        return _adapt_mix(data, MIX_SERIES_RENAMES[card_id])
+    if card_id == SHIPMENT_CONFIRMATION_CARD:
+        return _adapt_shipment(data)
     if templates := INSIGHT_TEMPLATES.get(card_id):
         return {**data, "items": [
             {**item, "templateId": templates[item["id"]]}

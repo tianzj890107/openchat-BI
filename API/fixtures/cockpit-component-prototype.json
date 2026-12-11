@@ -626,54 +626,6 @@
     },
     {
       "request": {
-        "cardId": "order-cancellation-change-trend",
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "order-cancellation-change-trend"
-    },
-    {
-      "request": {
-        "cardId": "order-cancellation-change-trend",
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        }
-      },
-      "payload": "order-cancellation-change-trend-product"
-    },
-    {
-      "request": {
         "cardId": "plan-deviation-summary",
         "filters": [
           {
@@ -767,102 +719,6 @@
         }
       },
       "payload": "capacity-deviation-summary-product"
-    },
-    {
-      "request": {
-        "cardId": "production-deviation-summary",
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "production-deviation-summary"
-    },
-    {
-      "request": {
-        "cardId": "production-deviation-summary",
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        }
-      },
-      "payload": "production-deviation-summary-product"
-    },
-    {
-      "request": {
-        "cardId": "top5-pending-orders-summary",
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "总裁视角",
-          "value": "总裁视角"
-        }
-      },
-      "payload": "top5-pending-orders-summary"
-    },
-    {
-      "request": {
-        "cardId": "top5-pending-orders-summary",
-        "filters": [
-          {
-            "identifierCode": "YWLN_D044",
-            "operator": {
-              "code": "BETWEEN",
-              "type": "DATE"
-            },
-            "value": [
-              "2026-01-01",
-              "2026-12-31"
-            ],
-            "valueType": "ABSOLUTE"
-          }
-        ],
-        "viewpoint": {
-          "label": "产品部视角",
-          "value": "产品部视角"
-        }
-      },
-      "payload": "top5-pending-orders-summary-product"
     },
     {
       "request": {
@@ -1223,6 +1079,102 @@
         }
       },
       "payload": "delivery-analysis-product"
+    },
+    {
+      "request": {
+        "cardId": "recognition-unplanned-ship",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "recognition-unplanned-ship"
+    },
+    {
+      "request": {
+        "cardId": "plan-deviation",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "总裁视角",
+          "value": "总裁视角"
+        }
+      },
+      "payload": "plan-deviation"
+    },
+    {
+      "request": {
+        "cardId": "recognition-unplanned-ship",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "recognition-unplanned-ship-product"
+    },
+    {
+      "request": {
+        "cardId": "plan-deviation",
+        "filters": [
+          {
+            "identifierCode": "YWLN_D044",
+            "operator": {
+              "code": "BETWEEN",
+              "type": "DATE"
+            },
+            "value": [
+              "2026-01-01",
+              "2026-12-31"
+            ],
+            "valueType": "ABSOLUTE"
+          }
+        ],
+        "viewpoint": {
+          "label": "产品部视角",
+          "value": "产品部视角"
+        }
+      },
+      "payload": "plan-deviation-product"
     }
   ],
   "payloads": {
@@ -10468,7 +10420,7 @@
             },
             "rows": [
               {
-                "月份": "1月",
+                "月份": "截至1月",
                 "电芯": {
                   "value": 75,
                   "unit": "%",
@@ -10486,7 +10438,7 @@
                 }
               },
               {
-                "月份": "2月",
+                "月份": "截至2月",
                 "电芯": {
                   "value": 75.9,
                   "unit": "%",
@@ -10504,7 +10456,7 @@
                 }
               },
               {
-                "月份": "3月",
+                "月份": "截至3月",
                 "电芯": {
                   "value": 77.2,
                   "unit": "%",
@@ -10522,7 +10474,7 @@
                 }
               },
               {
-                "月份": "4月",
+                "月份": "截至4月",
                 "电芯": {
                   "value": 78.4,
                   "unit": "%",
@@ -10540,7 +10492,7 @@
                 }
               },
               {
-                "月份": "5月",
+                "月份": "截至5月",
                 "电芯": {
                   "value": 79.4,
                   "unit": "%",
@@ -10558,7 +10510,7 @@
                 }
               },
               {
-                "月份": "6月",
+                "月份": "截至6月",
                 "电芯": {
                   "value": 80.6,
                   "unit": "%",
@@ -10576,7 +10528,7 @@
                 }
               },
               {
-                "月份": "7月",
+                "月份": "截至7月",
                 "电芯": {
                   "value": 81.5,
                   "unit": "%",
@@ -10594,7 +10546,7 @@
                 }
               },
               {
-                "月份": "8月",
+                "月份": "截至8月",
                 "电芯": {
                   "value": 82.8,
                   "unit": "%",
@@ -10612,7 +10564,7 @@
                 }
               },
               {
-                "月份": "9月",
+                "月份": "截至9月",
                 "电芯": {
                   "value": 83.8,
                   "unit": "%",
@@ -10630,7 +10582,7 @@
                 }
               },
               {
-                "月份": "10月",
+                "月份": "截至10月",
                 "电芯": {
                   "value": 84,
                   "unit": "%",
@@ -10669,19 +10621,19 @@
               ],
               "valueAxis": [
                 {
-                  "identifierCode": "战略",
+                  "identifierCode": "战略客户",
                   "label": "战略客户",
                   "fieldType": "Indicator",
                   "stack": "stack"
                 },
                 {
-                  "identifierCode": "重要",
+                  "identifierCode": "重点客户",
                   "label": "重点客户",
                   "fieldType": "Indicator",
                   "stack": "stack"
                 },
                 {
-                  "identifierCode": "一般",
+                  "identifierCode": "一般客户",
                   "label": "一般客户",
                   "fieldType": "Indicator",
                   "stack": "stack"
@@ -10690,180 +10642,180 @@
             },
             "rows": [
               {
-                "月份": "1月",
-                "战略": {
+                "月份": "截至1月",
+                "战略客户": {
                   "value": 37,
                   "unit": "%",
                   "formatValue": "37"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 37,
                   "unit": "%",
                   "formatValue": "37"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 26,
                   "unit": "%",
                   "formatValue": "26"
                 }
               },
               {
-                "月份": "2月",
-                "战略": {
+                "月份": "截至2月",
+                "战略客户": {
                   "value": 37.8,
                   "unit": "%",
                   "formatValue": "37.8"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 36.6,
                   "unit": "%",
                   "formatValue": "36.6"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 25.6,
                   "unit": "%",
                   "formatValue": "25.6"
                 }
               },
               {
-                "月份": "3月",
-                "战略": {
+                "月份": "截至3月",
+                "战略客户": {
                   "value": 39.2,
                   "unit": "%",
                   "formatValue": "39.2"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 35.9,
                   "unit": "%",
                   "formatValue": "35.9"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 24.9,
                   "unit": "%",
                   "formatValue": "24.9"
                 }
               },
               {
-                "月份": "4月",
-                "战略": {
+                "月份": "截至4月",
+                "战略客户": {
                   "value": 40.4,
                   "unit": "%",
                   "formatValue": "40.4"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 35.3,
                   "unit": "%",
                   "formatValue": "35.3"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 24.3,
                   "unit": "%",
                   "formatValue": "24.3"
                 }
               },
               {
-                "月份": "5月",
-                "战略": {
+                "月份": "截至5月",
+                "战略客户": {
                   "value": 41.4,
                   "unit": "%",
                   "formatValue": "41.4"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 34.8,
                   "unit": "%",
                   "formatValue": "34.8"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 23.8,
                   "unit": "%",
                   "formatValue": "23.8"
                 }
               },
               {
-                "月份": "6月",
-                "战略": {
+                "月份": "截至6月",
+                "战略客户": {
                   "value": 42.6,
                   "unit": "%",
                   "formatValue": "42.6"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 34.2,
                   "unit": "%",
                   "formatValue": "34.2"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 23.2,
                   "unit": "%",
                   "formatValue": "23.2"
                 }
               },
               {
-                "月份": "7月",
-                "战略": {
+                "月份": "截至7月",
+                "战略客户": {
                   "value": 43.6,
                   "unit": "%",
                   "formatValue": "43.6"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 33.7,
                   "unit": "%",
                   "formatValue": "33.7"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 22.7,
                   "unit": "%",
                   "formatValue": "22.7"
                 }
               },
               {
-                "月份": "8月",
-                "战略": {
+                "月份": "截至8月",
+                "战略客户": {
                   "value": 44.8,
                   "unit": "%",
                   "formatValue": "44.8"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 33.1,
                   "unit": "%",
                   "formatValue": "33.1"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 22.1,
                   "unit": "%",
                   "formatValue": "22.1"
                 }
               },
               {
-                "月份": "9月",
-                "战略": {
+                "月份": "截至9月",
+                "战略客户": {
                   "value": 46,
                   "unit": "%",
                   "formatValue": "46"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 32.5,
                   "unit": "%",
                   "formatValue": "32.5"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 21.5,
                   "unit": "%",
                   "formatValue": "21.5"
                 }
               },
               {
-                "月份": "10月",
-                "战略": {
+                "月份": "截至10月",
+                "战略客户": {
                   "value": 46.2,
                   "unit": "%",
                   "formatValue": "46.2"
                 },
-                "重要": {
+                "重点客户": {
                   "value": 32.4,
                   "unit": "%",
                   "formatValue": "32.4"
                 },
-                "一般": {
+                "一般客户": {
                   "value": 21.4,
                   "unit": "%",
                   "formatValue": "21.4"
@@ -10897,7 +10849,7 @@
                   "stack": "stack"
                 },
                 {
-                  "identifierCode": "国外",
+                  "identifierCode": "海外",
                   "label": "海外",
                   "fieldType": "Indicator",
                   "stack": "stack"
@@ -10906,130 +10858,130 @@
             },
             "rows": [
               {
-                "月份": "1月",
+                "月份": "截至1月",
                 "国内": {
                   "value": 55,
                   "unit": "%",
                   "formatValue": "55"
                 },
-                "国外": {
+                "海外": {
                   "value": 45,
                   "unit": "%",
                   "formatValue": "45"
                 }
               },
               {
-                "月份": "2月",
+                "月份": "截至2月",
                 "国内": {
                   "value": 55.9,
                   "unit": "%",
                   "formatValue": "55.9"
                 },
-                "国外": {
+                "海外": {
                   "value": 44.1,
                   "unit": "%",
                   "formatValue": "44.1"
                 }
               },
               {
-                "月份": "3月",
+                "月份": "截至3月",
                 "国内": {
                   "value": 57.2,
                   "unit": "%",
                   "formatValue": "57.2"
                 },
-                "国外": {
+                "海外": {
                   "value": 42.8,
                   "unit": "%",
                   "formatValue": "42.8"
                 }
               },
               {
-                "月份": "4月",
+                "月份": "截至4月",
                 "国内": {
                   "value": 58.4,
                   "unit": "%",
                   "formatValue": "58.4"
                 },
-                "国外": {
+                "海外": {
                   "value": 41.6,
                   "unit": "%",
                   "formatValue": "41.6"
                 }
               },
               {
-                "月份": "5月",
+                "月份": "截至5月",
                 "国内": {
                   "value": 59.4,
                   "unit": "%",
                   "formatValue": "59.4"
                 },
-                "国外": {
+                "海外": {
                   "value": 40.6,
                   "unit": "%",
                   "formatValue": "40.6"
                 }
               },
               {
-                "月份": "6月",
+                "月份": "截至6月",
                 "国内": {
                   "value": 60.6,
                   "unit": "%",
                   "formatValue": "60.6"
                 },
-                "国外": {
+                "海外": {
                   "value": 39.4,
                   "unit": "%",
                   "formatValue": "39.4"
                 }
               },
               {
-                "月份": "7月",
+                "月份": "截至7月",
                 "国内": {
                   "value": 61.5,
                   "unit": "%",
                   "formatValue": "61.5"
                 },
-                "国外": {
+                "海外": {
                   "value": 38.5,
                   "unit": "%",
                   "formatValue": "38.5"
                 }
               },
               {
-                "月份": "8月",
+                "月份": "截至8月",
                 "国内": {
                   "value": 62.8,
                   "unit": "%",
                   "formatValue": "62.8"
                 },
-                "国外": {
+                "海外": {
                   "value": 37.2,
                   "unit": "%",
                   "formatValue": "37.2"
                 }
               },
               {
-                "月份": "9月",
+                "月份": "截至9月",
                 "国内": {
                   "value": 63.9,
                   "unit": "%",
                   "formatValue": "63.9"
                 },
-                "国外": {
+                "海外": {
                   "value": 36.1,
                   "unit": "%",
                   "formatValue": "36.1"
                 }
               },
               {
-                "月份": "10月",
+                "月份": "截至10月",
                 "国内": {
                   "value": 64.1,
                   "unit": "%",
                   "formatValue": "64.1"
                 },
-                "国外": {
+                "海外": {
                   "value": 35.9,
                   "unit": "%",
                   "formatValue": "35.9"
@@ -11072,7 +11024,7 @@
             },
             "rows": [
               {
-                "月份": "1月",
+                "月份": "截至1月",
                 "运营商销售部": {
                   "value": 55,
                   "unit": "%",
@@ -11085,7 +11037,7 @@
                 }
               },
               {
-                "月份": "2月",
+                "月份": "截至2月",
                 "运营商销售部": {
                   "value": 55.9,
                   "unit": "%",
@@ -11098,7 +11050,7 @@
                 }
               },
               {
-                "月份": "3月",
+                "月份": "截至3月",
                 "运营商销售部": {
                   "value": 57.2,
                   "unit": "%",
@@ -11111,7 +11063,7 @@
                 }
               },
               {
-                "月份": "4月",
+                "月份": "截至4月",
                 "运营商销售部": {
                   "value": 58.4,
                   "unit": "%",
@@ -11124,7 +11076,7 @@
                 }
               },
               {
-                "月份": "5月",
+                "月份": "截至5月",
                 "运营商销售部": {
                   "value": 59.4,
                   "unit": "%",
@@ -11137,7 +11089,7 @@
                 }
               },
               {
-                "月份": "6月",
+                "月份": "截至6月",
                 "运营商销售部": {
                   "value": 60.6,
                   "unit": "%",
@@ -11150,7 +11102,7 @@
                 }
               },
               {
-                "月份": "7月",
+                "月份": "截至7月",
                 "运营商销售部": {
                   "value": 61.5,
                   "unit": "%",
@@ -11163,7 +11115,7 @@
                 }
               },
               {
-                "月份": "8月",
+                "月份": "截至8月",
                 "运营商销售部": {
                   "value": 62.8,
                   "unit": "%",
@@ -11176,7 +11128,7 @@
                 }
               },
               {
-                "月份": "9月",
+                "月份": "截至9月",
                 "运营商销售部": {
                   "value": 63.9,
                   "unit": "%",
@@ -11189,7 +11141,7 @@
                 }
               },
               {
-                "月份": "10月",
+                "月份": "截至10月",
                 "运营商销售部": {
                   "value": 64.2,
                   "unit": "%",
@@ -11199,334 +11151,6 @@
                   "value": 35.8,
                   "unit": "%",
                   "formatValue": "35.8"
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
-    "order-cancellation-change-trend": {
-      "componentType": "ai-summary-card",
-      "data": {
-        "title": "AI 分析",
-        "content": "**本年度累计计划内减量：51.9亿元**，涉及MB31（31.1亿元）、LF100L（4.7亿元）、MB56（3.8亿元）、其他型号（12.3亿元）；MB31的TOP3客户分别为S3 战略客户（6.6亿元）、S8 战略客户（6.6亿元）、K2 重点客户（4.7亿元）。\n**本年度累计计划外增量：101.7亿元**，涉及MB31（51.4亿元）、LF100L（27.1亿元）、其他型号（23.2亿元）；LF100L的TOP3客户分别为S2 战略客户（11.6亿元）、K3 重点客户（4.8亿元）、K5 重点客户（3.9亿元）。",
-        "datasets": {
-          "line": {
-            "slots": {
-              "categoryAxis": [
-                {
-                  "identifierCode": "月份",
-                  "label": "月份",
-                  "fieldType": "Dimension"
-                }
-              ],
-              "valueAxis": [
-                {
-                  "identifierCode": "计划内减量",
-                  "label": "计划内减量",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "计划外增量",
-                  "label": "计划外增量",
-                  "fieldType": "Indicator"
-                }
-              ]
-            },
-            "rows": [
-              {
-                "月份": "1月",
-                "计划内减量": {
-                  "value": 5.1,
-                  "unit": "亿元",
-                  "formatValue": "5.1"
-                },
-                "计划外增量": {
-                  "value": 10.3,
-                  "unit": "亿元",
-                  "formatValue": "10.3"
-                }
-              },
-              {
-                "月份": "2月",
-                "计划内减量": {
-                  "value": 4.6,
-                  "unit": "亿元",
-                  "formatValue": "4.6"
-                },
-                "计划外增量": {
-                  "value": 9.6,
-                  "unit": "亿元",
-                  "formatValue": "9.6"
-                }
-              },
-              {
-                "月份": "3月",
-                "计划内减量": {
-                  "value": 5.8,
-                  "unit": "亿元",
-                  "formatValue": "5.8"
-                },
-                "计划外增量": {
-                  "value": 10.8,
-                  "unit": "亿元",
-                  "formatValue": "10.8"
-                }
-              },
-              {
-                "月份": "4月",
-                "计划内减量": {
-                  "value": 4.9,
-                  "unit": "亿元",
-                  "formatValue": "4.9"
-                },
-                "计划外增量": {
-                  "value": 10.1,
-                  "unit": "亿元",
-                  "formatValue": "10.1"
-                }
-              },
-              {
-                "月份": "5月",
-                "计划内减量": {
-                  "value": 5.4,
-                  "unit": "亿元",
-                  "formatValue": "5.4"
-                },
-                "计划外增量": {
-                  "value": 9.4,
-                  "unit": "亿元",
-                  "formatValue": "9.4"
-                }
-              },
-              {
-                "月份": "6月",
-                "计划内减量": {
-                  "value": 4.7,
-                  "unit": "亿元",
-                  "formatValue": "4.7"
-                },
-                "计划外增量": {
-                  "value": 10.5,
-                  "unit": "亿元",
-                  "formatValue": "10.5"
-                }
-              },
-              {
-                "月份": "7月",
-                "计划内减量": {
-                  "value": 5.9,
-                  "unit": "亿元",
-                  "formatValue": "5.9"
-                },
-                "计划外增量": {
-                  "value": 9.8,
-                  "unit": "亿元",
-                  "formatValue": "9.8"
-                }
-              },
-              {
-                "月份": "8月",
-                "计划内减量": {
-                  "value": 5.2,
-                  "unit": "亿元",
-                  "formatValue": "5.2"
-                },
-                "计划外增量": {
-                  "value": 10.7,
-                  "unit": "亿元",
-                  "formatValue": "10.7"
-                }
-              },
-              {
-                "月份": "9月",
-                "计划内减量": {
-                  "value": 4.8,
-                  "unit": "亿元",
-                  "formatValue": "4.8"
-                },
-                "计划外增量": {
-                  "value": 10,
-                  "unit": "亿元",
-                  "formatValue": "10"
-                }
-              },
-              {
-                "月份": "10月",
-                "计划内减量": {
-                  "value": 5.5,
-                  "unit": "亿元",
-                  "formatValue": "5.5"
-                },
-                "计划外增量": {
-                  "value": 10.5,
-                  "unit": "亿元",
-                  "formatValue": "10.5"
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
-    "order-cancellation-change-trend-product": {
-      "componentType": "ai-summary-card",
-      "data": {
-        "title": "AI 分析",
-        "content": "**本年度累计计划内减量：12.7亿元**，涉及MB31（7.6亿元）、LF100L（1.2亿元）、MB56（0.9亿元）、其他型号（3.0亿元）；MB31的TOP3客户分别为S3 战略客户（1.6亿元）、S8 战略客户（1.6亿元）、K2 重点客户（1.2亿元）。\n**本年度累计计划外增量：25.0亿元**，涉及MB31（12.6亿元）、LF100L（6.7亿元）、其他型号（5.7亿元）；LF100L的TOP3客户分别为S2 战略客户（2.9亿元）、K3 重点客户（1.2亿元）、K5 重点客户（1.0亿元）。",
-        "datasets": {
-          "line": {
-            "slots": {
-              "categoryAxis": [
-                {
-                  "identifierCode": "月份",
-                  "label": "月份",
-                  "fieldType": "Dimension"
-                }
-              ],
-              "valueAxis": [
-                {
-                  "identifierCode": "计划内减量",
-                  "label": "计划内减量",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "计划外增量",
-                  "label": "计划外增量",
-                  "fieldType": "Indicator"
-                }
-              ]
-            },
-            "rows": [
-              {
-                "月份": "1月",
-                "计划内减量": {
-                  "value": 1.25,
-                  "unit": "亿元",
-                  "formatValue": "1.3"
-                },
-                "计划外增量": {
-                  "value": 2.53,
-                  "unit": "亿元",
-                  "formatValue": "2.5"
-                }
-              },
-              {
-                "月份": "2月",
-                "计划内减量": {
-                  "value": 1.13,
-                  "unit": "亿元",
-                  "formatValue": "1.1"
-                },
-                "计划外增量": {
-                  "value": 2.36,
-                  "unit": "亿元",
-                  "formatValue": "2.4"
-                }
-              },
-              {
-                "月份": "3月",
-                "计划内减量": {
-                  "value": 1.42,
-                  "unit": "亿元",
-                  "formatValue": "1.4"
-                },
-                "计划外增量": {
-                  "value": 2.65,
-                  "unit": "亿元",
-                  "formatValue": "2.6"
-                }
-              },
-              {
-                "月份": "4月",
-                "计划内减量": {
-                  "value": 1.2,
-                  "unit": "亿元",
-                  "formatValue": "1.2"
-                },
-                "计划外增量": {
-                  "value": 2.48,
-                  "unit": "亿元",
-                  "formatValue": "2.5"
-                }
-              },
-              {
-                "月份": "5月",
-                "计划内减量": {
-                  "value": 1.33,
-                  "unit": "亿元",
-                  "formatValue": "1.3"
-                },
-                "计划外增量": {
-                  "value": 2.31,
-                  "unit": "亿元",
-                  "formatValue": "2.3"
-                }
-              },
-              {
-                "月份": "6月",
-                "计划内减量": {
-                  "value": 1.15,
-                  "unit": "亿元",
-                  "formatValue": "1.1"
-                },
-                "计划外增量": {
-                  "value": 2.58,
-                  "unit": "亿元",
-                  "formatValue": "2.6"
-                }
-              },
-              {
-                "月份": "7月",
-                "计划内减量": {
-                  "value": 1.45,
-                  "unit": "亿元",
-                  "formatValue": "1.4"
-                },
-                "计划外增量": {
-                  "value": 2.41,
-                  "unit": "亿元",
-                  "formatValue": "2.4"
-                }
-              },
-              {
-                "月份": "8月",
-                "计划内减量": {
-                  "value": 1.28,
-                  "unit": "亿元",
-                  "formatValue": "1.3"
-                },
-                "计划外增量": {
-                  "value": 2.63,
-                  "unit": "亿元",
-                  "formatValue": "2.6"
-                }
-              },
-              {
-                "月份": "9月",
-                "计划内减量": {
-                  "value": 1.18,
-                  "unit": "亿元",
-                  "formatValue": "1.2"
-                },
-                "计划外增量": {
-                  "value": 2.46,
-                  "unit": "亿元",
-                  "formatValue": "2.5"
-                }
-              },
-              {
-                "月份": "10月",
-                "计划内减量": {
-                  "value": 1.35,
-                  "unit": "亿元",
-                  "formatValue": "1.4"
-                },
-                "计划外增量": {
-                  "value": 2.58,
-                  "unit": "亿元",
-                  "formatValue": "2.6"
                 }
               }
             ]
@@ -12404,754 +12028,6 @@
                   "unit": "GWh",
                   "value": 0.7
                 }
-              }
-            ]
-          }
-        }
-      }
-    },
-    "production-deviation-summary": {
-      "componentType": "ai-summary-card",
-      "data": {
-        "title": "AI 分析",
-        "content": "本年度累计实际发货 **54.60 GWh**，比承诺少 **0.93 GWh**。按累计计划外发货偏差的绝对值排序，前三个型号合计影响 **2.24 GWh**。\n**计划外增产** · **MB31** 发货增加 0.62 GWh。\n**计划外减产** · **MB56** 发货减少 0.88 GWh、**LF668** 发货减少 0.74 GWh。",
-        "datasets": {
-          "pivotTable": {
-            "slots": {
-              "columnAxis": [
-                {
-                  "identifierCode": "月份",
-                  "label": "月份",
-                  "fieldType": "Dimension"
-                }
-              ],
-              "rowAxis": [
-                {
-                  "identifierCode": "每月总承诺发货电量",
-                  "label": "每月总承诺发货电量",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "每月实际总发货电量",
-                  "label": "每月实际总发货电量",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "偏差",
-                  "label": "偏差",
-                  "fieldType": "Indicator"
-                }
-              ]
-            },
-            "rows": [
-              {
-                "月份": "1月",
-                "每月总承诺发货电量": {
-                  "formatValue": "4.42",
-                  "unit": "GWh",
-                  "value": 4.42
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "4.42",
-                  "unit": "GWh",
-                  "value": 4.42
-                },
-                "偏差": {
-                  "formatValue": "0.00",
-                  "unit": "GWh",
-                  "value": 0.0
-                }
-              },
-              {
-                "月份": "2月",
-                "每月总承诺发货电量": {
-                  "formatValue": "3.55",
-                  "unit": "GWh",
-                  "value": 3.55
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "3.59",
-                  "unit": "GWh",
-                  "value": 3.59
-                },
-                "偏差": {
-                  "formatValue": "0.04",
-                  "unit": "GWh",
-                  "value": 0.04
-                }
-              },
-              {
-                "月份": "3月",
-                "每月总承诺发货电量": {
-                  "formatValue": "5.96",
-                  "unit": "GWh",
-                  "value": 5.96
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "5.79",
-                  "unit": "GWh",
-                  "value": 5.79
-                },
-                "偏差": {
-                  "formatValue": "-0.17",
-                  "unit": "GWh",
-                  "value": -0.17
-                }
-              },
-              {
-                "月份": "4月",
-                "每月总承诺发货电量": {
-                  "formatValue": "6.01",
-                  "unit": "GWh",
-                  "value": 6.01
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "6.08",
-                  "unit": "GWh",
-                  "value": 6.08
-                },
-                "偏差": {
-                  "formatValue": "0.07",
-                  "unit": "GWh",
-                  "value": 0.07
-                }
-              },
-              {
-                "月份": "5月",
-                "每月总承诺发货电量": {
-                  "formatValue": "5.86",
-                  "unit": "GWh",
-                  "value": 5.86
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "5.79",
-                  "unit": "GWh",
-                  "value": 5.79
-                },
-                "偏差": {
-                  "formatValue": "-0.07",
-                  "unit": "GWh",
-                  "value": -0.07
-                }
-              },
-              {
-                "月份": "6月",
-                "每月总承诺发货电量": {
-                  "formatValue": "7.22",
-                  "unit": "GWh",
-                  "value": 7.22
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "6.93",
-                  "unit": "GWh",
-                  "value": 6.93
-                },
-                "偏差": {
-                  "formatValue": "-0.29",
-                  "unit": "GWh",
-                  "value": -0.29
-                }
-              },
-              {
-                "月份": "7月",
-                "每月总承诺发货电量": {
-                  "formatValue": "5.64",
-                  "unit": "GWh",
-                  "value": 5.64
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "5.65",
-                  "unit": "GWh",
-                  "value": 5.65
-                },
-                "偏差": {
-                  "formatValue": "0.01",
-                  "unit": "GWh",
-                  "value": 0.01
-                }
-              },
-              {
-                "月份": "8月",
-                "每月总承诺发货电量": {
-                  "formatValue": "7.69",
-                  "unit": "GWh",
-                  "value": 7.69
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "7.56",
-                  "unit": "GWh",
-                  "value": 7.56
-                },
-                "偏差": {
-                  "formatValue": "-0.13",
-                  "unit": "GWh",
-                  "value": -0.13
-                }
-              },
-              {
-                "月份": "9月",
-                "每月总承诺发货电量": {
-                  "formatValue": "7.60",
-                  "unit": "GWh",
-                  "value": 7.6
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "7.36",
-                  "unit": "GWh",
-                  "value": 7.36
-                },
-                "偏差": {
-                  "formatValue": "-0.24",
-                  "unit": "GWh",
-                  "value": -0.24
-                }
-              },
-              {
-                "月份": "10月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.58",
-                  "unit": "GWh",
-                  "value": 1.58
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.43",
-                  "unit": "GWh",
-                  "value": 1.43
-                },
-                "偏差": {
-                  "formatValue": "-0.15",
-                  "unit": "GWh",
-                  "value": -0.15
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
-    "production-deviation-summary-product": {
-      "componentType": "ai-summary-card",
-      "data": {
-        "title": "AI 分析",
-        "content": "1–10 月实际发货 **13.41 GWh**，比承诺少 **0.93 GWh**。按累计计划外发货偏差的绝对值排序，前三个型号合计影响 **2.24 GWh**。\n**计划外增产** · **MB31** 发货增加 0.62 GWh。\n**计划外减产** · **MB56** 发货减少 0.88 GWh、**LF668** 发货减少 0.74 GWh。",
-        "datasets": {
-          "pivotTable": {
-            "slots": {
-              "columnAxis": [
-                {
-                  "identifierCode": "月份",
-                  "label": "月份",
-                  "fieldType": "Dimension"
-                }
-              ],
-              "rowAxis": [
-                {
-                  "identifierCode": "每月总承诺发货电量",
-                  "label": "每月总承诺发货电量",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "每月实际总发货电量",
-                  "label": "每月实际总发货电量",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "偏差",
-                  "label": "偏差",
-                  "fieldType": "Indicator"
-                }
-              ]
-            },
-            "rows": [
-              {
-                "月份": "1月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.09",
-                  "unit": "GWh",
-                  "value": 1.09
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.09",
-                  "unit": "GWh",
-                  "value": 1.09
-                },
-                "偏差": {
-                  "formatValue": "0.00",
-                  "unit": "GWh",
-                  "value": 0.0
-                }
-              },
-              {
-                "月份": "2月",
-                "每月总承诺发货电量": {
-                  "formatValue": "0.84",
-                  "unit": "GWh",
-                  "value": 0.84
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "0.88",
-                  "unit": "GWh",
-                  "value": 0.88
-                },
-                "偏差": {
-                  "formatValue": "0.04",
-                  "unit": "GWh",
-                  "value": 0.04
-                }
-              },
-              {
-                "月份": "3月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.59",
-                  "unit": "GWh",
-                  "value": 1.59
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.42",
-                  "unit": "GWh",
-                  "value": 1.42
-                },
-                "偏差": {
-                  "formatValue": "-0.17",
-                  "unit": "GWh",
-                  "value": -0.17
-                }
-              },
-              {
-                "月份": "4月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.42",
-                  "unit": "GWh",
-                  "value": 1.42
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.49",
-                  "unit": "GWh",
-                  "value": 1.49
-                },
-                "偏差": {
-                  "formatValue": "0.07",
-                  "unit": "GWh",
-                  "value": 0.07
-                }
-              },
-              {
-                "月份": "5月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.49",
-                  "unit": "GWh",
-                  "value": 1.49
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.42",
-                  "unit": "GWh",
-                  "value": 1.42
-                },
-                "偏差": {
-                  "formatValue": "-0.07",
-                  "unit": "GWh",
-                  "value": -0.07
-                }
-              },
-              {
-                "月份": "6月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.99",
-                  "unit": "GWh",
-                  "value": 1.99
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.70",
-                  "unit": "GWh",
-                  "value": 1.7
-                },
-                "偏差": {
-                  "formatValue": "-0.29",
-                  "unit": "GWh",
-                  "value": -0.29
-                }
-              },
-              {
-                "月份": "7月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.38",
-                  "unit": "GWh",
-                  "value": 1.38
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.39",
-                  "unit": "GWh",
-                  "value": 1.39
-                },
-                "偏差": {
-                  "formatValue": "0.01",
-                  "unit": "GWh",
-                  "value": 0.01
-                }
-              },
-              {
-                "月份": "8月",
-                "每月总承诺发货电量": {
-                  "formatValue": "1.99",
-                  "unit": "GWh",
-                  "value": 1.99
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.86",
-                  "unit": "GWh",
-                  "value": 1.86
-                },
-                "偏差": {
-                  "formatValue": "-0.13",
-                  "unit": "GWh",
-                  "value": -0.13
-                }
-              },
-              {
-                "月份": "9月",
-                "每月总承诺发货电量": {
-                  "formatValue": "2.05",
-                  "unit": "GWh",
-                  "value": 2.05
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "1.81",
-                  "unit": "GWh",
-                  "value": 1.81
-                },
-                "偏差": {
-                  "formatValue": "-0.24",
-                  "unit": "GWh",
-                  "value": -0.24
-                }
-              },
-              {
-                "月份": "10月",
-                "每月总承诺发货电量": {
-                  "formatValue": "0.50",
-                  "unit": "GWh",
-                  "value": 0.5
-                },
-                "每月实际总发货电量": {
-                  "formatValue": "0.35",
-                  "unit": "GWh",
-                  "value": 0.35
-                },
-                "偏差": {
-                  "formatValue": "-0.15",
-                  "unit": "GWh",
-                  "value": -0.15
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
-    "top5-pending-orders-summary": {
-      "componentType": "ai-summary-card",
-      "data": {
-        "title": "AI 分析 · 已签合同未建订单",
-        "content": "6 份已签合同尚待建单，合计 **0.74 GWh**，平均停留 **27.0 天**。\n其中，已签满30天仍未下单 **3份**，涉及 **0.50 GWh／1.75亿元**；其余未满30天，不计入长期未下单。\n**超过平均周期且滞留最久的 TOP3**\n**S2 战略客户**的「海外直流侧储能 PACK」滞留 45 天，涉及 0.22 GWh。\n**S4 战略客户**的「数据中心备电项目」滞留 36 天，涉及 0.16 GWh。\n**K1 重点客户**的「独立储能电站电芯」滞留 30 天，涉及 0.12 GWh。",
-        "datasets": {
-          "table": {
-            "slots": {
-              "tableFields": [
-                {
-                  "identifierCode": "订单编号",
-                  "label": "订单编号",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "客户",
-                  "label": "客户",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "订单名称",
-                  "label": "订单名称",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "区域",
-                  "label": "区域",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "应用领域",
-                  "label": "应用领域",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "产品类型",
-                  "label": "产品类型",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "电芯型号",
-                  "label": "电芯型号",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "电量（GWh）",
-                  "label": "电量（GWh）",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "销售代表",
-                  "label": "销售代表",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "周期",
-                  "label": "滞留天数",
-                  "fieldType": "Dimension"
-                }
-              ]
-            },
-            "rows": [
-              {
-                "订单编号": "DJ-2509-001",
-                "客户": "S2 战略客户",
-                "订单名称": "海外直流侧储能 PACK",
-                "区域": "国外",
-                "应用领域": "电力储能",
-                "产品类型": "PACK",
-                "电芯型号": "MB56",
-                "电量（GWh）": {
-                  "value": 0.22,
-                  "unit": "GWh",
-                  "formatValue": "0.22"
-                },
-                "销售代表": "销售代表示例01",
-                "周期": "45 天"
-              },
-              {
-                "订单编号": "DJ-2509-002",
-                "客户": "S4 战略客户",
-                "订单名称": "数据中心备电项目",
-                "区域": "国内",
-                "应用领域": "数据中心储能",
-                "产品类型": "PACK",
-                "电芯型号": "MB31",
-                "电量（GWh）": {
-                  "value": 0.16,
-                  "unit": "GWh",
-                  "formatValue": "0.16"
-                },
-                "销售代表": "销售代表示例02",
-                "周期": "36 天"
-              },
-              {
-                "订单编号": "DJ-2509-003",
-                "客户": "K1 重点客户",
-                "订单名称": "独立储能电站电芯",
-                "区域": "国内",
-                "应用领域": "电力储能",
-                "产品类型": "电芯",
-                "电芯型号": "LF668",
-                "电量（GWh）": {
-                  "value": 0.12,
-                  "unit": "GWh",
-                  "formatValue": "0.12"
-                },
-                "销售代表": "销售代表示例03",
-                "周期": "30 天"
-              },
-              {
-                "订单编号": "DJ-2510-001",
-                "客户": "S3 战略客户",
-                "订单名称": "园区储能柜项目",
-                "区域": "国内",
-                "应用领域": "工商业储能",
-                "产品类型": "PACK",
-                "电芯型号": "LF100",
-                "电量（GWh）": {
-                  "value": 0.1,
-                  "unit": "GWh",
-                  "formatValue": "0.10"
-                },
-                "销售代表": "销售代表示例04",
-                "周期": "24 天"
-              },
-              {
-                "订单编号": "DJ-2510-002",
-                "客户": "K2 重点客户",
-                "订单名称": "海外基站备电电芯",
-                "区域": "国外",
-                "应用领域": "通信储能",
-                "产品类型": "电芯",
-                "电芯型号": "MB31",
-                "电量（GWh）": {
-                  "value": 0.08,
-                  "unit": "GWh",
-                  "formatValue": "0.08"
-                },
-                "销售代表": "销售代表示例01",
-                "周期": "16 天"
-              },
-              {
-                "订单编号": "DJ-2510-003",
-                "客户": "S6 战略客户",
-                "订单名称": "储能电站扩容电芯",
-                "区域": "国内",
-                "应用领域": "电力储能",
-                "产品类型": "电芯",
-                "电芯型号": "LF310",
-                "电量（GWh）": {
-                  "value": 0.06,
-                  "unit": "GWh",
-                  "formatValue": "0.06"
-                },
-                "销售代表": "销售代表示例05",
-                "周期": "11 天"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "top5-pending-orders-summary-product": {
-      "componentType": "ai-summary-card",
-      "data": {
-        "title": "AI 分析 · 已签合同未建订单",
-        "content": "6 份已签合同尚待建单，合计 **0.19 GWh**，平均停留 **27.0 天**。\n其中，已签满30天仍未下单 **3份**，涉及 **0.12 GWh／0.43亿元**；其余未满30天，不计入长期未下单。\n**超过平均周期且滞留最久的 TOP3**\n**S2 战略客户**的「海外直流侧储能 PACK」滞留 45 天，涉及 0.05 GWh。\n**S4 战略客户**的「数据中心备电项目」滞留 36 天，涉及 0.04 GWh。\n**K1 重点客户**的「独立储能电站电芯」滞留 30 天，涉及 0.03 GWh。",
-        "datasets": {
-          "table": {
-            "slots": {
-              "tableFields": [
-                {
-                  "identifierCode": "订单编号",
-                  "label": "订单编号",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "客户",
-                  "label": "客户",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "订单名称",
-                  "label": "订单名称",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "区域",
-                  "label": "销售部",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "应用领域",
-                  "label": "应用领域",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "产品类型",
-                  "label": "产品类型",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "电芯型号",
-                  "label": "电芯型号",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "电量（GWh）",
-                  "label": "电量（GWh）",
-                  "fieldType": "Indicator"
-                },
-                {
-                  "identifierCode": "销售代表",
-                  "label": "销售代表",
-                  "fieldType": "Dimension"
-                },
-                {
-                  "identifierCode": "周期",
-                  "label": "周期",
-                  "fieldType": "Dimension"
-                }
-              ]
-            },
-            "rows": [
-              {
-                "订单编号": "DJ-2509-001",
-                "客户": "S2 战略客户",
-                "订单名称": "海外直流侧储能 PACK",
-                "区域": "运营商二部",
-                "应用领域": "电力储能",
-                "产品类型": "PACK",
-                "电芯型号": "MB56",
-                "电量（GWh）": {
-                  "value": 0.05,
-                  "unit": "GWh",
-                  "formatValue": "0.05"
-                },
-                "销售代表": "销售代表示例01",
-                "周期": "45 天"
-              },
-              {
-                "订单编号": "DJ-2509-002",
-                "客户": "S4 战略客户",
-                "订单名称": "数据中心备电项目",
-                "区域": "运营商三部",
-                "应用领域": "数据中心储能",
-                "产品类型": "PACK",
-                "电芯型号": "MB31",
-                "电量（GWh）": {
-                  "value": 0.04,
-                  "unit": "GWh",
-                  "formatValue": "0.04"
-                },
-                "销售代表": "销售代表示例02",
-                "周期": "36 天"
-              },
-              {
-                "订单编号": "DJ-2509-003",
-                "客户": "K1 重点客户",
-                "订单名称": "独立储能电站电芯",
-                "区域": "运营商四部",
-                "应用领域": "电力储能",
-                "产品类型": "电芯",
-                "电芯型号": "LF668",
-                "电量（GWh）": {
-                  "value": 0.03,
-                  "unit": "GWh",
-                  "formatValue": "0.03"
-                },
-                "销售代表": "销售代表示例03",
-                "周期": "30 天"
-              },
-              {
-                "订单编号": "DJ-2510-001",
-                "客户": "S3 战略客户",
-                "订单名称": "园区储能柜项目",
-                "区域": "运营商四部",
-                "应用领域": "工商业储能",
-                "产品类型": "PACK",
-                "电芯型号": "LF100",
-                "电量（GWh）": {
-                  "value": 0.02,
-                  "unit": "GWh",
-                  "formatValue": "0.02"
-                },
-                "销售代表": "销售代表示例04",
-                "周期": "24 天"
-              },
-              {
-                "订单编号": "DJ-2510-002",
-                "客户": "K2 重点客户",
-                "订单名称": "海外基站备电电芯",
-                "区域": "运营商五部",
-                "应用领域": "通信储能",
-                "产品类型": "电芯",
-                "电芯型号": "MB31",
-                "电量（GWh）": {
-                  "value": 0.03,
-                  "unit": "GWh",
-                  "formatValue": "0.03"
-                },
-                "销售代表": "销售代表示例01",
-                "周期": "16 天"
               }
             ]
           }
@@ -14048,6 +12924,908 @@
             ]
           }
         ]
+      }
+    },
+    "recognition-unplanned-ship": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 总结",
+        "content": "出货确认按未按计划出货的订单统计，最长滞留 **46** 天，影响金额占同期累计销售额 **191.40** 亿元的 **4.39%**。",
+        "datasets": {
+          "table": {
+            "slots": {
+              "tableFields": [
+                {
+                  "identifierCode": "订单编号",
+                  "label": "订单编号",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "客户",
+                  "label": "客户",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "订单名称",
+                  "label": "订单名称",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "区域",
+                  "label": "区域",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "产品部",
+                  "label": "产品部",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "应用领域",
+                  "label": "应用领域",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "产品类型",
+                  "label": "产品类型",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "电芯型号",
+                  "label": "电芯型号",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "计划出货电量（GWh）",
+                  "label": "计划出货电量（GWh）",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "计划出货时间",
+                  "label": "计划出货时间",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "滞留天数",
+                  "label": "滞留天数",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "销售代表",
+                  "label": "销售代表",
+                  "fieldType": "Dimension"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "订单编号": "DD-202610-0001",
+                "客户": "S1 战略大客户",
+                "订单名称": "S1客户电网侧储能电站项目二期供货订单",
+                "区域": "国内",
+                "产品部": "国内电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.17",
+                  "unit": "GWh",
+                  "value": 0.17
+                },
+                "计划出货时间": "2026-09-15",
+                "滞留天数": {
+                  "formatValue": "46",
+                  "value": 46
+                },
+                "销售代表": "李强"
+              },
+              {
+                "订单编号": "DD-202610-0122",
+                "客户": "S3 战略大客户",
+                "订单名称": "S3客户数据中心备电项目一期供货订单",
+                "区域": "国内",
+                "产品部": "AIDC产品部",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.10",
+                  "unit": "GWh",
+                  "value": 0.1
+                },
+                "计划出货时间": "2026-09-16",
+                "滞留天数": {
+                  "formatValue": "45",
+                  "value": 45
+                },
+                "销售代表": "王芳"
+              },
+              {
+                "订单编号": "DD-202610-0162",
+                "客户": "S5 战略大客户",
+                "订单名称": "S5客户海外储能电站项目二期供货订单",
+                "区域": "国外",
+                "产品部": "国际电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "电芯",
+                "电芯型号": "LF668",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.08",
+                  "unit": "GWh",
+                  "value": 0.08
+                },
+                "计划出货时间": "2026-09-17",
+                "滞留天数": {
+                  "formatValue": "44",
+                  "value": 44
+                },
+                "销售代表": "孙倩"
+              },
+              {
+                "订单编号": "DD-202610-0192",
+                "客户": "K2 重要大客户",
+                "订单名称": "K2客户工商业储能项目一期供货订单",
+                "区域": "国外",
+                "产品部": "非构网型产品部",
+                "应用领域": "工商业储能",
+                "产品类型": "PACK",
+                "电芯型号": "LF100",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.06",
+                  "unit": "GWh",
+                  "value": 0.06
+                },
+                "计划出货时间": "2026-09-18",
+                "滞留天数": {
+                  "formatValue": "43",
+                  "value": 43
+                },
+                "销售代表": "张伟"
+              },
+              {
+                "订单编号": "DD-202610-0002",
+                "客户": "S1 战略大客户",
+                "订单名称": "S1客户电网侧储能电站项目二期供货订单",
+                "区域": "国内",
+                "产品部": "国内电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.16",
+                  "unit": "GWh",
+                  "value": 0.16
+                },
+                "计划出货时间": "2026-09-19",
+                "滞留天数": {
+                  "formatValue": "42",
+                  "value": 42
+                },
+                "销售代表": "李强"
+              },
+              {
+                "订单编号": "DD-202610-0123",
+                "客户": "S3 战略大客户",
+                "订单名称": "S3客户数据中心备电项目一期供货订单",
+                "区域": "国内",
+                "产品部": "AIDC产品部",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.10",
+                  "unit": "GWh",
+                  "value": 0.1
+                },
+                "计划出货时间": "2026-09-20",
+                "滞留天数": {
+                  "formatValue": "41",
+                  "value": 41
+                },
+                "销售代表": "王芳"
+              },
+              {
+                "订单编号": "DD-202610-0163",
+                "客户": "S5 战略大客户",
+                "订单名称": "S5客户海外储能电站项目二期供货订单",
+                "区域": "国外",
+                "产品部": "国际电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "电芯",
+                "电芯型号": "LF668",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.08",
+                  "unit": "GWh",
+                  "value": 0.08
+                },
+                "计划出货时间": "2026-09-21",
+                "滞留天数": {
+                  "formatValue": "40",
+                  "value": 40
+                },
+                "销售代表": "孙倩"
+              },
+              {
+                "订单编号": "DD-202610-0193",
+                "客户": "K2 重要大客户",
+                "订单名称": "K2客户工商业储能项目一期供货订单",
+                "区域": "国外",
+                "产品部": "非构网型产品部",
+                "应用领域": "工商业储能",
+                "产品类型": "PACK",
+                "电芯型号": "LF100",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.06",
+                  "unit": "GWh",
+                  "value": 0.06
+                },
+                "计划出货时间": "2026-09-22",
+                "滞留天数": {
+                  "formatValue": "39",
+                  "value": 39
+                },
+                "销售代表": "张伟"
+              },
+              {
+                "订单编号": "DD-202610-0003",
+                "客户": "S1 战略大客户",
+                "订单名称": "S1客户电网侧储能电站项目二期供货订单",
+                "区域": "国内",
+                "产品部": "国内电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.15",
+                  "unit": "GWh",
+                  "value": 0.15
+                },
+                "计划出货时间": "2026-09-23",
+                "滞留天数": {
+                  "formatValue": "38",
+                  "value": 38
+                },
+                "销售代表": "李强"
+              },
+              {
+                "订单编号": "DD-202610-0124",
+                "客户": "S3 战略大客户",
+                "订单名称": "S3客户数据中心备电项目一期供货订单",
+                "区域": "国内",
+                "产品部": "AIDC产品部",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.09",
+                  "unit": "GWh",
+                  "value": 0.09
+                },
+                "计划出货时间": "2026-09-24",
+                "滞留天数": {
+                  "formatValue": "37",
+                  "value": 37
+                },
+                "销售代表": "王芳"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "plan-deviation": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "**本年度累计计划内减量：51.9亿元**，涉及MB31（31.1亿元）、LF100L（4.7亿元）、MB56（3.8亿元）、其他型号（12.3亿元）；MB31的TOP3客户分别为S3 战略客户（6.6亿元）、S8 战略客户（6.6亿元）、K2 重点客户（4.7亿元）。\n**本年度累计计划外增量：101.7亿元**，涉及MB31（51.4亿元）、LF100L（27.1亿元）、其他型号（23.2亿元）；LF100L的TOP3客户分别为S2 战略客户（11.6亿元）、K3 重点客户（4.8亿元）、K5 重点客户（3.9亿元）。",
+        "datasets": {
+          "line": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "计划内减量",
+                  "label": "计划内减量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "计划外增量",
+                  "label": "计划外增量",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "计划内减量": {
+                  "value": 5.1,
+                  "unit": "亿元",
+                  "formatValue": "5.1"
+                },
+                "计划外增量": {
+                  "value": 10.3,
+                  "unit": "亿元",
+                  "formatValue": "10.3"
+                }
+              },
+              {
+                "月份": "2月",
+                "计划内减量": {
+                  "value": 4.6,
+                  "unit": "亿元",
+                  "formatValue": "4.6"
+                },
+                "计划外增量": {
+                  "value": 9.6,
+                  "unit": "亿元",
+                  "formatValue": "9.6"
+                }
+              },
+              {
+                "月份": "3月",
+                "计划内减量": {
+                  "value": 5.8,
+                  "unit": "亿元",
+                  "formatValue": "5.8"
+                },
+                "计划外增量": {
+                  "value": 10.8,
+                  "unit": "亿元",
+                  "formatValue": "10.8"
+                }
+              },
+              {
+                "月份": "4月",
+                "计划内减量": {
+                  "value": 4.9,
+                  "unit": "亿元",
+                  "formatValue": "4.9"
+                },
+                "计划外增量": {
+                  "value": 10.1,
+                  "unit": "亿元",
+                  "formatValue": "10.1"
+                }
+              },
+              {
+                "月份": "5月",
+                "计划内减量": {
+                  "value": 5.4,
+                  "unit": "亿元",
+                  "formatValue": "5.4"
+                },
+                "计划外增量": {
+                  "value": 9.4,
+                  "unit": "亿元",
+                  "formatValue": "9.4"
+                }
+              },
+              {
+                "月份": "6月",
+                "计划内减量": {
+                  "value": 4.7,
+                  "unit": "亿元",
+                  "formatValue": "4.7"
+                },
+                "计划外增量": {
+                  "value": 10.5,
+                  "unit": "亿元",
+                  "formatValue": "10.5"
+                }
+              },
+              {
+                "月份": "7月",
+                "计划内减量": {
+                  "value": 5.9,
+                  "unit": "亿元",
+                  "formatValue": "5.9"
+                },
+                "计划外增量": {
+                  "value": 9.8,
+                  "unit": "亿元",
+                  "formatValue": "9.8"
+                }
+              },
+              {
+                "月份": "8月",
+                "计划内减量": {
+                  "value": 5.2,
+                  "unit": "亿元",
+                  "formatValue": "5.2"
+                },
+                "计划外增量": {
+                  "value": 10.7,
+                  "unit": "亿元",
+                  "formatValue": "10.7"
+                }
+              },
+              {
+                "月份": "9月",
+                "计划内减量": {
+                  "value": 4.8,
+                  "unit": "亿元",
+                  "formatValue": "4.8"
+                },
+                "计划外增量": {
+                  "value": 10,
+                  "unit": "亿元",
+                  "formatValue": "10"
+                }
+              },
+              {
+                "月份": "10月",
+                "计划内减量": {
+                  "value": 5.5,
+                  "unit": "亿元",
+                  "formatValue": "5.5"
+                },
+                "计划外增量": {
+                  "value": 10.5,
+                  "unit": "亿元",
+                  "formatValue": "10.5"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "recognition-unplanned-ship-product": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 总结",
+        "content": "出货确认按未按计划出货的订单统计，最长滞留 **46** 天，影响金额占同期累计销售额 **191.40** 亿元的 **1.08%**。",
+        "datasets": {
+          "table": {
+            "slots": {
+              "tableFields": [
+                {
+                  "identifierCode": "订单编号",
+                  "label": "订单编号",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "客户",
+                  "label": "客户",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "订单名称",
+                  "label": "订单名称",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "区域",
+                  "label": "区域",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "产品部",
+                  "label": "产品部",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "应用领域",
+                  "label": "应用领域",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "产品类型",
+                  "label": "产品类型",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "电芯型号",
+                  "label": "电芯型号",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "计划出货电量（GWh）",
+                  "label": "计划出货电量（GWh）",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "计划出货时间",
+                  "label": "计划出货时间",
+                  "fieldType": "Dimension"
+                },
+                {
+                  "identifierCode": "滞留天数",
+                  "label": "滞留天数",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "销售代表",
+                  "label": "销售代表",
+                  "fieldType": "Dimension"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "订单编号": "DD-202610-0001",
+                "客户": "S1 重要大客户",
+                "订单名称": "S1客户电网侧储能电站项目二期供货订单",
+                "区域": "国内",
+                "产品部": "国内电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.04",
+                  "unit": "GWh",
+                  "value": 0.04
+                },
+                "计划出货时间": "2026-09-15",
+                "滞留天数": {
+                  "formatValue": "46",
+                  "value": 46
+                },
+                "销售代表": "李强"
+              },
+              {
+                "订单编号": "DD-202610-0122",
+                "客户": "S3 重要大客户",
+                "订单名称": "S3客户数据中心备电项目一期供货订单",
+                "区域": "国内",
+                "产品部": "AIDC产品部",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.03",
+                  "unit": "GWh",
+                  "value": 0.03
+                },
+                "计划出货时间": "2026-09-16",
+                "滞留天数": {
+                  "formatValue": "45",
+                  "value": 45
+                },
+                "销售代表": "王芳"
+              },
+              {
+                "订单编号": "DD-202610-0162",
+                "客户": "S5 重要大客户",
+                "订单名称": "S5客户海外储能电站项目二期供货订单",
+                "区域": "国外",
+                "产品部": "国际电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "电芯",
+                "电芯型号": "LF668",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.02",
+                  "unit": "GWh",
+                  "value": 0.02
+                },
+                "计划出货时间": "2026-09-17",
+                "滞留天数": {
+                  "formatValue": "44",
+                  "value": 44
+                },
+                "销售代表": "孙倩"
+              },
+              {
+                "订单编号": "DD-202610-0192",
+                "客户": "K2 产品线大客户",
+                "订单名称": "K2客户工商业储能项目一期供货订单",
+                "区域": "国外",
+                "产品部": "非构网型产品部",
+                "应用领域": "工商业储能",
+                "产品类型": "PACK",
+                "电芯型号": "LF100",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.02",
+                  "unit": "GWh",
+                  "value": 0.02
+                },
+                "计划出货时间": "2026-09-18",
+                "滞留天数": {
+                  "formatValue": "43",
+                  "value": 43
+                },
+                "销售代表": "张伟"
+              },
+              {
+                "订单编号": "DD-202610-0002",
+                "客户": "S1 重要大客户",
+                "订单名称": "S1客户电网侧储能电站项目二期供货订单",
+                "区域": "国内",
+                "产品部": "国内电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.04",
+                  "unit": "GWh",
+                  "value": 0.04
+                },
+                "计划出货时间": "2026-09-19",
+                "滞留天数": {
+                  "formatValue": "42",
+                  "value": 42
+                },
+                "销售代表": "李强"
+              },
+              {
+                "订单编号": "DD-202610-0123",
+                "客户": "S3 重要大客户",
+                "订单名称": "S3客户数据中心备电项目一期供货订单",
+                "区域": "国内",
+                "产品部": "AIDC产品部",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.02",
+                  "unit": "GWh",
+                  "value": 0.02
+                },
+                "计划出货时间": "2026-09-20",
+                "滞留天数": {
+                  "formatValue": "41",
+                  "value": 41
+                },
+                "销售代表": "王芳"
+              },
+              {
+                "订单编号": "DD-202610-0163",
+                "客户": "S5 重要大客户",
+                "订单名称": "S5客户海外储能电站项目二期供货订单",
+                "区域": "国外",
+                "产品部": "国际电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "电芯",
+                "电芯型号": "LF668",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.02",
+                  "unit": "GWh",
+                  "value": 0.02
+                },
+                "计划出货时间": "2026-09-21",
+                "滞留天数": {
+                  "formatValue": "40",
+                  "value": 40
+                },
+                "销售代表": "孙倩"
+              },
+              {
+                "订单编号": "DD-202610-0193",
+                "客户": "K2 产品线大客户",
+                "订单名称": "K2客户工商业储能项目一期供货订单",
+                "区域": "国外",
+                "产品部": "非构网型产品部",
+                "应用领域": "工商业储能",
+                "产品类型": "PACK",
+                "电芯型号": "LF100",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.01",
+                  "unit": "GWh",
+                  "value": 0.01
+                },
+                "计划出货时间": "2026-09-22",
+                "滞留天数": {
+                  "formatValue": "39",
+                  "value": 39
+                },
+                "销售代表": "张伟"
+              },
+              {
+                "订单编号": "DD-202610-0003",
+                "客户": "S1 重要大客户",
+                "订单名称": "S1客户电网侧储能电站项目二期供货订单",
+                "区域": "国内",
+                "产品部": "国内电力产品部",
+                "应用领域": "电力储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB56",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.04",
+                  "unit": "GWh",
+                  "value": 0.04
+                },
+                "计划出货时间": "2026-09-23",
+                "滞留天数": {
+                  "formatValue": "38",
+                  "value": 38
+                },
+                "销售代表": "李强"
+              },
+              {
+                "订单编号": "DD-202610-0124",
+                "客户": "S3 重要大客户",
+                "订单名称": "S3客户数据中心备电项目一期供货订单",
+                "区域": "国内",
+                "产品部": "AIDC产品部",
+                "应用领域": "数据中心储能",
+                "产品类型": "PACK",
+                "电芯型号": "MB31",
+                "计划出货电量（GWh）": {
+                  "formatValue": "0.02",
+                  "unit": "GWh",
+                  "value": 0.02
+                },
+                "计划出货时间": "2026-09-24",
+                "滞留天数": {
+                  "formatValue": "37",
+                  "value": 37
+                },
+                "销售代表": "王芳"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "plan-deviation-product": {
+      "componentType": "ai-summary-card",
+      "data": {
+        "title": "AI 分析",
+        "content": "**本年度累计计划内减量：12.7亿元**，涉及MB31（7.6亿元）、LF100L（1.2亿元）、MB56（0.9亿元）、其他型号（3.0亿元）；MB31的TOP3客户分别为S3 战略客户（1.6亿元）、S8 战略客户（1.6亿元）、K2 重点客户（1.2亿元）。\n**本年度累计计划外增量：25.0亿元**，涉及MB31（12.6亿元）、LF100L（6.7亿元）、其他型号（5.7亿元）；LF100L的TOP3客户分别为S2 战略客户（2.9亿元）、K3 重点客户（1.2亿元）、K5 重点客户（1.0亿元）。",
+        "datasets": {
+          "line": {
+            "slots": {
+              "categoryAxis": [
+                {
+                  "identifierCode": "月份",
+                  "label": "月份",
+                  "fieldType": "Dimension"
+                }
+              ],
+              "valueAxis": [
+                {
+                  "identifierCode": "计划内减量",
+                  "label": "计划内减量",
+                  "fieldType": "Indicator"
+                },
+                {
+                  "identifierCode": "计划外增量",
+                  "label": "计划外增量",
+                  "fieldType": "Indicator"
+                }
+              ]
+            },
+            "rows": [
+              {
+                "月份": "1月",
+                "计划内减量": {
+                  "value": 1.25,
+                  "unit": "亿元",
+                  "formatValue": "1.3"
+                },
+                "计划外增量": {
+                  "value": 2.53,
+                  "unit": "亿元",
+                  "formatValue": "2.5"
+                }
+              },
+              {
+                "月份": "2月",
+                "计划内减量": {
+                  "value": 1.13,
+                  "unit": "亿元",
+                  "formatValue": "1.1"
+                },
+                "计划外增量": {
+                  "value": 2.36,
+                  "unit": "亿元",
+                  "formatValue": "2.4"
+                }
+              },
+              {
+                "月份": "3月",
+                "计划内减量": {
+                  "value": 1.42,
+                  "unit": "亿元",
+                  "formatValue": "1.4"
+                },
+                "计划外增量": {
+                  "value": 2.65,
+                  "unit": "亿元",
+                  "formatValue": "2.6"
+                }
+              },
+              {
+                "月份": "4月",
+                "计划内减量": {
+                  "value": 1.2,
+                  "unit": "亿元",
+                  "formatValue": "1.2"
+                },
+                "计划外增量": {
+                  "value": 2.48,
+                  "unit": "亿元",
+                  "formatValue": "2.5"
+                }
+              },
+              {
+                "月份": "5月",
+                "计划内减量": {
+                  "value": 1.33,
+                  "unit": "亿元",
+                  "formatValue": "1.3"
+                },
+                "计划外增量": {
+                  "value": 2.31,
+                  "unit": "亿元",
+                  "formatValue": "2.3"
+                }
+              },
+              {
+                "月份": "6月",
+                "计划内减量": {
+                  "value": 1.15,
+                  "unit": "亿元",
+                  "formatValue": "1.1"
+                },
+                "计划外增量": {
+                  "value": 2.58,
+                  "unit": "亿元",
+                  "formatValue": "2.6"
+                }
+              },
+              {
+                "月份": "7月",
+                "计划内减量": {
+                  "value": 1.45,
+                  "unit": "亿元",
+                  "formatValue": "1.4"
+                },
+                "计划外增量": {
+                  "value": 2.41,
+                  "unit": "亿元",
+                  "formatValue": "2.4"
+                }
+              },
+              {
+                "月份": "8月",
+                "计划内减量": {
+                  "value": 1.28,
+                  "unit": "亿元",
+                  "formatValue": "1.3"
+                },
+                "计划外增量": {
+                  "value": 2.63,
+                  "unit": "亿元",
+                  "formatValue": "2.6"
+                }
+              },
+              {
+                "月份": "9月",
+                "计划内减量": {
+                  "value": 1.18,
+                  "unit": "亿元",
+                  "formatValue": "1.2"
+                },
+                "计划外增量": {
+                  "value": 2.46,
+                  "unit": "亿元",
+                  "formatValue": "2.5"
+                }
+              },
+              {
+                "月份": "10月",
+                "计划内减量": {
+                  "value": 1.35,
+                  "unit": "亿元",
+                  "formatValue": "1.4"
+                },
+                "计划外增量": {
+                  "value": 2.58,
+                  "unit": "亿元",
+                  "formatValue": "2.6"
+                }
+              }
+            ]
+          }
+        }
       }
     }
   }

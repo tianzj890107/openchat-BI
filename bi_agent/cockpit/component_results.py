@@ -17,7 +17,10 @@ from .component_contract import (
     ANALYSIS_CARD_ID,
     ANALYSIS_STORAGE_IDS,
     LEGACY_ANALYSIS_NODES,
+    PLAN_DEVIATION_CARD,
+    RENAMED_CARD_STORAGE_IDS,
     adapt_component_data,
+    is_amount_plan,
 )
 from .publications import digest
 
@@ -123,7 +126,9 @@ class ComponentRequest(BaseModel):
     def storage_card_id(self) -> str:
         # The node has the same storage identity as its previous independent card.
         # Old annual and empty-filter rows can be read without rewriting the table.
-        return ANALYSIS_STORAGE_IDS[self.node.nodeId] if self.node else self.cardId
+        if self.node:
+            return ANALYSIS_STORAGE_IDS[self.node.nodeId]
+        return RENAMED_CARD_STORAGE_IDS.get(self.cardId, self.cardId)
 
     def scope_key(self) -> str:
         return digest({
@@ -158,6 +163,8 @@ class ComponentPublication(BaseModel):
                 raise ValueError("明细表须包含 rows 数组")
         elif not isinstance(self.data.get("items"), list):
             raise ValueError("卡片组须包含 items 数组")
+        if self.request.cardId == PLAN_DEVIATION_CARD and not is_amount_plan(self.data):
+            raise ValueError("计划偏差须包含计划内减量与计划外增量两条金额序列")
         self.data = adapt_component_data(self.request.cardId, self.data)
         return self
 
@@ -276,14 +283,14 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
         identity_filter = sql.SQL("""
             dataset = %s AND request->'viewpoint'->>'value' = %s AND (
                 request->>'cardId' = %s OR
-                (request->>'cardId' = %s AND request->'node'->>'nodeId' = %s)
+                (request->>'cardId' = %s AND request->'node'->>'nodeId' IS NOT DISTINCT FROM %s)
             )
         """)
         cur.execute(sql.SQL("SELECT data FROM {} WHERE dataset = %s AND scope_key = %s").format(
             table), (dataset, scope))
         row = cur.fetchone()
         if row is not None:
-            return adapt_component_data(request.cardId, row[0])
+            return _requested_data(request, row[0])
 
         if not request.filters:
             # The page omits filters; fall back only when the published set is
@@ -295,7 +302,7 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
                     table), (dataset, retry.scope_key()))
                 row = cur.fetchone()
                 if row is not None:
-                    return adapt_component_data(request.cardId, row[0])
+                    return _requested_data(request, row[0])
                 request, scope = retry, retry.scope_key()
 
         # Earlier releases included placement in the key. Saved results still
@@ -307,8 +314,14 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
         """).format(table, identity_filter), stored_identity)
         for stored_request, data in cur:
             if ComponentRequest.model_validate(stored_request).scope_key() == scope:
-                return adapt_component_data(request.cardId, data)
+                return _requested_data(request, data)
         return None
+
+
+def _requested_data(request: ComponentRequest, data: dict):
+    if request.cardId == PLAN_DEVIATION_CARD and not is_amount_plan(data):
+        return None
+    return adapt_component_data(request.cardId, data)
 
 
 def _failure(name: str, message: str, http_status: int) -> JSONResponse:

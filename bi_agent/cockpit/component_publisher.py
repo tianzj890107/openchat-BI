@@ -10,6 +10,7 @@ from typing import Annotated, Callable, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from ..web.conversation_pg import PgConfig
+from .component_contract import PLAN_AMOUNT_FIELDS, PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD, SHIPMENT_POWER_FIELD
 from .component_results import ComponentFilter, ComponentPublication, ComponentRequest, Viewpoint, publish_components
 from .component_workbooks import WorkbookDefinitions
 
@@ -267,8 +268,8 @@ def _delivery(evidence, definitions):
         models[row.model][index] += amount
         customers[row.customer][index] += amount
     multiple_years = len({month[:4] for month in month_amounts}) > 1
-    plan_rows, plan_copy, averages = [], [], []
-    series = ("计划内减量", "计划外增量")
+    plan_rows, plan_copy = [], []
+    series = PLAN_AMOUNT_FIELDS
     scale = Decimal(100_000_000)
     for month, (reduction, increase) in sorted(month_amounts.items()):
         plan_rows.append({
@@ -278,7 +279,6 @@ def _delivery(evidence, definitions):
         })
     for index, label in enumerate(series):
         total = sum(amounts[index] for amounts in month_amounts.values()) / scale
-        averages.append(f"{label}月均 {total / len(month_amounts):.2f} 亿元")
         rankings = []
         for group_name, group in (("型号", models), ("客户", customers)):
             top = sorted(group.items(), key=lambda pair: (-pair[1][index], pair[0]))[:3]
@@ -294,35 +294,42 @@ def _delivery(evidence, definitions):
         "订单编号": order.order_id, "客户": order.customer, "订单名称": order.name,
         "区域": order.region, "产品部": order.department, "应用领域": order.application,
         "产品类型": order.product_type, "电芯型号": order.model,
-        "计划出货电量（MWh）": _metric(order.planned_mwh, "MWh"),
+        SHIPMENT_POWER_FIELD: _metric(order.planned_mwh / 1000, "GWh"),
         "计划出货时间": order.planned_date.isoformat(),
-        "滞留天数": (evidence.as_of - order.planned_date).days, "销售代表": order.salesperson,
+        "滞留天数": _delay_days(evidence.as_of, order.planned_date), "销售代表": order.salesperson,
     } for order in overdue[:10]]
     fields = [
         "订单编号", "客户", "订单名称", "区域", "产品部", "应用领域", "产品类型", "电芯型号",
-        "计划出货电量（MWh）", "计划出货时间", "滞留天数", "销售代表",
+        SHIPMENT_POWER_FIELD, "计划出货时间", "滞留天数", "销售代表",
     ]
     table = {"slots": {"tableFields": [
-        _slot(label, "Indicator" if label in ("计划出货电量（MWh）", "滞留天数") else "Dimension")
+        _slot(label, "Indicator" if label in (SHIPMENT_POWER_FIELD, "滞留天数") else "Dimension")
         for label in fields
     ]}, "rows": detail_rows}
-    grade = f"占同期累计销售额 {revenue_ratio:.2f}%，等级 {LEVEL_LABELS[level]}。" if level else "缺少有效销售额分母，等级待评估。"
+    grade = (
+        f"占同期累计销售额 **{delivery.sales_yuan / scale:.2f} 亿元**的 {revenue_ratio:.2f}%，等级 {LEVEL_LABELS[level]}。"
+        if level else "缺少有效销售额分母，等级待评估。"
+    )
     summary = f"未按计划出货 **{len(overdue)} 笔**，影响确认金额 **{pending / scale:.2f} 亿元**，{grade}"
     if overdue:
         summary += f"最长滞留 {(evidence.as_of - overdue[0].planned_date).days} 天。"
-    summary += "；".join(averages) + "。"
     return [
-        ("revenue-confirmation-summary", "ai-summary-card", {
-            "title": "收入确认分析", "content": summary, "datasets": {"table": table},
+        (SHIPMENT_CONFIRMATION_CARD, "ai-summary-card", {
+            "title": "AI 总结", "content": summary, "datasets": {"table": table},
         }),
-        ("order-cancellation-change-trend", "ai-summary-card", {
-            "title": "计划偏差分析", "content": "\n\n".join(plan_copy), "datasets": {"line": line},
+        (PLAN_DEVIATION_CARD, "ai-summary-card", {
+            "title": "AI 分析", "content": "\n\n".join(plan_copy), "datasets": {"line": line},
         }),
     ]
 
 
 def _slot(code: str, field_type: str) -> dict:
     return {"identifierCode": code, "label": code, "fieldType": field_type}
+
+
+def _delay_days(as_of: date, planned: date) -> dict:
+    days = (as_of - planned).days
+    return {"value": days, "formatValue": str(days)}
 
 
 def build_publications(

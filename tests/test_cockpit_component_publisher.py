@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from bi_agent.cockpit import component_publisher
+from bi_agent.cockpit.component_contract import PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD, SHIPMENT_POWER_FIELD
 from bi_agent.cockpit.component_publisher import ComponentEvidence, Interpretation, build_publications
 from bi_agent.cockpit.component_workbooks import CARD_REQUIREMENTS, WorkbookDefinitions
 from scripts.publish_cockpit_components import interpret_with_agent
@@ -71,7 +72,7 @@ def sample():
 def test_maps_all_existing_card_ids():
     assert set(CARD_REQUIREMENTS) == {
         row.request.cardId for row in load_publications()
-    } | {"revenue-confirmation-summary"}
+    }
 
 
 def test_generates_same_scope_facts_and_datasets(sample, definitions):
@@ -84,21 +85,24 @@ def test_generates_same_scope_facts_and_datasets(sample, definitions):
     assert all(row.request.viewpoint.value == "总裁视角" for row in rows)
     assert all(row.request.filters[0].value == ["2026-01-01", "2026-12-31"] for row in rows)
     cards = {row.request.cardId: row.data for row in rows}
-    assert set(cards) == {"growth-summary", "growth-insight", "order-cancellation-change-trend", "revenue-confirmation-summary"}
+    assert set(cards) == {"growth-summary", "growth-insight", PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD}
     assert "87.8%" in cards["growth-summary"]["content"]
     assert cards["growth-insight"]["items"][2]["level"] == 3
     assert cards["growth-insight"]["items"][2]["templateId"] == "2130853939575308289"
     assert cards["growth-insight"]["items"][2]["rootCause"] == "待核查：商机储备不足"
     assert "level" not in cards["growth-insight"]["items"][0]
-    summary = cards["revenue-confirmation-summary"]
+    summary = cards[SHIPMENT_CONFIRMATION_CARD]
     assert "12 笔" in summary["content"]
     assert "5.00%，等级 L2" in summary["content"]
     detail = summary["datasets"]["table"]["rows"]
     assert [item["订单编号"] for item in detail] == [f"test-{i:02d}" for i in range(10)]
-    line = cards["order-cancellation-change-trend"]["datasets"]["line"]["rows"]
+    assert detail[0][SHIPMENT_POWER_FIELD]["value"] == 0.0125
+    assert detail[0][SHIPMENT_POWER_FIELD]["unit"] == "GWh"
+    assert detail[0]["滞留天数"] == {"value": 49, "formatValue": "49"}
+    line = cards[PLAN_DEVIATION_CARD]["datasets"]["line"]["rows"]
     assert [row["月份"] for row in line] == ["1月", "2月"]
     assert [(row["计划内减量"]["value"], row["计划外增量"]["value"]) for row in line] == [(1, 2), (1, 0)]
-    assert "计划外增量：2.00 亿元" in cards["order-cancellation-change-trend"]["content"]
+    assert "计划外增量：2.00 亿元" in cards[PLAN_DEVIATION_CARD]["content"]
 
 
 @pytest.mark.parametrize("mutation", ["coverage_rules", "duplicate_order", "missing_month"])
@@ -135,7 +139,7 @@ def test_zero_denominators_have_no_grade(sample, definitions):
     cards = {row.request.cardId: row.data for row in rows}
     assert "待评估" in cards["growth-summary"]["content"]
     assert "level" not in cards["growth-insight"]["items"][2]
-    assert "等级待评估" in cards["revenue-confirmation-summary"]["content"]
+    assert "等级待评估" in cards[SHIPMENT_CONFIRMATION_CARD]["content"]
 
 
 def test_routes_each_observation_only_to_associated_cause(sample, definitions):
