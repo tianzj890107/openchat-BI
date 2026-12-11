@@ -85,3 +85,9 @@
   `config()` 为 `None`（客户交付没有 `pdt-dev` 标记 URL）时回退到内置
   `172.16.5.181:32444/ywln_gov/public`，恢复卡片结果读取，不需要改启动环境；
   会话镜像仍按原标记逻辑，显式 `CONVERSATION_STORE=off` 依旧关闭。
+
+## 亿纬锂能 POC 资料收拢到 POC阶段
+
+- 2026-12-11，`docs/亿纬锂能/` 下的 POC 过程资料（本体工作簿、需求交互稿、查询与导出文件）统一移入
+  `docs/亿纬锂能/POC阶段/`；同步更新 4 处运行引用：`bi_agent/cockpit/assets/opportunity-v2|v3|sales-shipment/config.json`
+  与 `bi_agent/analysis360/assets/global-ontology.json` 的本体文件路径，功能不受影响。

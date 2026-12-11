@@ -2,11 +2,11 @@
   "version": "opportunity-v2-rules-1",
   "ontology": "商机获取节点 V2",
   "source": {
-    "path": "docs/亿纬锂能/亿纬锂能_本体_商机获取节点_V2.xlsx",
+    "path": "docs/亿纬锂能/POC阶段/亿纬锂能_本体_商机获取节点_V2.xlsx",
     "sha256": "131b31868f86ae50add74f35438ef03e6be159a71b78e81a3498cd1d7be232be"
   },
   "dictionary": {
-    "path": "docs/亿纬锂能/ded_public_数据湖视图数据字典_对齐CRM版_20261111.xlsx",
+    "path": "docs/亿纬锂能/POC阶段/ded_public_数据湖视图数据字典_对齐CRM版_20261111.xlsx",
     "sha256": "d948b6bf9d06874945466ee09dcdef7fc84576f247d5d3c9ed448e896f6c9f55"
   },
   "logicalEntities": {

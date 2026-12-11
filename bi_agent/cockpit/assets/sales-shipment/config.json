@@ -2,7 +2,7 @@
   "version": "sales-shipment-rules-4",
   "ontology": "销售额／出货量共同问题分析 V4",
   "source": {
-    "path": "docs/亿纬锂能/亿纬锂能_本体_销售额出货量共同问题分析_V4.xlsx",
+    "path": "docs/亿纬锂能/POC阶段/亿纬锂能_本体_销售额出货量共同问题分析_V4.xlsx",
     "sha256": "bcc672b39774dbdd7457741cf4db960c803c205d20d7fc21d4eb58f4aad5021a"
   },
   "notes": {
