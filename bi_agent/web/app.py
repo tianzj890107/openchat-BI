@@ -1493,36 +1493,46 @@ def _assistant_ui_mode() -> str:
     return "legacy" if value == "legacy" else "agentkit"
 
 
-def _render_agentkit_assistant_index() -> str:
+def _render_agentkit_assistant_index(surface: Literal["assistant", "sessions"] = "assistant") -> str:
     root = APP_ROOT_PATH
     js = f"{root}/static/vendor/agentkit/workbench-assistant.js?v={_assistant_asset_version('workbench-assistant.js')}"
     css = f"{root}/static/vendor/agentkit/workbench-assistant.css?v={_assistant_asset_version('workbench-assistant.css')}"
-    import json as _json
+    title = "储小策会话" if surface == "sessions" else "储小策智能助手"
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="app-root" content="{root}">
-  <title>储小策智能助手</title>
+  <title>{title}</title>
   <link rel="stylesheet" href="{css}">
-  <script>window.APP_ROOT_PATH = {_json.dumps(root)};</script>
+  <script>window.APP_ROOT_PATH = {json.dumps(root)};</script>
 </head>
-<body>
-  <div id="agentkit-root" data-app-version="{APP_VERSION}" data-a360="assistant" aria-busy="true"></div>
+<body class="ak-page">
+  <div id="agentkit-root" data-app-version="{APP_VERSION}" data-a360="{surface}" aria-busy="true"></div>
   <script src="{js}"></script>
 </body>
 </html>
 """
 
 
+@app.get("/cockpit/assistant")
+def cockpit_assistant() -> HTMLResponse:
+    return HTMLResponse(content=_render_agentkit_assistant_index(), headers=_NO_STORE_HEADERS)
+
+
+@app.get("/cockpit/assistant/sessions")
+def cockpit_assistant_sessions() -> HTMLResponse:
+    return HTMLResponse(content=_render_agentkit_assistant_index("sessions"), headers=_NO_STORE_HEADERS)
+
+
 @app.get("/workbench")
 def workbench(request: Request) -> HTMLResponse:
-    # The cockpit assistant reuses /workbench: only a360=assistant swaps the page.
+    # Previously shared links keep opening the full assistant.
     if request.query_params.get("a360") == "assistant":
         if _assistant_ui_mode() == "legacy":
             return _legacy_workbench_response()
-        return HTMLResponse(content=_render_agentkit_assistant_index(), headers=_NO_STORE_HEADERS)
+        return cockpit_assistant()
     return _agentkit_workbench_response()
 
 
@@ -5317,6 +5327,8 @@ def _cockpit_html(page: str) -> HTMLResponse:
     version_sources = [
         cockpit / "metadata" / "runtime.json",
         cockpit / "cockpit.js",
+        cockpit / "assistant.js",
+        cockpit / "cockpit.css",
         cockpit / "data-client.js",
         cockpit / "task-progress.js",
         cockpit / "publication-client.js",

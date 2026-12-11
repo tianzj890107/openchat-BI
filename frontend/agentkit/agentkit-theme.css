@@ -1846,14 +1846,49 @@
   .ak-embed[data-view="board"] .ak-embed-board { border-left: 0; border-top: 1px solid var(--ak-line, #e5e7eb); }
 }
 
-/* 储小策助手：常驻的返回/看板/收起操作条 */
-.ak-assistant-head { display: flex; justify-content: flex-end; gap: 8px; padding: 4px 12px 0; }
-/* 储小策助手：客户入口的只读本体/数据源信息 */
-.ak-assistant-info { position: fixed; inset: 10% 20% auto; z-index: 40; background: var(--ak-bg, #fff);
-  border: 1px solid var(--ak-line, #e5e7eb); border-radius: 12px; box-shadow: 0 16px 48px rgba(0,0,0,.18); padding: 16px; }
-.ak-assistant-info header { display: flex; align-items: center; justify-content: space-between; }
-.ak-assistant-info h2 { font-size: 15px; margin: 0; }
-.ak-assistant-info p { color: var(--ak-muted, #6b7280); font-size: 13px; margin: 10px 0 0; }
+/* 储小策独立对话页与会话组件 */
+.ak-assistant-head {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: 7px 12px;
+}
+
+.ak-assistant-return,
+.ak-assistant-sessions a {
+  border-radius: var(--ak-radius-sm);
+  color: var(--ak-text);
+  text-decoration: none;
+}
+
+.ak-assistant-return { padding: 4px 8px; }
+.ak-assistant-return:hover, .ak-assistant-sessions a.ak-session:hover { background: var(--ak-hover); }
+.ak-assistant-sessions a:focus-visible, .ak-assistant-return:focus-visible { outline: 2px solid var(--ak-text-muted); }
+.ak-assistant-sessions { background: var(--ak-panel-muted); }
+.ak-assistant-sessions .ak-session-pane { display: block; }
+.ak-assistant-sessions a.ak-new {
+  display: block;
+  padding: 6px 12px;
+  text-align: center;
+}
+.ak-assistant-sessions a.ak-new:hover { color: var(--ak-text); background: var(--ak-hover); }
+
+.ak-shell[data-ak-assistant="page"] .ak-thread { overflow: hidden; }
+.ak-shell[data-ak-assistant="page"] .ak-composer-dock {
+  margin-top: auto;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 960px) {
+  .ak-shell[data-ak-assistant="page"] .ak-main {
+    grid-template-rows: minmax(0, 19%) minmax(0, 1fr) minmax(0, 28%);
+  }
+  .ak-shell[data-ak-assistant="page"] .ak-sessions { display: flex; grid-row: 1; border-right: 0; }
+  .ak-shell[data-ak-assistant="page"] .ak-session-pane { display: block; }
+  .ak-shell[data-ak-assistant="page"] .ak-thread { display: flex; grid-row: 2; }
+  .ak-shell[data-ak-assistant="page"] .ak-board { display: block; grid-row: 3; border-top: 1px solid var(--ak-border); }
+  .ak-shell[data-ak-assistant="page"] .ak-sessions-inner { padding-block: 6px; }
+}
 
 /* 工具调用标题行：工具名后跟一行可读简介（SQL 只在展开详情里） */
 .ak-tool-summary {
