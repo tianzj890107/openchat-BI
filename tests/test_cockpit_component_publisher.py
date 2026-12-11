@@ -87,6 +87,7 @@ def test_generates_same_scope_facts_and_datasets(sample, definitions):
     assert set(cards) == {"growth-summary", "growth-insight", "order-cancellation-change-trend", "revenue-confirmation-summary"}
     assert "87.8%" in cards["growth-summary"]["content"]
     assert cards["growth-insight"]["items"][2]["level"] == 3
+    assert cards["growth-insight"]["items"][2]["templateId"] == "2130853939575308289"
     assert cards["growth-insight"]["items"][2]["rootCause"] == "待核查：商机储备不足"
     assert "level" not in cards["growth-insight"]["items"][0]
     summary = cards["revenue-confirmation-summary"]

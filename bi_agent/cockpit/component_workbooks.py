@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from .component_contract import ANALYSIS_CARD_ID
 
 VIEW_WORKBOOKS = {
     "总裁视角": (
@@ -41,9 +42,7 @@ CARD_REQUIREMENTS = {
     "opportunity-loss-details": ("OPP-03",),
     "growth-insight": ("HOME-01",),
     "conversion-insight": ("HOME-02",),
-    "opportunity-analysis": ("OPP-01", "OPP-02", "OPP-03"),
-    "order-analysis": ("ORD-01", "ORD-02"),
-    "delivery-analysis": ("DEL-01", "DEL-02"),
+    ANALYSIS_CARD_ID: ("OPP-01", "OPP-02", "OPP-03", "ORD-01", "ORD-02", "DEL-01", "DEL-02"),
     "revenue-confirmation-summary": ("DEL-02",),
 }
 
