@@ -7,6 +7,22 @@
 
 本文档对应当前仓库的 Web 应用入口 `bi-agent-web`。
 
+## 0.1 依赖基础镜像（提速构建）
+
+PDT 的 Kaniko 构建没有层缓存时，每次都要从公网重新下载约 145 MB 的 Python 依赖（pymupdf 69 MB、
+onnxruntime 27.8 MB、numpy 15.7 MB 等），实测约 28 分钟。仓库提供依赖基础镜像：
+
+```bash
+# 在能访问 SWR 的机器上执行一次（tag 由 requirements-docker.lock 的 sha256 前 12 位决定）
+bash scripts/build_deps_image.sh
+# 生成并推送 …/eimosp-ontology-agentic-analytics-deps:deps-<hash>
+```
+
+- 直接在构建机上 `docker build` 时不需要镜像仓库：默认从 SWR 的 python 镜像构建，依赖层会被本机 Docker 缓存，
+  源码改动后只重跑最后两层；如需连首次构建也免下载，在本机构建依赖镜像并用 `--build-arg BASE_IMAGE=eimosp-deps:<tag>` 指定即可；
+- lock 变化（升级依赖）时重新执行一次脚本，并按新 tag 重新构建依赖镜像；
+- 只有多台构建机/CI 之间需要共享依赖层时，才要把依赖镜像推送到 SWR。
+
 ## 0. 应用信息清单（部署清单）
 
 | 项 | 值 |
@@ -406,6 +422,9 @@ curl -fsS http://127.0.0.1:8765/healthz
 ```
 
 - 容器以非 root 用户运行；`/app` 下运行数据目录保持可写，建议挂载持久卷，不要把会话、图表、上传和日志放进镜像。
+- PDT Kaniko 构建使用 `--cache=true --cache-run-layers=true --cache-copy-layers=false`，并为 `--cache-repo` 指定该服务的镜像缓存仓库。
+  同一服务的各次构建使用同一个仓库。缓存有效且基础镜像和依赖安装参数一致时，只改应用源码或卡片样例可复用第三方依赖层，随后离线安装应用并运行 `pip check`。
+  更新依赖时，同步维护 `requirements-docker.lock` 的直接依赖、传递依赖和构建工具版本。
 - 启用会话 PostgreSQL 镜像时，附件原件、解析结果和 SHA-256 也会写入同一库的 `bi_agent_reports` 表。数据库账号需要能在会话镜像的 schema 内建表、读写，PG 不可用时新附件上传会明确失败。没有配置 PG 的实例继续将附件写入上传卷。
 - 升级时继续挂载原 `dataset/uploaded_reports` 卷。已有附件在历史会话重新激活时，可将可读的原件及解析结果按原 ID 补写到 PG。找回旧卷的原件和 JSON 后可以沿用原 ID。手中仅有原件时，可以在原会话中重新上传以重建附件绑定。
 - 配置通过 `.env` 只读挂载或 `-e` 注入，禁止把真实密钥写进镜像/仓库。
