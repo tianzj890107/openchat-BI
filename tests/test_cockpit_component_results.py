@@ -10,7 +10,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from bi_agent.cockpit import component_results
-from bi_agent.cockpit.component_contract import ANALYSIS_CARD_ID, CHILD_FIELDS, CUSTOMER_FIELDS
+from bi_agent.cockpit.component_contract import (
+    ANALYSIS_CARD_ID,
+    CHILD_FIELDS,
+    CUSTOMER_FIELDS,
+    MARKET_FORECAST_CARD,
+    MARKET_SHARE_CARD,
+    PLAN_DEVIATION_CARD,
+    SHIPMENT_CONFIRMATION_CARD,
+    SHIPMENT_POWER_FIELD,
+)
 from bi_agent.cockpit.router import build_cockpit_router
 from bi_agent.web import conversation_pg
 from scripts.seed_cockpit_component_results import load_publications
@@ -33,10 +42,10 @@ def client(tmp_path):
 
 def test_fixture_covers_the_documented_component_contract():
     cases = PUBLICATIONS
-    assert len(cases) == len({case.request.scope_key() for case in cases}) == 50
-    assert len({case.request.cardId for case in cases}) == 23
+    assert len(cases) == len({case.request.scope_key() for case in cases}) == 52
+    assert len({case.request.cardId for case in cases}) == 24
     assert len({(case.request.cardId, case.request.node.nodeId if case.request.node else None)
-                for case in cases}) == 25
+                for case in cases}) == 26
     assert {case.componentType for case in cases} == {
         "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table",
     }
@@ -70,7 +79,7 @@ def test_fixture_covers_the_documented_component_contract():
 def test_plan_deviation_line_uses_prototype_amounts_and_injected_slots():
     cases = {
         case.request.viewpoint.value: case.data for case in PUBLICATIONS
-        if case.request.cardId == "order-cancellation-change-trend"
+        if case.request.cardId == PLAN_DEVIATION_CARD
     }
     assert set(cases) == {"总裁视角", "产品部视角"}
     for viewpoint, totals in {"总裁视角": ("51.9", "101.7"), "产品部视角": ("12.7", "25.0")}.items():
@@ -106,6 +115,42 @@ def test_scope_uses_filter_values_and_excludes_display_metadata():
     assert component_results.ComponentRequest.model_validate(original).scope_key() == before
     original["filters"][0]["value"] = "构网"
     assert component_results.ComponentRequest.model_validate(original).scope_key() != before
+
+
+def test_new_mix_and_shipment_samples_keep_both_views_and_full_rows():
+    cases = {(case.request.cardId, case.request.viewpoint.value): case.data for case in PUBLICATIONS}
+    for card_id, view, fields in (
+        ("product-mix-summary", "总裁视角", ("电芯", "PACK", "其他")),
+        ("customer-mix-summary", "产品部视角", ("战略客户", "重点客户", "一般客户")),
+        ("regional-sales-mix-summary", "总裁视角", ("国内", "海外")),
+        ("regional-sales-mix-summary", "产品部视角", ("运营商销售部", "集成商销售部")),
+    ):
+        chart = cases[card_id, view]["datasets"]["stacked-bar"]
+        assert tuple(axis["identifierCode"] for axis in chart["slots"]["valueAxis"]) == fields
+        assert [row["月份"] for row in chart["rows"]] == [f"截至{month}月" for month in range(1, 11)]
+        assert all(row[field]["unit"] == "%" for row in chart["rows"] for field in fields)
+    for view, rate in (("总裁视角", "4.39%"), ("产品部视角", "1.08%")):
+        item = cases[SHIPMENT_CONFIRMATION_CARD, view]
+        assert rate in item["content"]
+        rows = item["datasets"]["table"]["rows"]
+        assert len(rows) == len({row["订单编号"] for row in rows}) == 10
+        assert [row["滞留天数"]["value"] for row in rows] == list(range(46, 36, -1))
+        assert all(row["计划出货时间"].startswith("2026-") and row[SHIPMENT_POWER_FIELD]["unit"] == "GWh" for row in rows)
+
+
+def test_market_mock_covers_distinct_date_scopes_in_both_views():
+    for view in ("总裁视角", "产品部视角"):
+        cases = {case.request.cardId: case for case in PUBLICATIONS if case.request.viewpoint.value == view}
+        forecast = cases[MARKET_FORECAST_CARD]
+        share = cases[MARKET_SHARE_CARD]
+        assert forecast.request.filters[0].value == ["2026-01-01", "2030-12-31"]
+        assert share.request.filters[0].value == ["2026-01-01", "2026-12-31"]
+        assert {key: len(dataset["rows"]) for key, dataset in forecast.data["datasets"].items()} == {
+            "grouped-bar": 15, "pivotTable": 50,
+        }
+        assert {key: len(dataset["rows"]) for key, dataset in share.data["datasets"].items()} == {
+            "grouped-line": 30, "pivotTable": 40,
+        }
 
 
 def test_invalid_request_uses_component_error_envelope(client):
@@ -179,7 +224,7 @@ def postgres(monkeypatch):
 
 
 def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres):
-    assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 50
+    assert component_results.publish_components(postgres, PUBLICATIONS, dataset="prototype") == 52
     for case in PUBLICATIONS:
         request = case.request.model_dump(mode="json", exclude_none=True)
         expected_keys = {"cardId", "filters", "viewpoint"}
@@ -340,6 +385,49 @@ def test_postgres_applies_new_fields_when_reading_previous_payloads(client, post
     assert row["覆盖率"] == {"value": 75, "unit": "%", "formatValue": "75.0"}
     assert row["商机列表"][0]["商机 ID"] == "old-opportunity"
     assert row["商机列表"][0]["本年预测金额（万元）"] == {"value": 100, "unit": "万元", "formatValue": "100"}
+
+
+def test_postgres_new_card_ids_read_compatible_old_results_only(client, postgres):
+    cases = {case.request.cardId: case for case in PUBLICATIONS
+             if case.request.viewpoint.value == "总裁视角"}
+    plan = cases[PLAN_DEVIATION_CARD]
+    shipment = cases[SHIPMENT_CONFIRMATION_CARD]
+    base = plan.request.model_dump(mode="json")
+    outdated_data = {
+        "title": "原电量图", "content": "电量占比",
+        "datasets": {"line": {"slots": {"valueAxis": [{"identifierCode": "订单取消电量占比"}]}, "rows": []}},
+    }
+    older_plan = component_results.ComponentPublication(
+        request={**base, "cardId": "order-cancellation-change-trend"},
+        componentType=plan.componentType, data=outdated_data,
+    )
+    now = datetime.now(timezone.utc)
+    component_results.publish_components(postgres, [older_plan], dataset="prototype", published_at=now)
+    assert client.post(API, json=base).json()["code"] == 10003
+    compatible_plan = older_plan.model_copy(update={"data": plan.data})
+    shipment_data = {
+        "title": "旧出货确认", "content": "已发布",
+        "datasets": {"table": {"slots": {"tableFields": [
+            {"identifierCode": "计划出货电量（MWh）", "label": "计划出货电量（MWh）"},
+        ]}, "rows": [{"计划出货电量（MWh）": {"value": 200, "unit": "MWh"}, "滞留天数": 8}]}},
+    }
+    older_shipment = component_results.ComponentPublication(
+        request={**shipment.request.model_dump(mode="json"), "cardId": "revenue-confirmation-summary"},
+        componentType=shipment.componentType, data=shipment_data,
+    )
+    component_results.publish_components(
+        postgres, [compatible_plan, older_shipment], dataset="prototype", published_at=now + timedelta(seconds=1),
+    )
+    assert client.post(API, json=base).json()["data"] == plan.data
+    request = shipment.request.model_dump(mode="json")
+    response = client.post(API, json=request)
+    table = response.json()["data"]["datasets"]["table"]
+    assert table["slots"]["tableFields"][0]["identifierCode"] == SHIPMENT_POWER_FIELD
+    assert table["rows"] == [{
+        SHIPMENT_POWER_FIELD: {"value": 0.2, "unit": "GWh", "formatValue": "0.2"},
+        "滞留天数": {"value": 8, "formatValue": "8"},
+    }]
+    assert client.post(API, json={**request, "filters": []}).json()["data"] == response.json()["data"]
 
 
 def test_postgres_blocks_stale_writes_and_separates_prototype_results(client, postgres, monkeypatch):

@@ -12,6 +12,35 @@ LEGACY_ANALYSIS_NODES = {
     "delivery-analysis": ("2109840696539136002", "交付"),
 }
 ANALYSIS_STORAGE_IDS = {node_id: card_id for card_id, (node_id, _) in LEGACY_ANALYSIS_NODES.items()}
+SHIPMENT_CONFIRMATION_CARD = "recognition-unplanned-ship"
+PLAN_DEVIATION_CARD = "plan-deviation"
+RENAMED_CARD_STORAGE_IDS = {
+    SHIPMENT_CONFIRMATION_CARD: "revenue-confirmation-summary",
+    PLAN_DEVIATION_CARD: "order-cancellation-change-trend",
+}
+PLAN_AMOUNT_FIELDS = ("计划内减量", "计划外增量")
+SHIPMENT_POWER_FIELD = "计划出货电量（GWh）"
+LEGACY_SHIPMENT_POWER_FIELD = "计划出货电量（MWh）"
+MARKET_FORECAST_CARD = "market-region-growth"
+MARKET_SHARE_CARD = "market-share"
+MARKET_PRODUCTS = ("大储", "小储", "其他")
+MARKET_DATASETS = {
+    MARKET_FORECAST_CARD: {
+        "grouped-bar": {"categoryAxis": ("年份",), "group": ("产品类型",), "valueAxis": ("规模",)},
+        "pivotTable": {"rowAxis": ("区域", "规模"), "columnAxis": ("年份",)},
+    },
+    MARKET_SHARE_CARD: {
+        "grouped-line": {"categoryAxis": ("月份",), "group": ("厂商",), "valueAxis": ("份额",)},
+        "pivotTable": {"rowAxis": ("厂商", "出货量"), "columnAxis": ("月份",)},
+    },
+}
+MARKET_UNITS = {"规模": "GWh", "份额": "%", "出货量": "GWh"}
+
+MIX_SERIES_RENAMES = {
+    "product-mix-summary": {},
+    "customer-mix-summary": {"战略": "战略客户", "重要": "重点客户", "一般": "一般客户"},
+    "regional-sales-mix-summary": {"国外": "海外"},
+}
 
 INSIGHT_TEMPLATES = {
     "growth-insight": {
@@ -64,7 +93,10 @@ def _value(value, default_unit: str, target_unit: str) -> Decimal | None:
     source_unit = match[2] or unit
     if source_unit == target_unit:
         return number
-    factor = {("GWh", "MWh"): 1000, ("亿元", "万元"): 10000, ("元", "万元"): Decimal("0.0001")}
+    factor = {
+        ("GWh", "MWh"): 1000, ("MWh", "GWh"): Decimal("0.001"),
+        ("亿元", "万元"): 10000, ("元", "万元"): Decimal("0.0001"),
+    }
     multiplier = factor.get((source_unit, target_unit))
     return number * multiplier if multiplier is not None else None
 
@@ -126,8 +158,109 @@ def _customer_content(content: str) -> str:
     return re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*GWh", scale, content).replace("尚无商机", "本年无预测")
 
 
+def _rename_slots(slots: list[dict], names: dict[str, str]) -> list[dict]:
+    return [
+        {**slot, "identifierCode": names[slot["identifierCode"]], "label": names[slot["identifierCode"]]}
+        if slot.get("identifierCode") in names else slot
+        for slot in slots
+    ]
+
+
+def _adapt_mix(data: dict, names: dict[str, str]) -> dict:
+    datasets = data.get("datasets", {})
+    chart = datasets.get("stacked-bar")
+    if not chart:
+        return data
+    rows = []
+    for original in chart["rows"]:
+        row = {names.get(key, key): value for key, value in original.items()}
+        month = row.get("月份")
+        if isinstance(month, str) and re.fullmatch(r"\d{1,2}月", month):
+            row["月份"] = "截至" + month
+        rows.append(row)
+    slots = chart["slots"]
+    return {**data, "datasets": {**datasets, "stacked-bar": {
+        **chart, "slots": {**slots, "valueAxis": _rename_slots(slots["valueAxis"], names)}, "rows": rows,
+    }}}
+
+
+def _adapt_shipment(data: dict) -> dict:
+    datasets = data.get("datasets", {})
+    table = datasets.get("table")
+    if not table:
+        return data
+    rows = []
+    for original in table["rows"]:
+        row = dict(original)
+        if LEGACY_SHIPMENT_POWER_FIELD in row:
+            power = _value(row.pop(LEGACY_SHIPMENT_POWER_FIELD), "MWh", "GWh")
+            row.setdefault(SHIPMENT_POWER_FIELD, _cell(power, "GWh"))
+        days = row.get("滞留天数")
+        if isinstance(days, int):
+            row["滞留天数"] = {"value": days, "formatValue": str(days)}
+        rows.append(row)
+    slots = table["slots"]
+    fields = _rename_slots(slots["tableFields"], {LEGACY_SHIPMENT_POWER_FIELD: SHIPMENT_POWER_FIELD})
+    return {**data, "datasets": {**datasets, "table": {**table, "slots": {**slots, "tableFields": fields}, "rows": rows}}}
+
+
+def is_amount_plan(data: dict) -> bool:
+    line = (data.get("datasets") or {}).get("line") or {}
+    series = (line.get("slots") or {}).get("valueAxis") or []
+    if tuple(slot.get("identifierCode") for slot in series) != PLAN_AMOUNT_FIELDS:
+        return False
+    rows = line.get("rows")
+    return isinstance(rows, list) and all(
+        isinstance(row.get(field), dict) and row[field].get("unit") == "亿元"
+        for row in rows for field in PLAN_AMOUNT_FIELDS
+    )
+
+
+def market_contract_problem(card_id: str, data: dict) -> str | None:
+    datasets = data.get("datasets")
+    if not isinstance(datasets, dict):
+        return "市场分析缺少 datasets"
+    for name, axes in MARKET_DATASETS[card_id].items():
+        dataset = datasets.get(name)
+        if not isinstance(dataset, dict) or not isinstance(dataset.get("slots"), dict):
+            return f"市场分析缺少 {name} 的槽位"
+        slots = dataset["slots"]
+        for axis, fields in axes.items():
+            items = slots.get(axis)
+            if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                return f"{name} 缺少 {axis}"
+            if tuple(item.get("identifierCode") for item in items) != fields:
+                return f"{name} 的 {axis} 字段不匹配"
+            for item, field in zip(items, fields):
+                expected_type = "Indicator" if field in MARKET_UNITS else "Dimension"
+                if item.get("fieldType") != expected_type:
+                    return f"{name} 的 {field} 字段类型错误"
+        if name == "grouped-bar" and slots["group"][0].get("groupDisplay") != "stack":
+            return "市场规模的 grouped-bar 使用堆叠分组"
+        rows = dataset.get("rows")
+        if not isinstance(rows, list) or not rows:
+            return f"{name} 缺少数据行"
+        for row in rows:
+            if not isinstance(row, dict):
+                return f"{name} 数据行须为对象"
+            for field in (field for fields in axes.values() for field in fields):
+                value = row.get(field)
+                if field in MARKET_UNITS:
+                    if (not isinstance(value, dict) or value.get("unit") != MARKET_UNITS[field]
+                            or type(value.get("value")) not in (int, float)
+                            or not isinstance(value.get("formatValue"), str)):
+                        return f"{name} 的 {field} 须包含数值、单位和显示值"
+                elif not isinstance(value, str) or not value:
+                    return f"{name} 缺少 {field} 维度"
+    return None
+
+
 def adapt_component_data(card_id: str, data: dict) -> dict:
     """Adapt earlier publications without changing their date/view or source rows."""
+    if card_id in MIX_SERIES_RENAMES:
+        return _adapt_mix(data, MIX_SERIES_RENAMES[card_id])
+    if card_id == SHIPMENT_CONFIRMATION_CARD:
+        return _adapt_shipment(data)
     if templates := INSIGHT_TEMPLATES.get(card_id):
         return {**data, "items": [
             {**item, "templateId": templates[item["id"]]}

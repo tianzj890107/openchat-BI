@@ -10,6 +10,16 @@ from typing import Annotated, Callable, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from ..web.conversation_pg import PgConfig
+from .component_contract import (
+    MARKET_FORECAST_CARD,
+    MARKET_PRODUCTS,
+    MARKET_SHARE_CARD,
+    PLAN_AMOUNT_FIELDS,
+    PLAN_DEVIATION_CARD,
+    SHIPMENT_CONFIRMATION_CARD,
+    SHIPMENT_POWER_FIELD,
+)
+from .component_market import build_market_forecast, build_market_share
 from .component_results import ComponentFilter, ComponentPublication, ComponentRequest, Viewpoint, publish_components
 from .component_workbooks import WorkbookDefinitions
 
@@ -71,6 +81,18 @@ class DeliveryEvidence(EvidenceModel):
     plan: list[PlanFact]
 
 
+class MarketForecastYear(EvidenceModel):
+    year: int = Field(ge=1, le=9999)
+    by_product_gwh: dict[str, Amount]
+    by_region_gwh: dict[str, Amount] = Field(min_length=1)
+
+
+class MarketShipmentMonth(EvidenceModel):
+    month: str = Field(pattern=MONTH)
+    global_gwh: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+    vendor_gwh: dict[str, Amount] = Field(min_length=3)
+
+
 class ComponentEvidence(EvidenceModel):
     source_revision: str = Field(min_length=1)
     viewpoint: Literal["总裁视角", "产品部视角"]
@@ -79,9 +101,11 @@ class ComponentEvidence(EvidenceModel):
     captured_at: AwareDatetime
     growth: GrowthEvidence | None = None
     delivery: DeliveryEvidence | None = None
+    market_forecast: list[MarketForecastYear] = Field(default_factory=list)
+    market_shipments: list[MarketShipmentMonth] = Field(default_factory=list)
 
     @property
-    def period(self) -> tuple[date, date]:
+    def period_filter(self) -> ComponentFilter:
         matches = [
             item for item in self.filters
             if item.identifierCode in ("time", "YWLN_D044")
@@ -89,14 +113,21 @@ class ComponentEvidence(EvidenceModel):
         ]
         if len(matches) != 1:
             raise ValueError("需要唯一的年度或日期区间筛选")
-        begin, end = map(date.fromisoformat, matches[0].value)
+        return matches[0]
+
+    @property
+    def period(self) -> tuple[date, date]:
+        begin, end = map(date.fromisoformat, self.period_filter.value)
         return begin, end
 
     @model_validator(mode="after")
     def check_scope(self):
         begin, end = self.period
-        if self.as_of < begin or not (self.growth or self.delivery):
-            raise ValueError("观察日早于查询期，或缺少卡片证据")
+        dated_evidence = self.growth or self.delivery or self.market_shipments
+        if not (dated_evidence or self.market_forecast):
+            raise ValueError("缺少卡片证据")
+        if dated_evidence and self.as_of < begin:
+            raise ValueError("观察日早于查询期")
         if self.growth is not None:
             ids = [row.id for row in self.growth.observations]
             if len(ids) != len(set(ids)):
@@ -113,7 +144,39 @@ class ComponentEvidence(EvidenceModel):
                 raise ValueError("计划偏差证据的月份、型号和客户组合重复")
             if {row.month for row in plans} != _months(begin, cutoff):
                 raise ValueError("计划偏差证据须覆盖查询期内截至观察日的全部月份")
+        if self.market_forecast:
+            _validate_market_forecast(self.market_forecast)
+        if self.market_shipments:
+            _validate_market_shipments(self.market_shipments, begin, end, self.as_of)
         return self
+
+
+def _validate_market_forecast(rows: list[MarketForecastYear]) -> None:
+    years = sorted(row.year for row in rows)
+    if years != list(range(years[0], years[-1] + 1)):
+        raise ValueError("市场规模预测年份须连续且唯一")
+    regions = rows[0].by_region_gwh.keys()
+    if any(not region.strip() for region in regions) or regions & {"全球", "总计"}:
+        raise ValueError("市场区域明细不能包含空区域或全球汇总")
+    for row in rows:
+        if row.by_product_gwh.keys() != set(MARKET_PRODUCTS) or row.by_region_gwh.keys() != regions:
+            raise ValueError("各年须提供完整产品类型及相同区域范围")
+        difference = abs(sum(row.by_product_gwh.values()) - sum(row.by_region_gwh.values()))
+        rounding = Decimal("0.005") * (len(MARKET_PRODUCTS) + len(regions))
+        if difference > rounding:
+            raise ValueError(f"{row.year} 年按产品类型和区域的全球规模合计不一致")
+
+
+def _validate_market_shipments(rows: list[MarketShipmentMonth], begin: date, end: date, as_of: date) -> None:
+    months = {row.month for row in rows}
+    if begin.year != end.year or len(rows) != len(months) or months != _months(begin, min(end, as_of)):
+        raise ValueError("市场份额须覆盖单一年度查询期内截至观察日的全部月份，每月一条")
+    vendors = rows[0].vendor_gwh.keys()
+    if "全球" in vendors or any(not vendor.strip() for vendor in vendors):
+        raise ValueError("厂商名称不能使用全球汇总或空值")
+    for row in rows:
+        if row.vendor_gwh.keys() != vendors or sum(row.vendor_gwh.values()) > row.global_gwh:
+            raise ValueError("各月须提供相同厂商范围，且厂商出货合计不得超出当月全球出货量")
 
 
 def _months(begin: date, end: date) -> set[str]:
@@ -267,8 +330,8 @@ def _delivery(evidence, definitions):
         models[row.model][index] += amount
         customers[row.customer][index] += amount
     multiple_years = len({month[:4] for month in month_amounts}) > 1
-    plan_rows, plan_copy, averages = [], [], []
-    series = ("计划内减量", "计划外增量")
+    plan_rows, plan_copy = [], []
+    series = PLAN_AMOUNT_FIELDS
     scale = Decimal(100_000_000)
     for month, (reduction, increase) in sorted(month_amounts.items()):
         plan_rows.append({
@@ -278,7 +341,6 @@ def _delivery(evidence, definitions):
         })
     for index, label in enumerate(series):
         total = sum(amounts[index] for amounts in month_amounts.values()) / scale
-        averages.append(f"{label}月均 {total / len(month_amounts):.2f} 亿元")
         rankings = []
         for group_name, group in (("型号", models), ("客户", customers)):
             top = sorted(group.items(), key=lambda pair: (-pair[1][index], pair[0]))[:3]
@@ -294,35 +356,42 @@ def _delivery(evidence, definitions):
         "订单编号": order.order_id, "客户": order.customer, "订单名称": order.name,
         "区域": order.region, "产品部": order.department, "应用领域": order.application,
         "产品类型": order.product_type, "电芯型号": order.model,
-        "计划出货电量（MWh）": _metric(order.planned_mwh, "MWh"),
+        SHIPMENT_POWER_FIELD: _metric(order.planned_mwh / 1000, "GWh"),
         "计划出货时间": order.planned_date.isoformat(),
-        "滞留天数": (evidence.as_of - order.planned_date).days, "销售代表": order.salesperson,
+        "滞留天数": _delay_days(evidence.as_of, order.planned_date), "销售代表": order.salesperson,
     } for order in overdue[:10]]
     fields = [
         "订单编号", "客户", "订单名称", "区域", "产品部", "应用领域", "产品类型", "电芯型号",
-        "计划出货电量（MWh）", "计划出货时间", "滞留天数", "销售代表",
+        SHIPMENT_POWER_FIELD, "计划出货时间", "滞留天数", "销售代表",
     ]
     table = {"slots": {"tableFields": [
-        _slot(label, "Indicator" if label in ("计划出货电量（MWh）", "滞留天数") else "Dimension")
+        _slot(label, "Indicator" if label in (SHIPMENT_POWER_FIELD, "滞留天数") else "Dimension")
         for label in fields
     ]}, "rows": detail_rows}
-    grade = f"占同期累计销售额 {revenue_ratio:.2f}%，等级 {LEVEL_LABELS[level]}。" if level else "缺少有效销售额分母，等级待评估。"
+    grade = (
+        f"占同期累计销售额 **{delivery.sales_yuan / scale:.2f} 亿元**的 {revenue_ratio:.2f}%，等级 {LEVEL_LABELS[level]}。"
+        if level else "缺少有效销售额分母，等级待评估。"
+    )
     summary = f"未按计划出货 **{len(overdue)} 笔**，影响确认金额 **{pending / scale:.2f} 亿元**，{grade}"
     if overdue:
         summary += f"最长滞留 {(evidence.as_of - overdue[0].planned_date).days} 天。"
-    summary += "；".join(averages) + "。"
     return [
-        ("revenue-confirmation-summary", "ai-summary-card", {
-            "title": "收入确认分析", "content": summary, "datasets": {"table": table},
+        (SHIPMENT_CONFIRMATION_CARD, "ai-summary-card", {
+            "title": "AI 总结", "content": summary, "datasets": {"table": table},
         }),
-        ("order-cancellation-change-trend", "ai-summary-card", {
-            "title": "计划偏差分析", "content": "\n\n".join(plan_copy), "datasets": {"line": line},
+        (PLAN_DEVIATION_CARD, "ai-summary-card", {
+            "title": "AI 分析", "content": "\n\n".join(plan_copy), "datasets": {"line": line},
         }),
     ]
 
 
 def _slot(code: str, field_type: str) -> dict:
     return {"identifierCode": code, "label": code, "fieldType": field_type}
+
+
+def _delay_days(as_of: date, planned: date) -> dict:
+    days = (as_of - planned).days
+    return {"value": days, "formatValue": str(days)}
 
 
 def build_publications(
@@ -336,7 +405,7 @@ def build_publications(
         publications.extend(_growth(evidence, definitions, interpret))
     if evidence.delivery is not None:
         publications.extend(_delivery(evidence, definitions))
-    return [
+    rows = [
         ComponentPublication(
             request=ComponentRequest(
                 cardId=card_id, filters=evidence.filters, viewpoint=Viewpoint(value=evidence.viewpoint),
@@ -345,6 +414,25 @@ def build_publications(
         )
         for card_id, kind, data in publications
     ]
+    if evidence.market_forecast:
+        years = [row.year for row in evidence.market_forecast]
+        period = evidence.period_filter
+        forecast_period = period.model_copy(update={
+            "value": [date(min(years), 1, 1).isoformat(), date(max(years), 12, 31).isoformat()],
+        })
+        filters = [forecast_period if item is period else item for item in evidence.filters]
+        rows.append(ComponentPublication(
+            request=ComponentRequest(cardId=MARKET_FORECAST_CARD, filters=filters,
+                                     viewpoint=Viewpoint(value=evidence.viewpoint)),
+            componentType="ai-summary-card", data=build_market_forecast(evidence.market_forecast),
+        ))
+    if evidence.market_shipments:
+        rows.append(ComponentPublication(
+            request=ComponentRequest(cardId=MARKET_SHARE_CARD, filters=evidence.filters,
+                                     viewpoint=Viewpoint(value=evidence.viewpoint)),
+            componentType="ai-summary-card", data=build_market_share(evidence.market_shipments),
+        ))
+    return rows
 
 
 def publish_evidence(

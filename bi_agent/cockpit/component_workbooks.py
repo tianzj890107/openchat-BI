@@ -4,7 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .component_contract import ANALYSIS_CARD_ID
+from .component_contract import (
+    ANALYSIS_CARD_ID, MARKET_FORECAST_CARD, MARKET_SHARE_CARD, PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD,
+)
 
 VIEW_WORKBOOKS = {
     "总裁视角": (
@@ -22,6 +24,8 @@ VIEW_WORKBOOKS = {
 CARD_REQUIREMENTS = {
     "overview-risks": ("HOME-01", "HOME-02"),
     "growth-summary": ("HOME-01",),
+    MARKET_FORECAST_CARD: ("HOME-01",),
+    MARKET_SHARE_CARD: ("HOME-01",),
     "conversion-summary": ("HOME-02",),
     "sales-shipment-summary": ("OV-01",),
     "strategic-customers-summary": ("OPP-02",),
@@ -33,17 +37,15 @@ CARD_REQUIREMENTS = {
     "product-mix-summary": ("ORD-02",),
     "customer-mix-summary": ("ORD-02",),
     "regional-sales-mix-summary": ("ORD-02",),
-    "order-cancellation-change-trend": ("DEL-02",),
+    PLAN_DEVIATION_CARD: ("DEL-02",),
     "plan-deviation-summary": ("DEL-01",),
     "capacity-deviation-summary": ("DEL-01",),
-    "production-deviation-summary": (),
-    "top5-pending-orders-summary": (),
     "opportunity-conversion-details": ("OPP-03",),
     "opportunity-loss-details": ("OPP-03",),
     "growth-insight": ("HOME-01",),
     "conversion-insight": ("HOME-02",),
     ANALYSIS_CARD_ID: ("OPP-01", "OPP-02", "OPP-03", "ORD-01", "ORD-02", "DEL-01", "DEL-02"),
-    "revenue-confirmation-summary": ("DEL-02",),
+    SHIPMENT_CONFIRMATION_CARD: ("DEL-02",),
 }
 
 

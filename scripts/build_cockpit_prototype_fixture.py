@@ -34,7 +34,14 @@ from bi_agent.cockpit.component_contract import (
     CUSTOMER_FIELDS,
     CUSTOMER_SUMMARIES,
     INSIGHT_TEMPLATES,
+    MARKET_DATASETS,
+    MIX_SERIES_RENAMES,
+    PLAN_DEVIATION_CARD,
+    SHIPMENT_CONFIRMATION_CARD,
+    SHIPMENT_POWER_FIELD,
     adapt_component_data,
+    is_amount_plan,
+    market_contract_problem,
 )
 
 DOC = ROOT / "API/AI组件出入参定义.md"
@@ -170,7 +177,9 @@ def check_component(component_type: str, data) -> str | None:
     return None
 
 
-def check_revised_contract(card_id: str, data: dict) -> str | None:
+def check_revised_contract(card_id: str, data: dict, viewpoint: str) -> str | None:
+    if card_id in MARKET_DATASETS:
+        return market_contract_problem(card_id, data)
     if templates := INSIGHT_TEMPLATES.get(card_id):
         for item in data["items"]:
             if not isinstance(item, dict) or item.get("id") not in templates:
@@ -185,6 +194,34 @@ def check_revised_contract(card_id: str, data: dict) -> str | None:
             return "客户主表或子表字段未对齐 MWh/万元契约"
         if not isinstance(table.get("rows"), list):
             return "客户表缺少 rows"
+    datasets = data.get("datasets") or {}
+    if card_id in MIX_SERIES_RENAMES:
+        chart = datasets.get("stacked-bar") or {}
+        fields = {
+            "product-mix-summary": ("电芯", "PACK", "其他"),
+            "customer-mix-summary": ("战略客户", "重点客户", "一般客户"),
+            "regional-sales-mix-summary": ("国内", "海外") if viewpoint == "总裁视角"
+            else ("运营商销售部", "集成商销售部"),
+        }[card_id]
+        slots = chart.get("slots") or {}
+        if tuple(slot.get("identifierCode") for slot in slots.get("valueAxis", [])) != fields:
+            return "结构变化图序列未对齐当前视角"
+        if not isinstance(chart.get("rows"), list) or any(
+            not re.fullmatch(r"截至\d{1,2}月", row.get("月份", "")) or not all(field in row for field in fields)
+            for row in chart["rows"]
+        ):
+            return "结构变化图须使用累计月份和对应的序列字段"
+    if card_id == PLAN_DEVIATION_CARD and not is_amount_plan(data):
+        return "计划偏差缺少两条亿元金额序列"
+    if card_id == SHIPMENT_CONFIRMATION_CARD:
+        table = datasets.get("table") or {}
+        fields = {slot.get("identifierCode") for slot in (table.get("slots") or {}).get("tableFields", [])}
+        if not {SHIPMENT_POWER_FIELD, "滞留天数"} <= fields or not isinstance(table.get("rows"), list):
+            return "出货确认缺少计划出货电量（GWh）或滞留天数"
+        for row in table["rows"]:
+            power, delay = row.get(SHIPMENT_POWER_FIELD), row.get("滞留天数")
+            if not isinstance(power, dict) or power.get("unit") != "GWh" or not isinstance(delay, dict):
+                return "出货确认电量和滞留天数应按指标单元格返回"
     return None
 
 
@@ -198,7 +235,13 @@ def build(text: str, prototype: dict):
     accepted = {}
     payloads = dict(prototype["payloads"])
     for title, body in units(text):
-        blocks = parse_blocks(body)
+        if "已删" in title:
+            continue
+        try:
+            blocks = parse_blocks(body)
+        except ValueError as exc:
+            errors.append(f"{title}: {exc}")
+            continue
         requests = [block for _, block in blocks if "cardId" in block and block.get("success") is not True]
         responses = [block for _, block in blocks if block.get("success") is True]
         if not requests:
@@ -254,12 +297,12 @@ def build(text: str, prototype: dict):
                 continue
             if not declared_type:
                 notes.append(f"{title}: {card_id}/{viewpoint} 使用完整原型定义的 {component_type}")
-            problem = check_component(component_type, response.get("data")) or check_revised_contract(card_id, response["data"])
+            problem = check_component(component_type, response.get("data")) or check_revised_contract(card_id, response["data"], viewpoint)
             if problem:
                 errors.append(f"{title}: {card_id}/{viewpoint} 出参结构不符：{problem}")
                 continue
             complete_data = adapt_component_data(card_id, complete_payload["data"])
-            problem = check_component(component_type, complete_data) or check_revised_contract(card_id, complete_data)
+            problem = check_component(component_type, complete_data) or check_revised_contract(card_id, complete_data, viewpoint)
             if problem:
                 errors.append(f"{title}: {card_id}/{viewpoint} 完整原型结构不符：{problem}")
                 continue
