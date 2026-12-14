@@ -15,7 +15,7 @@ from open_claude.tools import register_tool
 from ..concurrency import get_current_cancel, get_doris_limiter, get_ontology_limiter
 from ..ontology.store import OntologyStore
 from ..ontology.remote import RemoteOntologyClient
-from .remote_ontology_tools import remote_specs
+from .remote_ontology_tools import METRIC_DATA_QUERY_SCHEMA, remote_specs
 from . import (
     ask_user,
     chart_multidim_tools,
@@ -118,9 +118,14 @@ def register_all(
     for schema, make_executor in ask_user.SPECS:
         register_tool(schema, make_executor())
         registered.append(schema["name"])
+    register_tool(METRIC_DATA_QUERY_SCHEMA, _unbound_metric_query)
     # In remote mode, replace only ontology-facing executors. SQL, charts,
     # reports and the local Excel fallback remain available unchanged.
     if remote_ontology is not None:
         for schema, executor in remote_specs(remote_ontology):
             register_tool(schema, _limited_executor(executor, get_ontology_limiter()))
     return registered
+
+
+def _unbound_metric_query(params: dict, cwd: str) -> str:
+    return "Error: 当前数据源未绑定指标查询执行器。"

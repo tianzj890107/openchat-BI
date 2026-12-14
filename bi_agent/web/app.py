@@ -95,8 +95,7 @@ logger = logging.getLogger(__name__)
 
 REPORT_AGENT_NAME = "report-analyst"
 REPORTGEN_AGENT_NAME = "report-generator"
-ANALYSIS360_AGENT_NAME = "analysis360"
-_ANALYSIS360_SESSIONS: dict[str, dict] = {}
+_LEGACY_COCKPIT_HANDOFFS: dict[str, dict] = {}
 REPORTGEN_AGENT_NAME = "report-generator"
 # 规则引擎: the rule-writing Agent of the /rule-engine page.  Its sessions are
 # kept apart from the chat sessions (own registry, own turn-slot mode).
@@ -697,12 +696,8 @@ def configure(
         available = ", ".join(reg.list_names()) or "(none)"
         raise RuntimeError(f"Agent '{agent_name}' not found. Available: {available}")
     STATE.agent_def = agent_def
-    # 360 智能分析 tool schemas; each 360 session binds its own executors.
     from open_claude.tools import register_tool as _register_tool
-    from ..analysis360 import tools as _analysis360_tools
-    for _schema in _analysis360_tools.schemas():
-        _register_tool(_schema, _analysis360_tools.unbound_executor)
-    _ANALYSIS360_SESSIONS.clear()
+    _LEGACY_COCKPIT_HANDOFFS.clear()
     # 规则引擎: saved scripts live under <cwd>/dataset/rule_engine (or
     # RULE_ENGINE_DIR); the Agent's tools bind per rule-engine session.
     from ..rule_engine import agent as _rule_engine_agent
@@ -3641,11 +3636,14 @@ def _chat_response(req: ChatRequest):
             slot, lease, turn_id, ticket, cancel = _begin_turn("data", req.session_id)
         except HTTPException as exc:
             return _turn_guard_json_response(exc)
-        return _run_turn_stream(
-            session,
-            session.generate_turn(a360_handoff.opening_message(context), a360_handoff.visible_text(context)),
-            slot, lease, turn_id, ticket, cancel,
-        )
+        def open_handoff():
+            session.registered_source.allow_queries = False
+            try:
+                yield from session.generate_turn(a360_handoff.opening_message(context), a360_handoff.visible_text(context))
+            finally:
+                session.registered_source.allow_queries = True
+
+        return _run_turn_stream(session, open_handoff(), slot, lease, turn_id, ticket, cancel)
     session = _ensure_session(req.session_id)
     try:
         slot, lease, turn_id, ticket, cancel = _begin_turn("data", req.session_id)
@@ -3754,7 +3752,7 @@ def _restore_cockpit_runtime(session, record) -> None:
     messages = runtime.get("messages") or _cockpit_legacy_messages(record["turns"])
     _restore_session_transcript(session, messages, runtime.get("first_question") or record["title"],
                                 runtime.get("analysis_context"))
-    session.analysis360_run.restore(runtime.get("run", {}))
+    session.registered_source.restore(runtime.get("run") or {})
     session.restore_recovery_state(runtime.get("recovery"))
     pending = runtime.get("pending_choice")
     if pending:
@@ -3772,7 +3770,8 @@ def _cockpit_turn_stream(request: Request, session_id: str, generate, *, direct:
         raise HTTPException(403, "请在 Cockpit 中打开或新建会话")
     key = owner.key(session_id)
     saved_handoff = record["runtime"].get("handoff") if record else handoff
-    session = _build_analysis360_session(key, saved_handoff)
+    session = _build_cockpit_analysis_session(key, saved_handoff)
+    session.registered_source.allow_queries = handoff is None
     try:
         slot, lease, turn_id, ticket, cancel = _begin_turn("cockpit", key, principal_session_id=owner.key())
     except HTTPException as error:
@@ -3786,7 +3785,7 @@ def _cockpit_turn_stream(request: Request, session_id: str, generate, *, direct:
                     raise HTTPException(404, "未找到该 360 会话")
                 _restore_cockpit_runtime(session, latest)
                 if latest is not None:
-                    session.analysis360_run.handoff = latest["runtime"].get("handoff")
+                    session.registered_source.handoff = latest["runtime"].get("handoff")
                 for event in generate(session):
                     kind = event.get("type")
                     if kind in {"done", "user_choice_requested"} and not cancel.is_set():
@@ -3798,8 +3797,8 @@ def _cockpit_turn_stream(request: Request, session_id: str, generate, *, direct:
                             "first_question": session.first_user_question,
                             "analysis_context": _session_analysis_context(session),
                             "recovery": session.recovery_state,
-                            "run": session.analysis360_run.snapshot(),
-                            "handoff": session.analysis360_run.handoff,
+                            "run": session.registered_source.snapshot(),
+                            "handoff": session.registered_source.handoff,
                             "pending_choice": pending,
                             "pending_siblings": session._pending_sibling_results if pending else [],
                         }
@@ -3865,6 +3864,20 @@ def analysis360_choice(req: ChoiceRequest, request: Request):
         return session.continue_with_choice(ids, labels)
 
     return _cockpit_turn_stream(request, session_id, continue_choice)
+
+
+@app.post("/api/analysis360/ontology/subgraph")
+def cockpit_ontology_subgraph(req: OntologySubgraphRequest, request: Request):
+    from ..analysis360.ontology import REPOSITORY_ID, load_config, visual_subgraph
+
+    verified_owner(request)
+    cockpit_session_id(req.session_id)
+    if req.repository_id and req.repository_id != REPOSITORY_ID:
+        raise HTTPException(409, "本体实体与当前 Cockpit 本体库不一致")
+    try:
+        return JSONResponse(visual_subgraph(load_config(), req.code, req.strategy))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @app.post("/api/experimental/langgraph/chat")
@@ -4760,26 +4773,40 @@ def report_choice(req: ChoiceRequest):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _build_analysis360_session(key: str, context: Optional[dict]) -> WebSession:
-    """A session of the 360 智能分析 agent, bound to its own analysis run."""
-    from ..analysis360 import tools as a360_tools
-    source = _source_for_session(key)
-    agent_def = get_agent_def_registry().get(ANALYSIS360_AGENT_NAME)
-    if agent_def is None or source.ontology_store is None:
-        raise HTTPException(500, "360 智能分析未配置：缺少 analysis360 Agent 定义")
-    run = a360_tools.Run(handoff=context or None)
-    header = ("# 当前能力：360 智能分析\n"
-              f"- 全局本体：{run.config['ontology']}（{run.config['version']}）\n"
-              "- 数据只来自全局本体登记的只读查询；不使用通用智能分析的本体、指标或数据源。")
+def _build_cockpit_analysis_session(key: str, context: Optional[dict]) -> WebSession:
+    from open_claude.skills.frontmatter import parse_frontmatter
+    from ..analysis360.ontology import REPOSITORY_ID
+    from ..analysis360.source import RegisteredAnalysisSource
+    from ..tools.registered_ontology import build_registered_executors
+
+    agent_def = get_agent_def_registry().get("bi-analyst")
+    if agent_def is None:
+        raise HTTPException(500, "储能分析未配置：缺少 bi-analyst Agent 定义")
+    source = RegisteredAnalysisSource(handoff=context or None)
+    executors = build_registered_executors(source)
+    shared_presentation = {"AskUser", "TableGenerate", "ChartGenerate", "ChartGenerateMultiDim"}
+    allowed = [name for name in agent_def.tools or [] if name in executors or name in shared_presentation]
+    skill_path = Path(__file__).resolve().parents[2] / ".claude" / "skills" / "cockpit-business-analysis" / "SKILL.md"
+    _, guidance = parse_frontmatter(skill_path.read_text(encoding="utf-8"))
+    header = (
+        f"# 当前数据源：{source.config['ontology']}（{source.config['version']}）\n"
+        "储能会话只使用服务端登记的本体和只读数据库。"
+        "本节的业务口径与取数规则用于本会话，覆盖通用提示里的财务角色、数据源和手写 SQL 示例。\n\n"
+        + guidance
+    )
     session = WebSession(
         cwd=STATE.cwd,
         agent_def=agent_def,
-        ontology_store=source.ontology_store,
+        tools_override=allowed,
+        ontology_store=None,
         context_header=header,
         role_block=_role_block(key),
-        tool_executors=a360_tools.build_executors(run),
+        ontology_backend="registered",
+        ontology_repository_id=REPOSITORY_ID,
+        tool_executors=executors,
     )
-    session.analysis360_run = run
+    session.enforce_tool_allowlist = True
+    session.registered_source = source
     return session
 
 
@@ -4787,14 +4814,14 @@ def _ensure_analysis360_session(session_id: Optional[str], context: dict) -> Web
     """Make ``session_id`` a 360 session for the handed-over clause."""
     key = _session_key(session_id)
     _reap_idle_sessions()
-    session = _build_analysis360_session(key, context)
+    session = _build_cockpit_analysis_session(key, context)
     with STATE.registry_lock:
         if key:
             STATE.sessions[key] = session
-            _ANALYSIS360_SESSIONS[key] = context
+            _LEGACY_COCKPIT_HANDOFFS[key] = context
         else:
             STATE.session = session
-            _ANALYSIS360_SESSIONS[""] = context
+            _LEGACY_COCKPIT_HANDOFFS[""] = context
         STATE.session_slots.ensure(_slot_key("data", key))
     return session
 
@@ -4807,10 +4834,10 @@ def _ensure_session(session_id: Optional[str] = None) -> WebSession:
         if existing is not None:
             STATE.session_slots.ensure(_slot_key("data", key)).touch()
             return existing
-        analysis360_context = _ANALYSIS360_SESSIONS.get(key)
-    if key in _ANALYSIS360_SESSIONS:
+        analysis360_context = _LEGACY_COCKPIT_HANDOFFS.get(key)
+    if key in _LEGACY_COCKPIT_HANDOFFS:
         # The 360 session object was reaped; the id stays a 360 session.
-        session = _build_analysis360_session(key, analysis360_context)
+        session = _build_cockpit_analysis_session(key, analysis360_context)
         with STATE.registry_lock:
             if key:
                 STATE.sessions.setdefault(key, session)

@@ -465,6 +465,18 @@ SQL_RUN_SCHEMA = {
         "type": "object",
         "properties": {
             "sql": {"type": "string", "description": "A single read-only statement."},
+            "relation": {
+                "type": "object",
+                "description": "Registered-source drilldown from the keys in an earlier query result.",
+                "properties": {
+                    "relation_code": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["forward", "reverse"]},
+                    "from_evidence": {"type": "string"},
+                    "source_keys": {"type": "array", "items": {"type": "string"}},
+                    "fields": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["relation_code", "from_evidence", "source_keys", "fields"],
+            },
             "query_description": {
                 "type": "string",
                 "description": (
@@ -478,7 +490,7 @@ SQL_RUN_SCHEMA = {
                 "description": "Max rows to return in output (default 100).",
             },
         },
-        "required": ["sql"],
+        "anyOf": [{"required": ["sql"]}, {"required": ["relation"]}],
     },
 }
 

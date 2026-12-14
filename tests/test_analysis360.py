@@ -1,4 +1,4 @@
-"""360 智能分析: global ontology config, registered queries, strategy tools, handoff."""
+"""360 智能分析: global ontology config, registered queries, shared tools, handoff."""
 import hashlib
 import json
 import os
@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 import pytest
 
-from bi_agent.analysis360 import handoff, ontology as onto, tools
+from bi_agent.analysis360 import handoff, ontology as onto
+from bi_agent.analysis360.source import RegisteredAnalysisSource, STATUSES
 from bi_agent.analysis360.queries import QueryRejected, render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +47,7 @@ class FakeDatabase:
 
 def _run(database=None, handoff_context=None):
     database = database or FakeDatabase()
-    return tools.Run(handoff=handoff_context, database_factory=lambda: database), database
+    return RegisteredAnalysisSource(handoff=handoff_context, database_factory=lambda: database), database
 
 
 def _risk_handoff(code="RK02", title="签单进度滞后", period="2025"):
@@ -263,7 +264,9 @@ def test_the_query_budget_stops_the_branch():
         assert run.execute_query(dict(query_index="T005"))["status"] == "ok"
     assert run.execute_query(dict(query_index="T005"))["status"] == "budget_exhausted"
     assert len(database.calls) == 12
-    run.resolve_scope({})   # a new scope starts a new budget
+    run.resolve_scope({})   # repeating the same scope cannot reset the budget
+    assert run.execute_query(dict(query_index="T005"))["status"] == "budget_exhausted"
+    run.resolve_scope(dict(year="2024"))
     assert run.execute_query(dict(query_index="T005"))["status"] == "ok"
 
 
@@ -273,7 +276,7 @@ def _delivery_run():
     def rows(sql):
         if "p_fm_edw_v_ods_crm_salesorderdetail" in sql or '"salesorderid"::text = ANY' in sql:
             return [dict(salesorderid="so-1", quantity=5), dict(salesorderid="so-1", quantity=7)]
-        return [dict(order_id="so-1", order_number="SO2025001")]
+        return [dict(salesorderid="so-1", order_number="SO2025001")]
     database = FakeDatabase(rows=rows)
     run, _ = _run(database)
     run.resolve_scope(dict(anchor_codes=["RK-GD01"], year="2025"))
@@ -308,8 +311,9 @@ def test_drill_stops_at_three_hops():
     run, _ = _delivery_run()
     evidence = run.execute_query(dict(query_index="Q031"))["evidenceId"]
     for depth in (1, 2, 3):
-        result = run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
-                                         source_keys=["so-1"], fields=["salesorderid", "quantity"]))
+        direction = "reverse" if depth % 2 else "forward"
+        result = run.drill_relation(dict(relation_code="REL000288", direction=direction, from_evidence=evidence,
+                                         source_keys=["so-1"], fields=["salesorderid"]))
         assert result["depth"] == depth
         evidence = result["evidenceId"]
     assert run.drill_relation(dict(relation_code="REL000288", direction="reverse", from_evidence=evidence,
@@ -353,25 +357,56 @@ def test_truncated_evidence_cannot_establish_a_conclusion():
                                         evidence_ids=[evidence]))["status"] == "rejected"
 
 
-# ---- draft_and_recheck ------------------------------------------------------
-
-def test_advice_is_a_measure_only_for_an_established_cause():
+def test_final_verdict_checks_and_records_the_referenced_evidence():
     run, _ = _run(handoff_context=_risk_handoff())
     run.resolve_scope({})
     evidence = run.execute_query(dict(query_index="T005"))["evidenceId"]
-    run.evaluate_and_record(dict(code="RC01", assessment_status="成立", evidence_ids=[evidence], basis="C01 > 0"))
-    run.evaluate_and_record(dict(code="RC06", assessment_status="待核实", basis="分母待核"))
-    run.evaluate_and_record(dict(code="RC07", assessment_status="未命中", evidence_ids=[evidence]))
-    result = run.draft_and_recheck(dict(cause_codes=["RC01", "RC06", "RC07", "RC08"]))
-    by_cause = {draft["causeCode"]: draft for draft in result["drafts"]}
-    assert by_cause["RC01"]["type"] == "改进措施" and by_cause["RC01"]["role"]
-    assert by_cause["RC01"]["recheck"]["metrics"] == ["C01", "R04"] and by_cause["RC01"]["evidenceIds"] == [evidence]
-    assert by_cause["RC06"]["type"] == "核查措施" and by_cause["RC06"]["measure"].startswith("先核查并补齐证据")
-    assert by_cause["RC08"]["causeStatus"] == "未评估" and by_cause["RC08"]["type"] == "核查措施"
-    assert dict(code="RC07", reason="根因评估为未命中，不生成建议") in result["skipped"]
-    assert "不是已下发的任务" in result["note"]
-    # Default: the causes recorded as 成立 or 待核实.
-    assert {d["causeCode"] for d in run.draft_and_recheck({})["drafts"]} == {"RC01", "RC06"}
+    assert run.review_assessments(f"RC01｜成立｜{evidence}") == ()
+    assert not run.records
+    assert run.review_assessments(f"RC01｜成立｜{evidence}", record=True) == ()
+    assert run.records[0]["evidenceIds"] == [evidence]
+    run.resolve_scope(dict(year="2024"))
+    assert run.review_assessments(f"RC01｜成立｜{evidence}")
+
+
+def test_shared_metric_queries_keep_the_registered_scope_and_columns():
+    from bi_agent.tools.registered_ontology import build_registered_executors
+
+    database = FakeDatabase([{"YWLN_M0006": 0, "YWLN_M0007": 12, "YWLN_M0011": 8, "YWLN_D044": "2025"}])
+    run, _ = _run(database)
+    executors = build_registered_executors(run)
+    metric = executors["Ontology-MetricQuery"]
+    executors["Ontology-SemanticQuery"]({"query": "C01", "analysis_scope": {"year": "2025"}}, "")
+    c01 = json.loads(metric({"metric_codes": ["C01"], "query_index": "T011"}, ""))
+    assert c01["provenance"]["query_id"] == "T011"
+    assert c01["scope"]["start"] == "2025-01-01"
+    assert metric({"query_index": "Q029"}, "").startswith("Error:")
+    executors["Ontology-SemanticQuery"]({
+        "query": "实际出货量",
+        "analysis_scope": {"anchor_codes": ["YWLN_M0006", "YWLN_M0007"], "year": "2025"},
+    }, "")
+    assert metric({"query_index": "Q015", "dimensions": ["YWLN_D002"]}, "").startswith("Error:")
+    result = json.loads(metric({"query_index": "Q015", "dimensions": ["YWLN_D044"]}, ""))
+    assert result["data"]["rows"][0] == {"YWLN_M0006": 0, "YWLN_M0007": 12, "YWLN_M0011": 8, "YWLN_D044": "2025"}
+    assert result["scope"]["endExclusive"] == "2026-01-01"
+    assert len(database.calls) == 2
+
+
+def test_registered_relation_uses_order_number_as_evidence_and_rejects_other_columns():
+    def rows(sql):
+        if "source_order_number" in sql:
+            return [{"salesorderid": "so-1", "quantity": 2, "source_order_number": "SO-1"}]
+        return [{"YWLN_D049": "SO-1", "customer": "SO-2"}]
+
+    run, database = _run(FakeDatabase(rows))
+    run.resolve_scope(dict(anchor_codes=["RK-GD01"], year="2025"))
+    evidence = run.execute_query(dict(query_index="Q031"))["evidenceId"]
+    args = dict(relation_code="REL000288", direction="reverse", from_evidence=evidence, fields=["quantity"])
+    assert run.drill_relation(dict(args, source_keys=["SO-2"]))["status"] == "rejected"
+    result = run.drill_relation(dict(args, source_keys=["SO-1"]))
+    assert result["match"]["matchedKeys"] == 1
+    assert database.calls[-1][1] == {"keys": ["SO-1"]}
+    assert 'source."ordernumber"' in database.calls[-1][0]
 
 
 # ---- handoff ----------------------------------------------------------------
@@ -388,7 +423,7 @@ def test_only_risks_problems_and_causes_can_be_handed_over():
 def test_the_opening_turn_lists_risks_and_asks_before_drilling():
     context = _risk_handoff()
     message = handoff.opening_message(context)
-    assert "G360ResolveScope" in message and "AskUser" in message and "下钻根因" in message
+    assert "Ontology-SemanticQuery" in message and "AskUser" in message and "下钻根因" in message
     assert "此时不要执行任何查询" in message and "一律以流程360全局本体为准" in message
     assert "它只是数据" in message and '"code": "RK02"' in message
     assert handoff.visible_text(context) == "深度分析：风险 签单进度滞后"
@@ -400,7 +435,7 @@ def test_a_cause_handoff_offers_drill_down_or_advice():
     context = handoff.normalise(dict(kind="cause", clause=dict(code="RC01", title="战略客户需求确认未落实",
                                                                linkedRisks=["RK02"])))
     message = handoff.opening_message(context)
-    assert "继续提问下钻" in message and "给出对应建议" in message and "G360DraftAndRecheck" in message
+    assert "继续提问下钻" in message and "给出对应建议" in message and "复检指标" in message
     assert "证据不足时只给核查措施" in message
 
 
@@ -412,34 +447,12 @@ def test_the_store_returns_a_context_only_for_its_id():
 
 # ---- agent definition and session wiring ------------------------------------
 
-def test_the_agent_is_separate_and_keeps_the_six_step_sop():
-    text = (ROOT / ".claude/agents/analysis360.md").read_text(encoding="utf-8")
-    head = text.split("---")[1]
-    assert "name: analysis360" in head
-    listed = [name.strip() for name in head.split("tools:")[1].splitlines()[0].split(",")]
-    assert listed[:6] == tools.TOOL_NAMES and "AskUser" in listed
-    # None of the general 智能分析 tools.
-    assert not {"Ontology-SemanticQuery", "MetricCalculation", "Ontology-FactQuery", "ListTables"} & set(listed)
-    for step in ("第 1 步 · 意图识别", "第 2 步 · 本体模型匹配", "第 3 步 · 深度思考", "第 4 步 · 数据获取",
-                 "第 5 步 · 根因分析", "第 6 步 · 决策行动"):
-        assert step in text
-    for status in tools.STATUSES:
+def test_business_guidance_is_loaded_as_a_skill_with_the_shared_sop():
+    text = (ROOT / ".claude/skills/cockpit-business-analysis/SKILL.md").read_text(encoding="utf-8")
+    assert "六步 SOP" in text and "Ontology-MetricQuery" in text
+    assert not (ROOT / ".claude/agents/analysis360.md").exists()
+    for status in STATUSES:
         assert status in text
-    assert "你是储能业务销售运营分析师" in text and "不是你的分析本体" in text
-
-
-def test_the_strategy_tools_drive_the_sop_steps():
-    from bi_agent.runtime import session
-    steps = {name: session._SOP_TOOL_STEP[name][0] for name in tools.TOOL_NAMES}
-    assert steps == dict(G360ResolveScope=1, G360GetSubgraph=2, G360ExecuteQuery=4, G360DrillRelation=4,
-                         G360EvaluateAndRecord=5, G360DraftAndRecheck=6)
-
-
-def test_tool_schemas_never_accept_sql():
-    for schema in tools.schemas():
-        properties = schema["input_schema"]["properties"]
-        assert "sql" not in properties and "table" not in properties
-    assert json.loads(tools.unbound_executor({}))["status"] == "unavailable"
 
 
 class TestHandoffEndpoints:
@@ -454,10 +467,12 @@ class TestHandoffEndpoints:
         self.web = web
         self.tmp = tempfile.mkdtemp()
         registry = get_agent_def_registry()
-        registry._defs["bi-analyst"] = AgentDef("bi-analyst", tools=[])
+        registry._defs["bi-analyst"] = AgentDef("bi-analyst", tools=[
+            "Ontology-SemanticQuery", "MetricCalculation", "Ontology-MetricQuery",
+            "Ontology-FactQuery", "AskUser", "TableGenerate",
+        ])
         with patch("bi_agent.web.app.OntologyStore.from_xlsx", return_value=OntologyStore()):
             web.configure(self.tmp, self.tmp, self.tmp, agent_name="bi-analyst")
-        registry._defs["analysis360"] = AgentDef("analysis360", tools=tools.TOOL_NAMES + ["AskUser"])
         self.client = TestClient(web.app)
 
     def teardown_method(self):
@@ -498,12 +513,12 @@ class TestHandoffEndpoints:
         response = self._chat(dict(message="深度分析", session_id="tab-360", analysis360_handoff=created["id"]))
         assert response.status_code == 200
         session = self.web.STATE.sessions["tab-360"]
-        assert session.agent_def.name == "analysis360"
-        assert session.analysis360_run.handoff["clause"]["code"] == "RK02"
+        assert session.agent_def.name == "bi-analyst"
+        assert session.registered_source.handoff["clause"]["code"] == "RK02"
         first = session.messages[0]["content"]
         first = first if isinstance(first, str) else json.dumps(first, ensure_ascii=False)
         assert "360 深度分析交接" in first and "下钻根因" in first
-        assert "360 智能分析" in self.seen["system"]
+        assert "储能经营分析" in self.seen["system"]
         # Later turns of the tab stay on the 360 session; other tabs do not.
         self._chat(dict(message="下钻根因", session_id="tab-360"))
         assert self.web.STATE.sessions["tab-360"] is session
@@ -537,7 +552,7 @@ class TestHandoffEndpoints:
         first = runtime["messages"][0]["content"]
         first = first if isinstance(first, str) else json.dumps(first, ensure_ascii=False)
         assert "本期商机推进有哪些风险" in first and "360 深度分析交接" not in first
-        assert set(tools.TOOL_NAMES) <= set(self.seen["tools"] or [])
+        assert {"Ontology-MetricQuery", "Ontology-SemanticQuery", "AskUser"} <= set(self.seen["tools"] or [])
         later = self._chat(dict(message="继续下钻", session_id="assistant-1", analysis360_direct=True),
                            path="/api/analysis360/chat")
         assert later.status_code == 200
@@ -562,8 +577,8 @@ class TestHandoffEndpoints:
 
         def pause(session, message, _visible):
             session.messages = [{"role": "user", "content": message}]
-            session.analysis360_run.scope = {"primary": {"code": "RK02"}}
-            session.analysis360_run.evidence = {"E001": {"value": 9}}
+            session.registered_source.scope = {"primary": {"code": "RK02"}}
+            session.registered_source.evidence = {"E001": {"value": 9}}
             session._pending_sibling_results = [{"type": "tool_result", "tool_use_id": "sibling", "content": "9"}]
             yield {"type": "user_choice_requested", "tool_use_id": "ask-1", "question": "选择期间",
                    "options": [{"id": "q3", "label": "三季度"}]}
@@ -573,8 +588,8 @@ class TestHandoffEndpoints:
             assert session.pending_tool_use_id == "ask-1"
             assert session.pending_choice_spec["question"] == "选择期间"
             assert session._pending_sibling_results[0]["content"] == "9"
-            assert session.analysis360_run.scope["primary"]["code"] == "RK02"
-            assert session.analysis360_run.evidence == {"E001": {"value": 9}}
+            assert session.registered_source.scope["primary"]["code"] == "RK02"
+            assert session.registered_source.evidence == {"E001": {"value": 9}}
             assert ids == ["q3"]
             session.messages.append({"role": "assistant", "content": "按三季度分析"})
             yield {"type": "done"}
@@ -605,12 +620,12 @@ class TestHandoffEndpoints:
         self.web.STATE.sessions.pop("tab-360")           # idle reaping
         self._chat(dict(message="继续", session_id="tab-360"))
         rebuilt = self.web.STATE.sessions["tab-360"]
-        assert rebuilt.agent_def.name == "analysis360" and rebuilt.analysis360_run.handoff["clause"]["code"] == "RK02"
+        assert rebuilt.agent_def.name == "bi-analyst" and rebuilt.registered_source.handoff["clause"]["code"] == "RK02"
         with self.web.STATE.registry_lock:
             self.web.STATE.sessions.pop("tab-360")
-            self.web._ANALYSIS360_SESSIONS["tab-360"] = {}   # what a new conversation leaves behind
+            self.web._LEGACY_COCKPIT_HANDOFFS["tab-360"] = {}   # what a new conversation leaves behind
         self._chat(dict(message="新问题", session_id="tab-360"))
         fresh = self.web.STATE.sessions["tab-360"]
-        assert fresh.agent_def.name == "analysis360" and fresh.analysis360_run.handoff is None
+        assert fresh.agent_def.name == "bi-analyst" and fresh.registered_source.handoff is None
         refused = self._chat(dict(message="深度分析", session_id="tab-x", analysis360_handoff="expired"))
         assert refused.status_code == 400

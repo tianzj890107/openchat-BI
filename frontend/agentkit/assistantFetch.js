@@ -25,6 +25,9 @@ export function installAssistantFetch(win = window) {
     if (method === "POST" && /\/api\/choice$/.test(path)) {
       return original(api("api/analysis360/choice"), init);
     }
+    if (method === "POST" && /\/api\/ontology\/subgraph$/.test(path)) {
+      return original(api("api/analysis360/ontology/subgraph"), init);
+    }
     if (method === "GET" && /\/api\/conversations$/.test(path)) {
       const response = await original(api("api/analysis360/history"), {...init, headers: {Accept: "application/json"}});
       if (!response.ok) return response;

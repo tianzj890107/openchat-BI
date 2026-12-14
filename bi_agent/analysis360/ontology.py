@@ -8,6 +8,11 @@ from pathlib import Path
 
 ASSET = Path(__file__).resolve().parent / "assets" / "global-ontology.json"
 VERSION = "analysis360-global-1"
+REPOSITORY_ID = "cockpit-360"
+ELEMENT_TYPES = {
+    "risks": "Risk", "causes": "Cause", "metrics": "Indicator", "activities": "Activity",
+    "rules": "Rule", "advice": "Action", "entities": "LogicalEntity", "relations": "EntityRelation",
+}
 
 
 class Analysis360Unavailable(RuntimeError):
@@ -32,7 +37,7 @@ def _text(value):
 def element_kind(config, code):
     """Which ontology sheet a code belongs to, or ""."""
     code = _text(code)
-    for kind in ("risks", "causes", "metrics", "advice", "activities", "rules", "queries", "relations"):
+    for kind in (*ELEMENT_TYPES, "queries"):
         if code in (config.get(kind) or {}):
             return kind
     return ""
@@ -55,7 +60,9 @@ def match_by_name(config, text, kinds=("risks", "causes", "metrics")):
     for kind in kinds:
         for code, item in (config.get(kind) or {}).items():
             name = _norm(item.get("name"))
-            if len(name) >= 2 and (name in wanted or wanted in name):
+            if code.casefold() == text.strip().casefold() or (
+                len(name) >= 2 and (name in wanted or wanted in name)
+            ):
                 found.append(dict(kind=kind, code=code, name=item.get("name")))
     return found
 
@@ -104,8 +111,10 @@ def query_card(config, index):
         metrics=query.get("metrics") or [], returnedDimensions=[
             dict(code=item["code"], label=item["label"]) for item in outputs if item.get("role") == "返回维度"],
         filterOnly=[item["code"] for item in outputs if item.get("role") == "仅筛选"][:20],
-        parameters=sorted({name for spec in (query.get("contract") or {}).values()
-                           for name in (spec.get("param"), spec.get("from"), spec.get("to")) if name}),
+        parameters=sorted(set(query.get("params") or []) | {
+            name for spec in (query.get("contract") or {}).values()
+            for name in (spec.get("param"), spec.get("from"), spec.get("to")) if name
+        } | ({"start_date", "end_exclusive", "observed_date"} if query["mode"] == "template" else set())),
         note=_text(query.get("note"))[:240], sha256=query["sha256"])
 
 
@@ -211,3 +220,57 @@ def allowed_queries(config, kind, code):
         metric_codes.add(code)
     listed |= set(queries_for_metrics(config, metric_codes))
     return sorted(index for index in listed if index in config["queries"])
+
+
+def visual_subgraph(config, code, strategy):
+    """Use the same registered relationships for tool and UI graph context."""
+    anchor_kind = element_kind(config, code)
+    if anchor_kind not in ELEMENT_TYPES:
+        raise ValueError("当前储能本体没有该编码")
+
+    def node(key):
+        kind = element_kind(config, key)
+        if kind not in ELEMENT_TYPES:
+            return None
+        entry = config[kind][key]
+        return dict(id=key, code=key, type=ELEMENT_TYPES[kind], name=entry.get("name") or key,
+                    properties={"description": entry.get("description") or entry.get("definition") or ""})
+
+    edges = {}
+
+    def connect(source, target, relation):
+        if source and target and source != target:
+            edges.setdefault((source, target, relation), None)
+
+    for key, risk in config["risks"].items():
+        connect(risk.get("activity"), key, "CONTAINS")
+        connect(key, risk.get("rule"), "JUDGED_BY")
+        for metric in risk.get("indicators") or []:
+            connect(key, metric, "MEASURED_BY")
+        for cause in risk.get("causes") or []:
+            connect(key, cause, "HAS_CAUSE")
+    for row in config["links"]:
+        connect(row.get("risk"), row.get("cause"), "HAS_CAUSE")
+    for key, cause in config["causes"].items():
+        connect(key, cause.get("rule"), "JUDGED_BY")
+        for metric in cause.get("indicators") or []:
+            connect(key, metric, "MEASURED_BY")
+        for action in cause.get("advice") or []:
+            connect(key, action, "HAS_ACTION")
+    for relation in config["relations"].values():
+        if relation["enabled"]:
+            connect(relation["source"], relation["target"], relation["code"])
+
+    expanded = strategy == "expand"
+    selected = {code}
+    for _ in range(2 if expanded else 1):
+        related = {key for left, right, _ in edges if left in selected or right in selected for key in (left, right)}
+        selected.update(related)
+    nodes = [item for key in (code, *sorted(selected - {code})) if (item := node(key))]
+    included = {item["code"] for item in nodes[:260]}
+    links = [dict(id=f"{left}:{relation}:{right}", source=left, target=right, relationType=relation,
+                  directed=True, synthetic=False)
+             for left, right, relation in edges if left in included and right in included]
+    return dict(strategy="expand" if expanded else "context", focus=nodes[0], anchor=nodes[0],
+                nodes=nodes[:260], links=links, relations_available=True, relation_error="",
+                truncated=len(nodes) > 260, repository_id=REPOSITORY_ID, source="registered")

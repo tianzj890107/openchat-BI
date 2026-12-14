@@ -33,6 +33,20 @@ ONTOLOGY_QUERY_SCHEMA = {
         "properties": {
             "query": {"type": "string", "description": "Keyword or phrase."},
             "limit": {"type": "integer", "description": "Per-bucket cap (default 10)."},
+            "analysis_scope": {
+                "type": "object",
+                "description": "Optional registered-source scope. Set after identifying a confirmed anchor.",
+                "properties": {
+                    "anchor_codes": {"type": "array", "items": {"type": "string"}},
+                    "primary_code": {"type": "string"},
+                    "year": {"type": "string"},
+                    "period_start": {"type": "string"},
+                    "period_end_exclusive": {"type": "string"},
+                    "observed_date": {"type": "string"},
+                    "channel": {"type": "string"},
+                    "use_handoff": {"type": "boolean"},
+                },
+            },
         },
         "required": ["query"],
     },
