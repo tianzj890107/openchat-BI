@@ -55,7 +55,7 @@ function newSessionId(handoff) {
   return handoff?.handoffId ? `agentkit-${handoff.handoffId}-${stamp}` : `agentkit-${stamp}`;
 }
 
-export default function App({version, assistant = false}) {
+export default function App({version, assistant = false, embedded = false}) {
   const handoff = useMemo(() => parseHandoff(window.location.search), []);
   const scope = useMemo(() => scopeFromHandoff(handoff), [handoff]);
   const [handoffVisible, setHandoffVisible] = useState(handoff.active);
@@ -114,6 +114,7 @@ export default function App({version, assistant = false}) {
   }, [sidebarWidth, threadWidth]);
 
   const refreshConversations = useCallback(async () => {
+    if (embedded) return;
     const version = ++listVersion.current;
     try {
       const items = await listConversations();
@@ -121,7 +122,7 @@ export default function App({version, assistant = false}) {
     } catch (error) {
       if (version === listVersion.current) setNotice(`会话列表加载失败：${error.message}`);
     }
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     refreshConversations();
@@ -543,10 +544,10 @@ export default function App({version, assistant = false}) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
     <div className="ak-shell" data-agentkit-root="1" data-ak-view={view}
-      data-ak-assistant={assistant ? "page" : undefined}
+      data-ak-assistant={assistant ? (embedded ? "conversation" : "page") : undefined}
       data-theme={new URLSearchParams(window.location.search).get("theme") || preferences.theme}>
       <div className="ak-main" style={{"--ak-sidebar-width": `${sidebarWidth}px`, "--ak-thread-ratio": threadWidth / 100}}>
-        <aside className="ak-sessions" data-agentkit-sessions aria-label="工作台导航">
+        {!embedded && <aside className="ak-sessions" data-agentkit-sessions aria-label="工作台导航">
           <header className="ak-brand">
             <span className="ak-brand-mark" aria-hidden="true">◆</span>
             <span className="ak-brand-name">{assistant ? "储小策智能助手" : "智能分析"}</span>
@@ -572,10 +573,10 @@ export default function App({version, assistant = false}) {
             <button type="button" className="ak-ghost ak-source-trigger" aria-haspopup="dialog"
               onClick={() => setSettingsOpen(true)}>切换本体库/数据源</button>
           </nav> : null}
-        </aside>
+        </aside>}
 
         <section className="ak-thread" data-agentkit-thread aria-label="对话">
-          {assistant ? (
+          {assistant && !embedded ? (
             <div className="ak-assistant-head">
               <a className="ak-assistant-return" href={assistantHome()}>返回主页</a>
             </div>
@@ -624,13 +625,15 @@ export default function App({version, assistant = false}) {
             }} />
         </section>
 
-        <section className="ak-board" data-agentkit-board aria-label="分析结果">
-          <Board turns={workbench.turns} status={workbench.status} onJump={jumpTo}
-            onInsight={runtimeMode === "data" || report.with_db ? send : null}
-            onPrefill={prefill} busy={blocked} />
-        </section>
-        <PanelDivider name="调整导航栏宽度" kind="sidebar" value={sidebarWidth} min={176} max={320} onChange={setSidebarWidth} />
-        <PanelDivider name="调整对话栏与看板栏宽度" kind="thread" value={threadWidth} min={32} max={48} onChange={setThreadWidth} />
+        {!embedded && <>
+          <section className="ak-board" data-agentkit-board aria-label="分析结果">
+            <Board turns={workbench.turns} status={workbench.status} onJump={jumpTo}
+              onInsight={runtimeMode === "data" || report.with_db ? send : null}
+              onPrefill={prefill} busy={blocked} />
+          </section>
+          <PanelDivider name="调整导航栏宽度" kind="sidebar" value={sidebarWidth} min={176} max={320} onChange={setSidebarWidth} />
+          <PanelDivider name="调整对话栏与看板栏宽度" kind="thread" value={threadWidth} min={32} max={48} onChange={setThreadWidth} />
+        </>}
       </div>
       {graphHit ? (
         <OntologyGraph hit={graphHit} sessionId={sessionId} onClose={() => setGraphHit(null)} />

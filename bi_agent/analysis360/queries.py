@@ -11,6 +11,7 @@ Only registered SQL is executed, never SQL written by the model.  Three kinds:
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import re
 
 _NAME = re.compile(r"(?<![:\w]):([A-Za-z_]\w*)")
@@ -161,6 +162,8 @@ def render(config, index, params, schema="ded_public"):
     if query["gate"] != "enabled":
         raise QueryRejected(f"{index} 不可执行：{query.get('gateReason') or query['gate']}")
     raw = config["sql"][index]
+    if hashlib.sha256(raw.encode("utf-8")).hexdigest() != query["sha256"]:
+        raise QueryRejected(f"{index} 的登记查询版本不一致")
     notes = []
     if query["mode"] == "template":
         (sql, values), effective = render_template(raw, params or {}, schema)
@@ -174,12 +177,16 @@ def render(config, index, params, schema="ded_public"):
 
 
 def classify(rows, truncated, metric_columns):
-    """Result quality: ok / empty / zero / incomplete (never merged into one)."""
+    """Distinguish missing values, no rows, genuine zero and incomplete data."""
     if truncated:
         return "incomplete"
     if not rows:
         return "empty"
     numeric = [row.get(column) for row in rows for column in metric_columns if column in row]
-    if numeric and all(value in (0, 0.0, None) for value in numeric):
-        return "zero" if any(value in (0, 0.0) for value in numeric) else "empty"
+    if numeric and all(value is None for value in numeric):
+        return "missing"
+    if numeric and all(value in (0, 0.0) for value in numeric):
+        return "zero"
+    if None in numeric:
+        return "incomplete"
     return "ok"

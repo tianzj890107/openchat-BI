@@ -158,7 +158,7 @@ PROGRESS_NARRATION_RULE = (
 
 from ..reliability import (
     AnalysisContext, Association, Claim, ClaimLevel,
-    LimitationType, Provenance, QueryResult, RelationType, ValidationStatus,
+    LimitationType, Provenance, QueryResult, RelationType, ValidationResult, ValidationStatus,
     association_claim,
     claims_from_query_result, detect_conflicts, enrich_query_result,
     reconcile_query_results, relation_evidence_status, render_claim, render_narrative,
@@ -184,6 +184,10 @@ ENTITY_CODE_RE = re.compile(
 REMOTE_ENTITY_LINE_RE = re.compile(
     r"^\s*\[(?P<code>[A-Z][A-Z0-9_]{0,31}\d{3,8})\]"
     r"\s*(?P<label>[^\n(]+?)\s*(?:\((?P<type>[^)]+)\))?\s*$",
+    re.MULTILINE,
+)
+REGISTERED_ENTITY_LINE_RE = re.compile(
+    r"^\[(?P<code>[A-Z][A-Z0-9_-]{0,63})\]\s+(?P<label>[^\n]+?)\s+\((?P<type>[A-Za-z]+)\)\s*$",
     re.MULTILINE,
 )
 
@@ -229,13 +233,6 @@ _SOP_TOOL_STEP: dict[str, tuple[int, str]] = {
     "TableGenerate": (SOP_STEP_QUERY, "生成数据表格"),
     "ChartGenerate": (SOP_STEP_QUERY, "生成图表"),
     "ChartGenerateMultiDim": (SOP_STEP_QUERY, "生成图表"),
-    # 360 智能分析: the access strategy's interfaces on the same six steps.
-    "G360ResolveScope": (SOP_STEP_INTENT, "解析分析范围"),
-    "G360GetSubgraph": (SOP_STEP_ONTOLOGY, "装配全局本体子图"),
-    "G360ExecuteQuery": (SOP_STEP_QUERY, "执行登记查询"),
-    "G360DrillRelation": (SOP_STEP_QUERY, "按实体关系下钻"),
-    "G360EvaluateAndRecord": (SOP_STEP_ROOTCAUSE, "证据裁决并记录"),
-    "G360DraftAndRecheck": (SOP_STEP_DECISION, "生成建议与复检计划"),
 }
 
 # Recovery (phase 2) — statuses that end the current recovery turn.  When a
@@ -1243,7 +1240,8 @@ class AgentSession:
             # candidate final narrative: its text deltas are buffered and only
             # committed (streamed + persisted) after the claim/render gates
             # below accept it. Tool-bearing responses always stream live.
-            defer_text = bool(self.claims)
+            registered_source = getattr(self, "registered_source", None)
+            defer_text = bool(self.claims or registered_source)
             stop_reason, text_buffer, tool_uses, usage, thinking_blocks = (
                 yield from self._stream_one_response(iteration, defer_text=defer_text, turn_ctx=turn_ctx)
             )
@@ -1296,7 +1294,7 @@ class AgentSession:
 
             # No-tool responses while claims exist stay buffered until they
             # pass claim validation; nothing visible or persisted yet.
-            candidate_pending = bool(self.claims) and not tool_uses
+            candidate_pending = defer_text and not tool_uses
 
             if not candidate_pending:
                 committed = yield from self._emit_assistant_iteration(
@@ -1344,7 +1342,7 @@ class AgentSession:
                     enforced_render = True
                     reasons: list[str] = []
                     if fetched_data:
-                        reasons.append("已经执行了 `Ontology-FactQuery` 取数")
+                        reasons.append("已经执行了取数工具")
                     if wrote_md_table:
                         reasons.append("回复正文里直接写了 Markdown 表格")
                     if suppressed_chart_needs_table:
@@ -1381,7 +1379,7 @@ class AgentSession:
                     }
                     continue  # re-prompt LLM with the reminder appended
 
-                if self.claims:
+                if self.claims or registered_source:
                     # Validate ONLY this candidate's own text. The
                     # concatenation of previous drafts must never be fed back
                     # in, otherwise a stale rejected draft would poison the
@@ -1399,6 +1397,9 @@ class AgentSession:
                             "issues": [f"validator error: {type(exc).__name__}"],
                         }
                         validation = None
+                    issues = registered_source.review_assessments(text_buffer or "") if registered_source else ()
+                    if issues:
+                        validation = ValidationResult(ValidationStatus.REJECT, issues)
                     if validation is not None and validation.status == ValidationStatus.ALLOW_WITH_WARNING:
                         original_text = text_buffer
                         text_buffer = soften_evidence_language(text_buffer or "", validation.findings)
@@ -1461,6 +1462,8 @@ class AgentSession:
                 # history in one step. Rejected/discarded candidates never
                 # reach this point, so only one final narrative is visible.
                 if candidate_pending:
+                    if registered_source:
+                        registered_source.review_assessments(text_buffer or "", record=True)
                     if text_buffer:
                         yield {"type": "text_delta", "text": text_buffer}
                     committed = yield from self._emit_assistant_iteration(
@@ -1857,14 +1860,13 @@ class AgentSession:
                 # A later query after data-fetch / root-cause / decision work:
                 # visibly rewind to planning (04→03 / 05→03 / 06→03).
                 yield self._sop_event(SOP_STEP_PLANNING, "根据分析结果重新规划")
-            plan_detail = (
-                "生成自主 SQL 方案" if name == "Ontology-FactQuery" else "生成指标配置查询方案"
-            )
+            relation_drill = name == "Ontology-FactQuery" and bool((params or {}).get("relation"))
+            plan_detail = ("规划关系明细下钻" if relation_drill else
+                           "生成自主 SQL 方案" if name == "Ontology-FactQuery" else "生成指标配置查询方案")
             if self._sop_last_step != SOP_STEP_PLANNING:
                 yield self._sop_event(SOP_STEP_PLANNING, plan_detail)
-            execute_detail = (
-                "执行自主 SQL 查询" if name == "Ontology-FactQuery" else "执行指标配置查询"
-            )
+            execute_detail = ("执行关系明细查询" if relation_drill else
+                              "执行自主 SQL 查询" if name == "Ontology-FactQuery" else "执行指标配置查询")
             yield self._sop_event(SOP_STEP_QUERY, execute_detail)
             return
         if name == "AskUser":
@@ -1921,7 +1923,11 @@ class AgentSession:
                         item.setdefault("semantic_type", latest.semantic.get("semantic_type", "OBSERVED"))
                         item.setdefault("scope", dict(latest.scope))
             else:
-                params.setdefault("source_note", latest.provenance.source or "query result")
+                evidence_id = latest.semantic.get("evidence_id")
+                source_note = latest.provenance.source or "query result"
+                if evidence_id:
+                    source_note = " · ".join(filter(None, [source_note, latest.provenance.query_id, str(evidence_id)]))
+                params.setdefault("source_note", source_note)
                 params.setdefault("analysis_scope", dict(latest.scope))
                 params.setdefault("semantic", dict(latest.semantic))
         reason = chart_skip_reason(self._active_user_text, name, params)
@@ -2507,22 +2513,26 @@ class AgentSession:
             return []
         raw_text = text or ""
         codes = set(ENTITY_CODE_RE.findall(raw_text))
+        backend = self.ontology_backend
+        explicit_lines = REGISTERED_ENTITY_LINE_RE if backend == "registered" else REMOTE_ENTITY_LINE_RE
         remote_lines = {
             match.group("code"): {
                 "label": match.group("label").strip(),
                 "type": (match.group("type") or "").strip(),
                 "display": match.group(0).strip(),
             }
-            for match in REMOTE_ENTITY_LINE_RE.finditer(raw_text)
+            for match in explicit_lines.finditer(raw_text)
         }
+        if backend == "registered":
+            codes = set(remote_lines)
         results: list[dict[str, Any]] = []
         for code in codes:
             remote = remote_lines.get(code)
-            source = "remote" if self.ontology_backend in {"remote", "production"} else "local"
+            source = "remote" if backend in {"remote", "production"} else backend if backend == "registered" else "local"
             # Remote output is authoritative in production mode.  Do not
             # enrich it with a same-code local fallback object: code values
             # are only unique inside one ontology repository.
-            if source == "remote" and remote is not None:
+            if source in {"remote", "registered"} and remote is not None:
                 kind = self._kind_from_code(code, remote["type"])
                 record = {
                     "code": code,
@@ -2585,6 +2595,8 @@ class AgentSession:
             "dimension": "dimension",
             "activity": "activity",
             "rule": "rule",
+            "risk": "risk",
+            "cause": "cause",
             "businessrule": "rule",
             "process": "process",
             "metarelation": "meta_relation",
@@ -2622,6 +2634,8 @@ class AgentSession:
 
     def _lookup(self, code: str):
         store = self.ontology_store
+        if store is None:
+            return None, ""
         if code in store.metrics:
             return store.metrics[code], "metric"
         if code in store.business_objects:

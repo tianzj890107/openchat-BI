@@ -11,6 +11,7 @@
 import {ontologyHitKey} from "../src/ontologyHitsGraphModel.js";
 
 const ONTOLOGY_CODE_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const REGISTERED_ONTOLOGY_CODE_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
 export function tableModel(spec) {
   if (!spec || !Array.isArray(spec.columns) || !Array.isArray(spec.rows)) return null;
@@ -115,6 +116,8 @@ function parsedToolOutput(output) {
 function tableFrom360Output(tool) {
   const data = parsedToolOutput(tool?.output);
   if (!data || !Array.isArray(data.columns) || !Array.isArray(data.rows) || !data.rows.length) return null;
+  // Shared query envelopes use the Workbench's TableGenerate delivery path.
+  if (data.provenance && data.data) return null;
   const columns = data.columns
     .map((column) => (column && typeof column === "object"
       ? column.label ?? column.key ?? column.code ?? column.column
@@ -310,14 +313,15 @@ export function evidenceItems(state) {
 /** Subgraph request for one hit; invalid codes never reach the API. */
 export function subgraphRequest(hit, sessionId, strategy = "context") {
   const code = String(hit?.code || "").trim();
-  if (!ONTOLOGY_CODE_RE.test(code)) return null;
+  const repositoryId = String(hit?.repositoryId || hit?.repository_id || "");
+  const pattern = repositoryId === "cockpit-360" ? REGISTERED_ONTOLOGY_CODE_RE : ONTOLOGY_CODE_RE;
+  if (!pattern.test(code)) return null;
   const request = {
     code,
     type: hit.kind || hit.type || "ontology",
     strategy: strategy === "expand" ? "expand" : "context",
     session_id: sessionId || "",
   };
-  const repositoryId = String(hit.repositoryId || hit.repository_id || "");
   if (repositoryId) request.repository_id = repositoryId;
   return request;
 }

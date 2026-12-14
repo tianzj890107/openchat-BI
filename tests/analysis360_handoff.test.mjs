@@ -101,7 +101,7 @@ test('the cockpit assistant marks every chat request as a direct 360 question', 
   assert.equal(sent[1][1], undefined);
 });
 
-test('Cockpit links to the full assistant and embeds only the sessions component on overview', async () => {
+test('Cockpit links to the full assistant and embeds the conversation only on overview', async () => {
   const cockpit = await read('../bi_agent/web/static/cockpit/index.html');
   assert.match(cockpit, /static\/cockpit\/assistant\.js\?v=@@COCKPIT_VERSION@@/);
   const {mountAssistant, assistantUrl} = await import('../bi_agent/web/static/cockpit/assistant.js');
@@ -123,8 +123,8 @@ test('Cockpit links to the full assistant and embeds only the sessions component
     assert.equal(mountAssistant(document), null);
     const frames = [...document.querySelectorAll('iframe')];
     assert.deepEqual(frames.map((frame) => frame.getAttribute('src')),
-      page === 'overview' ? ['/bi/cockpit/assistant/sessions?target=top'] : []);
-    assert.equal(document.documentElement.classList.contains('cockpit-with-assistant-sessions'), page === 'overview');
+      page === 'overview' ? ['/bi/cockpit/assistant/sessions'] : []);
+    assert.equal(document.documentElement.classList.contains('cockpit-with-assistant-conversation'), page === 'overview');
     dom.window.close();
   }
 });

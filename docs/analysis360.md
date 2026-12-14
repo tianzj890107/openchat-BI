@@ -1,96 +1,24 @@
-# 360 智能分析
+# 储小策智能助手与 360 深度分析
 
-360 智能分析是独立于通用「智能分析」（openchat BI 本体）的一项能力：它工作在
-《亿纬锂能_流程360全局本体_v2.1元数据对齐版》之上，按《流程360全局本体_智能分析Agent访问策略_V1.0》
-执行，保留六步 SOP。它也不同于 `process360-analytics-skill`（SC01–SC05 五个治理场景的 MCP 技能）。
+Cockpit 的储小策智能助手、首页嵌入对话和卡片深度分析使用 Workbench 的 `bi-analyst`、六步 SOP、工具调用事件和 AgentKit 组件。储能经营口径来自项目 Skill。业务数据来自《亿纬锂能_流程360全局本体_v2.1元数据对齐版》的登记清单及绑定的 PostgreSQL 只读数据源。
 
-## 三者的区别
+- `/cockpit/assistant` 是可分享的独立助手页。Cockpit 首页通过 `/cockpit/assistant/sessions` 嵌入当前对话。
+- 卡片「深度分析」携带条款、期间和快照数值。首轮在全局本体定位条款、说明对应关系，再用 `AskUser` 等待确认。后续回合进入取证、根因和复检。
+- `/api/analysis360/chat`、`/api/analysis360/choice` 和历史接口沿用 Cockpit 登录和会话归属。独立页与嵌入对话共用 `bi_agent_analysis360_sessions`，旧会话可回看并续聊。
+- 工作台常规数据源继续通过自身会话配置选择。客户交付入口使用 Cockpit 的接口和授权范围。固定卡片的分析由卡片服务继续执行，Process360 MCP 负责其五个治理场景。
 
-| 能力 | 本体 | 入口 | Agent |
-| --- | --- | --- | --- |
-| 智能分析 | 通用经营 / 财务本体 | 工作台直接提问 | `bi-analyst` |
-| 360 智能分析 | 流程360全局本体 | 穿透式分析卡片的「深度分析」 | `analysis360` |
-| 卡片判定 | 各卡片自己的节点本体 | 驾驶舱固定年度分析 | 规则优先 + 模型逐条判定 |
+## 工具与数据
 
-卡片上的风险、问题、根因来自卡片的节点本体。点击「深度分析」只带走条款本身
-（编码、名称、描述、等级、期间和所引数值），不带走卡片本体；360 智能分析把条款重新定位到
-全局本体。卡片自有的编码（例如共同问题卡片的 `IS01`）在全局本体中不存在时，只按名称给出候选，
-由用户确认，不硬套。
+| 用户动作 | 共享工具 |
+| --- | --- |
+| 查找风险、指标与活动，确认统计范围 | `Ontology-SemanticQuery`、`Ontology-TermDisambiguate`、`AskUser` |
+| 查看定义、规则、候选根因和可用查询 | `MetricCalculation`、`Ontology-EntityDescribe`、`Ontology-RelationQuery` |
+| 执行已登记的指标查询 | `Ontology-MetricQuery` |
+| 按上一份证据的关联键取明细 | `Ontology-FactQuery` |
+| 展示结果 | `TableGenerate`、`ChartGenerate`、`ChartGenerateMultiDim` |
 
-## 交接流程
+登记的查询模板绑定经核对的参数、期间和观察日，按 SHA-256 校验版本。模拟、待验收和缺登记的查询直接返回原因。查询结果保留证据编号、来源、参数、质量和预览范围。关系下钻按已验收关系及证据中的登记关联列执行。每个范围最多查询 12 次、下钻 3 跳，单次预览 100 行。建议按当前证据状态生成草稿，沿用对象和口径复检。
 
-1. 卡片每条风险、问题、根因后面有「深度分析」按钮；建议没有。
-2. 点击后，条款上下文 `POST /api/analysis360/handoff`，服务端返回交接编号。
-3. 弹出窗口打开 `…/workbench?a360=<编号>`。窗口隐藏左侧全局导航，只保留对话框和看板。
-   `static/analysis360-handoff.mjs` 让这个页面的第一条聊天请求带上编号；服务端把该页面的
-   会话建成 360 会话，并以条款作为第一轮输入。
-4. 第一轮只做三件事然后停下：定位范围 → 列出带入的条款及其在全局本体中的对应 → 询问用户。
-   - 风险 / 问题：询问是否下钻根因。
-   - 根因：让用户选择「继续提问下钻」或「给出对应建议」。
-5. 该窗口之后的每一轮都在 360 会话中；其他窗口仍是通用智能分析。
+本体变更通过 `python scripts/build_analysis360_config.py` 更新登记清单。只读业务数据源沿用 `PROCESS360_PG_*` 及既有 `WORKBENCH_PG_*` 回退配置。会话的登录归属与业务库可见范围分别由 Cockpit 网关和只读数据源配置限定。
 
-交接内容只存在服务进程内存中，6 小时失效；失效后回到卡片重新点击即可。
-
-客户交付入口仍只开放驾驶舱、Process360 MCP 和 360 深度分析页：`/workbench`、`/api/meta`、
-`/static/*`、`/api/analysis360/*`。360 页面自身的聊天和 AskUser 选择分别走
-`POST /api/analysis360/chat`、`POST /api/analysis360/choice`，不会放开通用 `/api/chat`。
-
-## 储小策智能助手入口（2026-11-26）
-
-1. 驾驶舱（360 看板）每个页面右下角有「储小策智能助手」按钮（`static/cockpit/assistant.js`）。
-2. 点击后会话栏（420px）内嵌在看板左侧，内容为 `…/workbench?a360=assistant`：不显示工作台左侧导航与配置，
-   只保留会话和看板两列。打开时右侧的 360 看板切换为当前对话的看板（`board` 视图）；对话看板右上角
-   「返回主页」让右侧回到驾驶舱主页看板（`home` 视图，会话仍停靠在左侧）；会话栏右上角「显示对话看板」
-   再次召唤对话看板，「‹」或再次点击右下角按钮收起助手，收起后对话保留。
-3. 会话输入框的模型按钮（团队 API / 环境配置）右侧有「历史对话」下拉，列出最近会话并可开始新对话
-   （复用工作台运行时的最近会话列表）；空会话显示“储小策，我帮你 / 看目标 · 看差距 · 看趋势”，不显示提示问题。
-4. 驾驶舱与工作台用同源 `postMessage` 通信（`source=cockpit-assistant`）：驾驶舱发 `view`（`chat`/`board`），
-   工作台发 `request`（`board`/`home`/`close`）；工作台侧的实现与样式在
-   `static/analysis360-assistant.{mjs,css}`，未改动前端 React 构建产物。
-5. 该模式不需要卡片交接：页面的每次聊天请求带 `analysis360_direct=true`，走
-   `POST /api/analysis360/chat`；会话第一次提问时服务端把它建成 360 会话（无交接条款），
-   之后按六步 SOP 从用户的问题本身确定范围。该标记只在 `/api/analysis360/chat` 上生效，通用 `/api/chat` 不受影响。
-6. 本体是 `亿纬锂能_流程360全局本体_v2.1元数据对齐版`（`assets/global-ontology.json`，由
-   `docs/亿纬锂能/` 下同名工作簿生成），访问方式按《流程360全局本体_智能分析Agent访问策略_V1.0》的六个接口；
-   数据库取 `.env` 的 `PROCESS360_PG_*`（缺省时 `WORKBENCH_PG_*`），大模型取 `.env` 的 `TEAM_*` 配置。
-
-## 工具（访问策略的六个接口）
-
-| 工具 | 策略接口 | SOP 步骤 |
-| --- | --- | --- |
-| `G360ResolveScope` | resolve_scope | 意图识别 |
-| `G360GetSubgraph` | get_subgraph | 本体模型匹配 |
-| `G360ExecuteQuery` | execute_query | 数据获取和可视化 |
-| `G360DrillRelation` | drill_relation | 数据获取和可视化 |
-| `G360EvaluateAndRecord` | evaluate_and_record | 根因分析 |
-| `G360DraftAndRecheck` | draft_and_recheck | 决策行动 |
-
-服务端强制的约束：
-
-- 只执行全局本体「查询注册」中登记的 SQL，模型不能提交 SQL、表名或自造证据编号。
-- SQL 原文按分片拼接并校验登记的 SHA-256；T 模板绑定 `parameters` 中的期间和观察日，
-  Q 配置查询按筛选契约保留或删除 `FILTER_BEGIN/END`、`TIME_BEGIN/END` 块。
-- 依赖 MOCK 配置的查询、待验收的 N 类诊断查询，以及 v2.1「查询注册 · v2.1 依赖核对」标为「待补映射｜缺表」的查询一律阻断，返回原因。
-- 查询必须属于当前范围的子图；每个范围最多 12 次查询，每个结果预览 100 行，实体下钻最多 3 跳。
-- 实体下钻只走已验收的关系，主键必须来自上一步证据；「CRM引用候选」类关系被拒绝。
-- 评估状态为 成立 / 未命中 / 待核实 / 无法判定 / 不适用 / 未评估。成立和未命中必须引用本次分析的
-  证据；无法判定必须写明缺什么；被截断的证据不能用来判定成立或未命中。
-- 建议只是草稿：成立的根因给改进措施，其余只给核查措施；任务令由责任人确认后下发。
-
-## 配置
-
-```text
-docs/亿纬锂能/亿纬锂能_流程360全局本体_v2.1元数据对齐版.xlsx
-  → python scripts/build_analysis360_config.py
-  → bi_agent/analysis360/assets/global-ontology.json
-```
-
-全局本体更新后重新运行构建脚本。数据库沿用驾驶舱的只读连接（`PROCESS360_PG_*`，
-回退 `WORKBENCH_PG_*`）。
-
-## 当前限制
-
-- 没有接入按组织、客户的行级权限（ABAC）：范围是服务只读账号的可见范围，工具返回中有说明。
-- 评估记录和证据保存在会话内存中，没有写入 `ywln_ai` 的 RUN01–RUN10 实例表。
-- 从历史记录恢复的会话回到通用智能分析；360 会话只在点击「深度分析」打开的窗口内延续。
-- 360 弹窗沿用工作台现有欢迎语；左侧导航隐藏，窗口标题改为「360 智能分析」。
+[迁移规格](specs/cockpit-shared-analysis.md) · [储能经营分析 Skill](../.claude/skills/cockpit-business-analysis/SKILL.md) · [会话存储](specs/cockpit-session-postgres.md)
