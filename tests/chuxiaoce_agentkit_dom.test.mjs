@@ -43,7 +43,7 @@ async function waitFor(predicate, timeout = 4000) {
 }
 
 async function boot({view = 'board', history = []} = {}) {
-  const dom = new JSDOM('<!doctype html><html><body><div id="agentkit-root" data-app-version="ontology-v0.1.16"></div></body></html>', {
+  const dom = new JSDOM('<!doctype html><html><body><div id="agentkit-root" data-app-version="ontology-v0.3.6"></div></body></html>', {
     url: `https://cockpit.example/app/workbench?a360=assistant&view=${view}`,
     runScripts: 'outside-only',
     pretendToBeVisual: true,

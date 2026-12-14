@@ -1,18 +1,18 @@
-# 智能分析 ontology-v0.1.14
+# 智能分析 ontology-v0.3.3
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.14`
+- 版本：`ontology-v0.3.3`
 - 定版日期：`2026-11-10`
-- 状态：正式版 / 当前版本
-- 版本位次：**PATCH**（`ontology-v0.1.13` → `ontology-v0.1.14`），用户明确授权发布
+- 状态：正式版（历史版本）
+- 版本位次：**PATCH**（`ontology-v0.3.2` → `ontology-v0.3.3`），用户明确授权发布
 - 定版提交：`7c586b29c9106f8186fea5d59c3768d6cf0710c4`
-- Git Tag：`ontology-v0.1.14`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.14](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.14)
+- Git Tag：`ontology-v0.3.3`（annotated）
+- GitLab Release：[智能分析 ontology-v0.3.3](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.3.3)
 
 ## 版本概览
 
-`ontology-v0.1.14` 是 Cockpit AI 卡片交付与 AP/DeepSeek 契约 PATCH，承接 `ontology-v0.1.13`。
+`ontology-v0.3.3` 是 Cockpit AI 卡片交付与 AP/DeepSeek 契约 PATCH，承接 `ontology-v0.3.2`。
 
 ## 主要变化
 
@@ -26,7 +26,7 @@
 
 ## 验证
 
-- 已核对 `ontology-v0.1.13..7c586b2` 的完整提交范围，并覆盖 0.1.6–0.1.10 的版本补发收口提交。
+- 已核对 `ontology-v0.3.2..7c586b2` 的完整提交范围，并覆盖 0.1.6–0.1.10 的版本补发收口提交。
 - 本次发布前已运行 Cockpit 相关 Python/Node 测试；补发不重跑历史提交的全量业务测试，
   不宣称历史缺口全部关闭。
 
@@ -39,5 +39,5 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.13](./ontology-v0.1.13.md)
+- 上一版本：[ontology-v0.3.2](./ontology-v0.3.2.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
