@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.1.8
+# 智能分析 ontology-v0.2.7
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.8`
+- 版本：`ontology-v0.2.7`
 - 历史合入日期：`2026-11-02`
 - 实际补发日期：`2026-11-03`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.1.7` → `ontology-v0.1.8`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.2.6` → `ontology-v0.2.7`），用户明确授权补发
 - 定版提交：`8f673fc5c6f118b3fb20ad897155798bc176c77b`
-- Git Tag：`ontology-v0.1.8`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.8](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.8)
+- Git Tag：`ontology-v0.2.7`（annotated）
+- GitLab Release：[智能分析 ontology-v0.2.7](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.7)
 
 ## 版本概览
 
-`ontology-v0.1.8` 是 风险交付与评测体系 PATCH，承接 `ontology-v0.1.7`。历史合入日期：2026-11-02；实际补发日期：2026-11-03。
+`ontology-v0.2.7` 是 风险交付与评测体系 PATCH，承接 `ontology-v0.2.6`。历史合入日期：2026-11-02；实际补发日期：2026-11-03。
 
 ## 主要变化
 
@@ -34,5 +34,5 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.7](./ontology-v0.1.7.md)
+- 上一版本：[ontology-v0.2.6](./ontology-v0.2.6.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)

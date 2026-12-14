@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.1.11
+# 智能分析 ontology-v0.3.0
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.11`
+- 版本：`ontology-v0.3.0`
 - 历史合入日期：`2026-11-06`
 - 实际补发日期：`2026-11-10`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.1.10` → `ontology-v0.1.11`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.2.9` → `ontology-v0.3.0`），用户明确授权补发
 - 定版提交：`5f2a615cfa81106b740575a75072e78dfab43397`
-- Git Tag：`ontology-v0.1.11`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.11](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.11)
+- Git Tag：`ontology-v0.3.0`（annotated）
+- GitLab Release：[智能分析 ontology-v0.3.0](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.3.0)
 
 ## 版本概览
 
-`ontology-v0.1.11` 是 Workbench Pro UI 与 Cockpit 期间缓存 PATCH，承接 `ontology-v0.1.10`。
+`ontology-v0.3.0` 是 Workbench Pro UI 与 Cockpit 期间缓存 PATCH，承接 `ontology-v0.2.9`。
 历史合入日期：2026-11-06；实际补发日期：2026-11-10。
 
 ## 主要变化
@@ -28,7 +28,7 @@
 
 ## 验证
 
-- 已核对定版提交与 `ontology-v0.1.10..5f2a615` 的完整提交范围。
+- 已核对定版提交与 `ontology-v0.2.9..5f2a615` 的完整提交范围。
 - 补发时不重跑该历史提交的全量业务测试，不宣称历史缺口全部关闭。
 
 ## 边界
@@ -40,6 +40,6 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.10](./ontology-v0.1.10.md)
-- 下一版本：[ontology-v0.1.12](./ontology-v0.1.12.md)
+- 上一版本：[ontology-v0.2.9](./ontology-v0.2.9.md)
+- 下一版本：[ontology-v0.3.1](./ontology-v0.3.1.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)

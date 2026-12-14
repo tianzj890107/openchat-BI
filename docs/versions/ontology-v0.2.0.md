@@ -1,28 +1,28 @@
-# 智能分析 ontology-v0.1.1
+# 智能分析 ontology-v0.2.0
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.1`
+- 版本：`ontology-v0.2.0`
 - 日期：`2026-10-08`（内容定版日；tag 与 GitLab Release 于 `2026-10-15` 按用户要求补建）
-- 状态：正式版（历史版本；早于当前版本 `ontology-v0.1.3`）
-- 版本位次：**PATCH**（`ontology-v0.1.0` → `ontology-v0.1.1`），由用户在当前任务中明确要求补建
+- 状态：正式版（历史版本）
+- 版本位次：**PATCH**（`ontology-v0.1.0` → `ontology-v0.2.0`），由用户在当前任务中明确要求补建
 - Release 分支：无（不拉 release 分支；`hotfix/*` 需要时再从 `master` 拉 `release/*`）
 - 定版 commit：`c82221f`（`feature/analytics-logic-extraction-pack` 经 Merge Request 合入 `master`
   的 merge commit，2026-10-08）
-- Git Tag：`ontology-v0.1.1`（annotated，指向定版 commit `c82221f`，已推送 GitLab；补建，未移动任何
+- Git Tag：`ontology-v0.2.0`（annotated，指向定版 commit `c82221f`，已推送 GitLab；补建，未移动任何
   已发布 tag）
-- GitLab Release：[智能分析 ontology-v0.1.1](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.1)（基于同名 tag 创建；创建不触发部署）
+- GitLab Release：[智能分析 ontology-v0.2.0](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.0)（基于同名 tag 创建；创建不触发部署）
 
 ## 命名说明（避免与已退役的旧 `v0.1.1` 混淆）
 
 - 2026-09-02 曾存在一个名字就是 `v0.1.1` 的 tag（commit `28bb1d6`）；它在 2026-09-29 的版本族切换中
   被改名为 `ontology-v0.0.2`，仍然指向同一个 commit。
-- 本版本 `ontology-v0.1.1` 是 `ontology-v0.1.0` 之后的 PATCH，与该旧 tag 无关；旧号码族 `v0.1.x`
+- 本版本 `ontology-v0.2.0` 是 `ontology-v0.1.0` 之后的 PATCH，与该旧 tag 无关；旧号码族 `v0.1.x`
   已退役，不再使用。
 
 ## 版本概述
 
-ontology-v0.1.1 把分析 Agent 的**整套分析逻辑从系统里剥离出来**，做成可以交给通用 Agent（如
+ontology-v0.2.0 把分析 Agent 的**整套分析逻辑从系统里剥离出来**，做成可以交给通用 Agent（如
 Codex、Fuxi）在仓库外复现同一套分析行为的自包含交付目录 `ontology-analytics-skill`：确定性路由
 → L1–L5 分档 SOP → 交付前五道闸门，并补齐真实工具运行时（17 个真实工具）与离线自检用例。
 
@@ -56,9 +56,9 @@ Codex、Fuxi）在仓库外复现同一套分析行为的自包含交付目录 `
 ## 与相邻版本的关系
 
 - 上一版本：`ontology-v0.1.0`（定版 commit `74fca80`）；
-- 下一版本：`ontology-v0.1.2`（定版 commit `3c4de1e`），剥离包在该版本中继续演进（Fuxi 技能展示
+- 下一版本：`ontology-v0.2.1`（定版 commit `3c4de1e`），剥离包在该版本中继续演进（Fuxi 技能展示
   字段对齐、`CanvasGenerate` 整页 HTML 交付）；
-- 本版本定版 commit `c82221f` 早于 `ontology-v0.1.2` 的定版 commit `3c4de1e`，两者都在 `master` 上。
+- 本版本定版 commit `c82221f` 早于 `ontology-v0.2.1` 的定版 commit `3c4de1e`，两者都在 `master` 上。
 
 ## 验证结果
 
@@ -71,9 +71,9 @@ Codex、Fuxi）在仓库外复现同一套分析行为的自包含交付目录 `
 ## 已知限制
 
 - 本版本**未部署**；tag 与 GitLab Release 创建都不改变服务器上正在运行的服务；
-- 不拉 `release/ontology-v0.1.1` 分支；
+- 不拉 `release/ontology-v0.2.0` 分支；
 - 本版本的 tag 与 Release 属**事后补建**：内容于 2026-10-08 合入 `master`，tag 于 2026-10-15 补建，
-  因此 GitLab 上 Release 的创建时间晚于 `ontology-v0.1.2`，但所指向的 commit 早于它；补建只新建对象，
+  因此 GitLab 上 Release 的创建时间晚于 `ontology-v0.2.1`，但所指向的 commit 早于它；补建只新建对象，
   未覆盖、未移动任何已有 tag 或 Release。
 
 ## 相关记录
@@ -81,5 +81,5 @@ Codex、Fuxi）在仓库外复现同一套分析行为的自包含交付目录 `
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
 - 分支模型：[Git 分支与合并工作流规范](../git-branch-workflow.md)
 - 上一版本：[ontology-v0.1.0](./ontology-v0.1.0.md)
-- 下一版本：[ontology-v0.1.2](./ontology-v0.1.2.md)
+- 下一版本：[ontology-v0.2.1](./ontology-v0.2.1.md)
 - 周 changelog：[changelog_10_12_16.md](../../changelog/changelog_10_12_16.md)

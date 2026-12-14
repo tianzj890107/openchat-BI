@@ -23,7 +23,7 @@ ontology-vMAJOR.MINOR.PATCH
 - 目前处于 `ontology-v0.x` 快速迭代阶段，当前正式版本保持为：
 
 ```text
-ontology-v0.1.16
+ontology-v0.3.6
 ```
 
 ### 与包管理清单的关系（两处强制例外）
@@ -32,8 +32,8 @@ ontology-v0.1.16
 
 | 清单 | 约束 | 实际写入 |
 | --- | --- | --- |
-| `pyproject.toml` `[project] version` | 必须是合法 PEP 440 | `0.1.14` |
-| `frontend/package.json` / `package-lock.json` `version` | 必须是合法 semver | `0.1.14` |
+| `pyproject.toml` `[project] version` | 必须是合法 PEP 440 | `0.3.6` |
+| `frontend/package.json` / `package-lock.json` `version` | 必须是合法 semver | `0.3.6` |
 
 `scripts/run_analytics_eval.py` 的 `product_version()` 读取 `pyproject.toml` 后补
 `ontology-v` 前缀，对外统一返回显示名；同文件 `_version_reached()` 会剥离
@@ -64,52 +64,52 @@ X360 流程定义集成、本体/MAL 与元数据契约迁移等用户可感知�
 - `master` 仍是唯一发布主线，`feature/branch-model-and-v0.1.0-cut` → `master` 按临时分支
   Merge Request 流程评审合并；`20260727` 已归档，不再作为交付分支。
 
-### 版本推进记录（ontology-v0.1.0 → ontology-v0.1.1）
+### 版本推进记录（ontology-v0.1.0 → ontology-v0.2.0）
 
-`ontology-v0.1.1` 是 `ontology-v0.1.0` 之后的第一个 PATCH，内容是分析逻辑剥离包
+`ontology-v0.2.0` 是 `ontology-v0.1.0` 之后的第一个 PATCH，内容是分析逻辑剥离包
 `ontology-analytics-skill`：把确定性路由 → L1–L5 分档 SOP → 交付前五道闸门的整套分析逻辑剥离为
 自包含交付目录，并接入真实工具运行时（17 个真实工具、凭据外置）。对仓库现有代码是纯新增，因此
 定级 PATCH。
 
 - 内容于 2026-10-08 经 Merge Request 合入 `master`，定版 commit `c82221f`；
 - 当时未创建版本文档、tag 与 Release；2026-10-15 用户明确要求补建（“肯定要补啊”），随后执行：
-  新增 `docs/versions/ontology-v0.1.1.md`，annotated tag `ontology-v0.1.1` 指向原定版 commit
+  新增 `docs/versions/ontology-v0.2.0.md`，annotated tag `ontology-v0.2.0` 指向原定版 commit
   `c82221f` 并推送 GitLab，同 tag 的 GitLab Release 已创建（只新建，未覆盖、未移动任何已有 tag
   或 Release）；
 - 补建只增加版本记录，不改变任何 commit、不拉 release 分支、不部署；
 - 命名注意：2026-09-02 曾有一个名字就是 `v0.1.1` 的旧 tag（commit `28bb1d6`），它在 2026-09-29
-  的版本族切换中改名为 `ontology-v0.0.2`；`ontology-v0.1.1` 与该旧 tag 无关。
+  的版本族切换中改名为 `ontology-v0.0.2`；`ontology-v0.2.0` 与该旧 tag 无关。
 
-### 版本推进记录（ontology-v0.1.1 → ontology-v0.1.2）
+### 版本推进记录（ontology-v0.2.0 → ontology-v0.2.1）
 
-2026-10-15 用户明确指定把当前交付收口为 **PATCH** `ontology-v0.1.2`：
+2026-10-15 用户明确指定把当前交付收口为 **PATCH** `ontology-v0.2.1`：
 
-- 本版本在 `ontology-v0.1.1` 的剥离包之上补齐 Fuxi 技能展示字段与 `CanvasGenerate` 整页 HTML
+- 本版本在 `ontology-v0.2.0` 的剥离包之上补齐 Fuxi 技能展示字段与 `CanvasGenerate` 整页 HTML
   交付，并加入多步分析中文过程播报、`20260727` 归档与交付口径改为「临时分支 → `master`」、
   取数证据与双环境对比归档；
 - 收口通过 `feature/progress-narration-zh` → `master` 的 Merge Request `!23`（reviewer
   `tianzijing`）评审合并，合入后的 `master` merge commit `3c4de1e` 为定版 commit；
-- 用户随后单独授权创建 tag 与 GitLab Release，已执行：annotated tag `ontology-v0.1.2` 指向
+- 用户随后单独授权创建 tag 与 GitLab Release，已执行：annotated tag `ontology-v0.2.1` 指向
   `3c4de1e` 并推送 GitLab，同 tag 的 GitLab Release 已创建（只新建，未覆盖任何已有 Release）；
-- 用户明确指示**不拉出** `release/ontology-v0.1.2` 分支；部署未授权、未执行。
+- 用户明确指示**不拉出** `release/ontology-v0.2.1` 分支；部署未授权、未执行。
 
-### 版本推进记录（ontology-v0.1.2 → ontology-v0.1.3）
+### 版本推进记录（ontology-v0.2.1 → ontology-v0.2.2）
 
-2026-10-20 用户明确指定把当前交付收口为 **PATCH** `ontology-v0.1.3`：
+2026-10-20 用户明确指定把当前交付收口为 **PATCH** `ontology-v0.2.2`：
 
 - 本版本把 Fuxi / 通用 Agent 的接入方式从本机 stdio 运行时切换为主服务内置的远程 MCP：
   `/api/mcp` 暴露 16 个受控真实工具，连接方不再携带本体平台凭据、Doris 凭据或输出目录配置；
 - 同步完成 `CanvasGenerate` Artifact URL 交付、demo2 代理绕过与本体语义检索快路径修复，并把
-  前端、Python 包、FastAPI、README、版本文档与契约测试统一到 `ontology-v0.1.3`；
+  前端、Python 包、FastAPI、README、版本文档与契约测试统一到 `ontology-v0.2.2`；
 - 交付方式为 `feature/mcp-server-policy` → `master` 的 Merge Request `!24`（reviewer
   `tianzijing`），合入后的 `master` merge commit `a805a66` 为定版 commit；
-- 用户随后单独授权创建 tag 与 GitLab Release，已执行：annotated tag `ontology-v0.1.3` 指向
+- 用户随后单独授权创建 tag 与 GitLab Release，已执行：annotated tag `ontology-v0.2.2` 指向
   `a805a66` 并推送 GitLab，同 tag 的 GitLab Release 已创建（只新建，未覆盖任何已有 Release）；
-- 部署继续保持独立授权；本次版本收口不自动部署，也不拉 `release/ontology-v0.1.3` 分支。
+- 部署继续保持独立授权；本次版本收口不自动部署，也不拉 `release/ontology-v0.2.2` 分支。
 
-### 版本推进记录（ontology-v0.1.3 → ontology-v0.1.4）
+### 版本推进记录（ontology-v0.2.2 → ontology-v0.2.3）
 
-2026-10-23 用户明确指定把当前交付预收口为 **PATCH** `ontology-v0.1.4`：
+2026-10-23 用户明确指定把当前交付预收口为 **PATCH** `ontology-v0.2.3`：
 
 - 本版本把 V3 经营驾驶舱从原型验证推进到独立的交付看板 POC：三个页面路由、交付 ProUI
   元数据、三节点穿透式分析、真实模型分析插槽、交付快照回放和对齐 mock 结构的风险卡片；
@@ -117,19 +117,64 @@ X360 流程定义集成、本体/MAL 与元数据契约迁移等用户可感知�
   也不写入版本说明或 MR 描述；
 - 交付方式为 `feature/cockpit-v3-poc` → `master` 的 Merge Request（reviewer `tianzijing`）；
   MR 只负责评审与合并，不自动创建 tag 或 GitLab Release；
-- 2026-10-27 用户明确授权补发 tag 与 GitLab Release；annotated tag `ontology-v0.1.4` 指向
+- 2026-10-27 用户明确授权补发 tag 与 GitLab Release；annotated tag `ontology-v0.2.3` 指向
   加载性能优化前的定版 commit `3287c91` 并推送 GitLab，同名 GitLab Release 已创建；
-- 本次补发不部署，也不拉 `release/ontology-v0.1.4` 分支；加载优化另行收口为 `ontology-v0.1.5`。
+- 本次补发不部署，也不拉 `release/ontology-v0.2.3` 分支；加载优化另行收口为 `ontology-v0.2.4`。
 
-### 版本推进记录（ontology-v0.1.4 → ontology-v0.1.5）
+### 版本推进记录（ontology-v0.2.3 → ontology-v0.2.4）
 
-2026-10-27 用户明确指定把本次驾驶舱加载优化收口为 **PATCH** `ontology-v0.1.5`：
+2026-10-27 用户明确指定把本次驾驶舱加载优化收口为 **PATCH** `ontology-v0.2.4`：
 
-- 本版本在 `ontology-v0.1.4` 驾驶舱能力之上，新增整页完整版本缓存与后台更新、AP 短时复用与
+- 本版本在 `ontology-v0.2.3` 驾驶舱能力之上，新增整页完整版本缓存与后台更新、AP 短时复用与
   `individual` 拆批、生产版 Vue、gzip 与内容哈希静态发布、AI 插槽按页加载和初始化并行化；
-- `ontology-v0.1.4` 保持为加载优化前的定版，annotated tag 指向 `3287c91`；`ontology-v0.1.5`
+- `ontology-v0.2.3` 保持为加载优化前的定版，annotated tag 指向 `3287c91`；`ontology-v0.2.4`
   的 tag 与 GitLab Release 在版本收口提交上创建；
-- 本次不部署，也不拉 `release/ontology-v0.1.5` 分支。
+- 本次不部署，也不拉 `release/ontology-v0.2.4` 分支。
+
+## 版本线重排与月度节奏（2026-12-14）
+
+2026-12-14 按用户一次性授权，把旧 `ontology-v0.1.x` 系列按提交顺序机械改名为
+`ontology-v0.2.x` / `ontology-v0.3.x`，tag 指向的定版 commit 不变；并把 `2fd51cc6`
+（原 `ontology-v0.1.16`）之后到 `05624d7` 的未打 tag 区间补发为 `ontology-v0.3.6`：
+
+| 旧版本 | 新版本 | 定版 commit | 日期 |
+|---|---|---|---|
+| ontology-v0.1.1 | ontology-v0.2.0 | c82221fb | 2026-10-08 |
+| ontology-v0.1.2 | ontology-v0.2.1 | 3c4de1e7 | 2026-10-15 |
+| ontology-v0.1.3 | ontology-v0.2.2 | a805a66e | 2026-10-20 |
+| ontology-v0.1.4 | ontology-v0.2.3 | 3287c911 | 2026-10-26 |
+| ontology-v0.1.5 | ontology-v0.2.4 | 80e0c5ea | 2026-10-27 |
+| ontology-v0.1.6 | ontology-v0.2.5 | 3b1bc1e6 | 2026-10-30 |
+| ontology-v0.1.7 | ontology-v0.2.6 | 4c63e4d3 | 2026-10-30 |
+| ontology-v0.1.8 | ontology-v0.2.7 | 8f673fc5 | 2026-11-02 |
+| ontology-v0.1.9 | ontology-v0.2.8 | c5ce1392 | 2026-11-02 |
+| ontology-v0.1.10 | ontology-v0.2.9 | 179a0cf7 | 2026-11-03 |
+| ontology-v0.1.11 | ontology-v0.3.0 | 5f2a615c | 2026-11-06 |
+| ontology-v0.1.12 | ontology-v0.3.1 | 6f051934 | 2026-11-09 |
+| ontology-v0.1.13 | ontology-v0.3.2 | f887aad8 | 2026-11-09 |
+| ontology-v0.1.14 | ontology-v0.3.3 | 7c586b29 | 2026-11-10 |
+| ontology-v0.1.15 | ontology-v0.3.4 | ce405db4 | 2026-11-12 |
+| ontology-v0.1.16 | ontology-v0.3.5 | 2fd51cc6 | 2026-11-25 |
+| （无旧 tag，补发） | ontology-v0.3.6 | 05624d7 | 2026-11-28 |
+
+`ontology-v0.0.1`–`ontology-v0.0.10` 与 `ontology-v0.1.0` 保持不变。重排只改文档、版本入口与
+语言内引用，不改任何 commit、不改变产品行为；tag 与 GitLab Release 由上层统一执行。
+
+重排后版本号语义以本节 R1–R10 为准：`0.2.x` / `0.3.x` 的段位用于对齐月度节奏，不表示每个
+被改名的版本都是 MINOR；各版本原有的 PATCH/MINOR 判定仍以版本文档原文为准。
+
+### 月度发布节奏规则 R1–R10
+
+- R1：一个自然月最多发布一个 MINOR 版本。
+- R2：MINOR 必须包含至少一个用户可感知的能力包，并且能用一句话讲清。
+- R3：同一天禁止创建两个或更多产品版本 tag。
+- R4：一个月内的其余改动只进入周 changelog；只有需要给客户可回滚点的修复才发 PATCH，并绑定客户问题编号或故障编号。
+- R5：tag 只打在 `master` 的合并提交上。
+- R6：每个 tag 必须三件套齐全：版本文档 + 同名 GitLab Release + 当周 changelog。
+- R7：当前版本以 `docs/versions/README.md` 为准，禁止按 semver 排序自动选版本部署。
+- R8：每次 MINOR 后 PATCH 归零。
+- R9：新 MINOR 的 target commit 不得早于上一个 MINOR 的 target commit。
+- R10：每个 `ontology-vX.Y.0` 必须有独立的 `release/ontology-vX.Y.0` 分支，并在 `docs/versions/README.md` 保持常驻的「下一个 MINOR 计划」占位。
 
 ## PATCH / MINOR / MAJOR 判定
 
@@ -186,11 +231,11 @@ X360 流程定义集成、本体/MAL 与元数据契约迁移等用户可感知�
 3. 每次部署也不必然升级正式版本。
 4. 版本号与 changelog 是否按日记录无关：工程变更统一按周维护，不逐日升级版本。
 5. 只有确实形成可交付版本时才增加 PATCH，不要为了日期机械升级。
-6. 每周可以发布 MINOR，但不能机械地每周升级。
-7. 一周内只有修复和小优化时，应继续使用 PATCH，例如 `v0.2.0 → v0.2.1 →
-   v0.2.2`。
-8. 只有一周形成完整的新功能集合或明显能力升级时，才发布新的 MINOR，例如
-   `ontology-v0.0.9 → ontology-v0.1.0`。
+6. 一个自然月最多发布一个 MINOR（R1），不按周机械升级。
+7. 月内其余修复与小优化只进周 changelog；只有客户需要可回滚点的修复才发 PATCH，并绑定
+   客户问题编号或故障编号（R4）。
+8. 新 MINOR 必须包含至少一个用户可感知的能力包且能一句话讲清，例如
+   `ontology-v0.2.9 → ontology-v0.3.0`（R2）。
 9. 纯文档修改、规则文字整理、测试补充、代码格式化，通常不单独发布正式产品版本。
 10. 版本号由变更性质决定，不由日期、commit 数量或部署次数决定。
 
@@ -313,4 +358,4 @@ Agent 不得自行判断并升级正式版本。只有用户明确说出类似�
 
 ## 2026-11-03 历史阶段补发
 
-用户明确指定补发 ontology-v0.1.6 至 ontology-v0.1.10，逐一创建 annotated tag 和同名 GitLab Release；对应提交依次为 3b1bc1e、4c63e4d、8f673fc、c5ce139、179a0cf。原有 tag、历史文档及历史提交不改写，不另行部署。当前源码版本标识由独立收口分支推进至 0.1.10。
+用户明确指定补发 ontology-v0.2.5 至 ontology-v0.2.9，逐一创建 annotated tag 和同名 GitLab Release；对应提交依次为 3b1bc1e、4c63e4d、8f673fc、c5ce139、179a0cf。原有 tag、历史文档及历史提交不改写，不另行部署。当前源码版本标识由独立收口分支推进至 0.1.10。

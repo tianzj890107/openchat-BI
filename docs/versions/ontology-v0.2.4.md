@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.1.5
+# 智能分析 ontology-v0.2.4
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.5`
+- 版本：`ontology-v0.2.4`
 - 日期：`2026-10-27`
-- 状态：正式版 / 当前版本（tag 与 GitLab Release 已创建）
-- 版本位次：**PATCH**（`ontology-v0.1.4` → `ontology-v0.1.5`），版本号由用户在当前任务中明确指定
-- 版本关系：在 `ontology-v0.1.4` 的 V3 驾驶舱能力之上，优化首次显示、整页数据一致性和 Fuxi 内嵌加载体验
+- 状态：正式版（历史版本；tag 与 GitLab Release 已创建）
+- 版本位次：**PATCH**（`ontology-v0.2.3` → `ontology-v0.2.4`），版本号由用户在当前任务中明确指定
+- 版本关系：在 `ontology-v0.2.3` 的 V3 驾驶舱能力之上，优化首次显示、整页数据一致性和 Fuxi 内嵌加载体验
 - Release 分支：不单独拉出；通过 `feature/cockpit-v3-poc` → `master` 的 Merge Request !26 合并
-- Git Tag：`ontology-v0.1.5`（annotated，2026-10-27）
-- GitLab Release：[智能分析 ontology-v0.1.5](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.5)（2026-10-27）
+- Git Tag：`ontology-v0.2.4`（annotated，2026-10-27）
+- GitLab Release：[智能分析 ontology-v0.2.4](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.4)（2026-10-27）
 
 ## 版本概述
 
-ontology-v0.1.5 是驾驶舱加载性能 PATCH。本版本不改变 V3 看板的信息架构和业务口径，重点减少
+ontology-v0.2.4 是驾驶舱加载性能 PATCH。本版本不改变 V3 看板的信息架构和业务口径，重点减少
 首次打开、筛选切换和 Fuxi 内嵌展示时的等待，并确保图表与 AI 卡片始终使用同一数据版本。
 
 ## 交付主题
@@ -53,11 +53,11 @@ ontology-v0.1.5 是驾驶舱加载性能 PATCH。本版本不改变 V3 看板的
 - AP 原生批量接口仍存在“本地查询组合未配置／未启用”，当前使用显式 individual 拆批策略；
 - 部分 AP 请求没有交付快照，页面继续显示组件自身的缺少快照提示；
 - 本版本不部署，不修改服务器运行状态或用户历史会话；
-- 不拉 `release/ontology-v0.1.5` 分支。
+- 不拉 `release/ontology-v0.2.4` 分支。
 
 ## 相关记录
 
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
-- 上一版本：[ontology-v0.1.4](./ontology-v0.1.4.md)
+- 上一版本：[ontology-v0.2.3](./ontology-v0.2.3.md)
 - 驾驶舱说明：[V3 经营驾驶舱 POC](../specs/cockpit-v3-poc.md)
 - 卡片发布契约：[Cockpit 卡片发布与同源证据](../specs/cockpit-card-publications.md)

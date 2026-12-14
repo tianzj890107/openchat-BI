@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.1.6
+# 智能分析 ontology-v0.2.5
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.6`
+- 版本：`ontology-v0.2.5`
 - 历史合入日期：`2026-10-30`
 - 实际补发日期：`2026-11-03`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.1.5` → `ontology-v0.1.6`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.2.4` → `ontology-v0.2.5`），用户明确授权补发
 - 定版提交：`3b1bc1e6b3a237179a57cd125cda380f6ce19388`
-- Git Tag：`ontology-v0.1.6`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.6](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.6)
+- Git Tag：`ontology-v0.2.5`（annotated）
+- GitLab Release：[智能分析 ontology-v0.2.5](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.5)
 
 ## 版本概览
 
-`ontology-v0.1.6` 是 Process360 闭环与驾驶舱分析运行时 PATCH，承接 `ontology-v0.1.5`。历史合入日期：2026-10-30；实际补发日期：2026-11-03。
+`ontology-v0.2.5` 是 Process360 闭环与驾驶舱分析运行时 PATCH，承接 `ontology-v0.2.4`。历史合入日期：2026-10-30；实际补发日期：2026-11-03。
 
 ## 主要变化
 
@@ -34,5 +34,5 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.5](./ontology-v0.1.5.md)
+- 上一版本：[ontology-v0.2.4](./ontology-v0.2.4.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)

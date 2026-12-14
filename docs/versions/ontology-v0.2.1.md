@@ -1,25 +1,25 @@
-# 智能分析 ontology-v0.1.2
+# 智能分析 ontology-v0.2.1
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.2`
+- 版本：`ontology-v0.2.1`
 - 日期：`2026-10-15`
-- 状态：正式版（历史版本；早于当前版本 `ontology-v0.1.3`）
-- 版本位次：**PATCH**（`ontology-v0.1.1` → `ontology-v0.1.2`），版本号由用户在当前任务中明确指定
-- 版本关系：`ontology-v0.1.0` 之后的交付是相邻两个 PATCH。`ontology-v0.1.1` = 分析逻辑剥离包
+- 状态：正式版（历史版本）
+- 版本位次：**PATCH**（`ontology-v0.2.0` → `ontology-v0.2.1`），版本号由用户在当前任务中明确指定
+- 版本关系：`ontology-v0.1.0` 之后的交付是相邻两个 PATCH。`ontology-v0.2.0` = 分析逻辑剥离包
   `ontology-analytics-skill`（2026-10-08 合入 `master`，定版 commit `c82221f`，tag 与 Release 于
-  2026-10-15 按用户要求补建，见 [ontology-v0.1.1.md](./ontology-v0.1.1.md)）；本版本在其之上补齐
+  2026-10-15 按用户要求补建，见 [ontology-v0.2.0.md](./ontology-v0.2.0.md)）；本版本在其之上补齐
   Fuxi 技能展示字段、`CanvasGenerate` 整页交付，并完成中文过程播报与交付口径收口。
 - Release 分支：按用户明确指示**不拉出** release 分支（`hotfix/*` 需要时再从 `master` 拉 `release/*`）
 - 定版 commit：`3c4de1e`（`feature/progress-narration-zh` 经 Merge Request `!23` 合入 `master` 的
   merge commit）
-- Git Tag：`ontology-v0.1.2`（annotated，指向定版 commit `3c4de1e`，已推送 GitLab）
-- GitLab Release：[智能分析 ontology-v0.1.2](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.2)（基于同名 tag 创建；创建不触发部署）
+- Git Tag：`ontology-v0.2.1`（annotated，指向定版 commit `3c4de1e`，已推送 GitLab）
+- GitLab Release：[智能分析 ontology-v0.2.1](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.1)（基于同名 tag 创建；创建不触发部署）
 
 ## 版本概述
 
-ontology-v0.1.2 把**分析逻辑对外可移植**与**执行过程对用户可见**两件事收口：剥离包（本体由
-`ontology-v0.1.1` 引入）不断补齐 Fuxi 技能展示字段与 `CanvasGenerate` 整页 HTML 交付，多步分析
+ontology-v0.2.1 把**分析逻辑对外可移植**与**执行过程对用户可见**两件事收口：剥离包（本体由
+`ontology-v0.2.0` 引入）不断补齐 Fuxi 技能展示字段与 `CanvasGenerate` 整页 HTML 交付，多步分析
 补齐中文过程播报，同时把 `20260727` 统一协作分支正式归档、交付口径改为「临时分支 → `master`
 Merge Request」。
 
@@ -32,7 +32,7 @@ Merge Request」。
 ### 1. 分析逻辑剥离包 `ontology-analytics-skill` 增量
 
 - 剥离包本体（路由 → L1–L5 SOP → 五道闸门、真实工具运行时、17 个真实工具、凭据外置）在
-  `ontology-v0.1.1` 引入；本版本在其上继续演进，供通用 Agent（如 Codex、Fuxi）在仓库外复现同一
+  `ontology-v0.2.0` 引入；本版本在其上继续演进，供通用 Agent（如 Codex、Fuxi）在仓库外复现同一
   套分析行为；
 - 对齐 Fuxi 技能展示字段（中文名、中文描述、`runtime: python` 依赖声明）；
 - 主要文件：`ontology-analytics-skill/`（`SKILL.md`、`references/`、`scripts/`、`tools/`）。
@@ -70,7 +70,7 @@ Merge Request」。
 
 ### 6. 版本显示统一
 
-- 显示与发布名统一为 `ontology-v0.1.2`：`bi_agent/__init__.py`、`bi_agent/web/app.py` `APP_VERSION`、
+- 显示与发布名统一为 `ontology-v0.2.1`：`bi_agent/__init__.py`、`bi_agent/web/app.py` `APP_VERSION`、
   `open_claude/__init__.py`、前端 `PRODUCT_VERSION` 与首屏版本 chip；
 - 包管理清单保持强制例外：`pyproject.toml` 为 PEP 440 `0.1.2`，`frontend/package.json` 与
   `package-lock.json` 为 semver `0.1.2`；前端构建产物 `workbench.js` 同步重建。
@@ -78,9 +78,9 @@ Merge Request」。
 ## 验证结果
 
 - 版本契约测试：`tests/test_versioning_policy.py`、`tests/test_ontology_version_rename_red.py`、
-  `tests/test_regressions.py`、`tests/test_analytics_eval_dataset.py` 已同步到 `ontology-v0.1.2`；
+  `tests/test_regressions.py`、`tests/test_analytics_eval_dataset.py` 已同步到 `ontology-v0.2.1`；
 - tag 契约：本版本 tag 已由用户授权创建，仓库 tag 现在恰好是 10 个 `ontology-v0.0.x` 加
-  `ontology-v0.1.0`、`ontology-v0.1.2`；测试的 tag 白名单已同步更新；
+  `ontology-v0.1.0`、`ontology-v0.2.1`；测试的 tag 白名单已同步更新；
 - 前端构建：`cd frontend && npm run build` 重建 `bi_agent/web/static/vendor/antd/workbench.js`，
   构建前后可重复（同样的源码重复构建不产生额外 diff）；
 - 全量测试与 `git diff --check` 结果见本版本合入的 Merge Request `!23`。
@@ -89,9 +89,9 @@ Merge Request」。
 
 - 本版本**未部署**：版本号、文档与前端构建产物都不改变服务器上正在运行的服务，部署需要用户
   在未来任务中单独授权；
-- 本版本不拉 `release/ontology-v0.1.2` 分支（用户明确指示）；tag 与 GitLab Release 已按用户授权
+- 本版本不拉 `release/ontology-v0.2.1` 分支（用户明确指示）；tag 与 GitLab Release 已按用户授权
   创建，创建不触发部署；
-- 版本关系：剥离包本体属 `ontology-v0.1.1`（定版 commit `c82221f`）；本版本是其后的 PATCH
+- 版本关系：剥离包本体属 `ontology-v0.2.0`（定版 commit `c82221f`）；本版本是其后的 PATCH
   （定版 commit `3c4de1e`）。两个版本都在 `master` 上、都已创建 GitLab Release，tag 未移动、
   未覆盖；
 - 周 changelog 已在用户要求后建立：`changelog/changelog_10_12_16.md`（2026-10-12 至 2026-10-16），
@@ -101,7 +101,7 @@ Merge Request」。
 
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
 - 分支模型：[Git 分支与合并工作流规范](../git-branch-workflow.md)
-- 上一版本：[ontology-v0.1.1](./ontology-v0.1.1.md)（更早：[ontology-v0.1.0](./ontology-v0.1.0.md)）
-- 下一版本：[ontology-v0.1.3](./ontology-v0.1.3.md)
+- 上一版本：[ontology-v0.2.0](./ontology-v0.2.0.md)（更早：[ontology-v0.1.0](./ontology-v0.1.0.md)）
+- 下一版本：[ontology-v0.2.2](./ontology-v0.2.2.md)
 - 交付口径：[master 交付主线说明](../specs/master-mainline-delivery.md)
 - 周 changelog：[changelog_10_12_16.md](../../changelog/changelog_10_12_16.md)

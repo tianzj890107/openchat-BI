@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.1.12
+# 智能分析 ontology-v0.3.1
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.12`
+- 版本：`ontology-v0.3.1`
 - 历史合入日期：`2026-11-09`
 - 实际补发日期：`2026-11-10`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.1.11` → `ontology-v0.1.12`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.3.0` → `ontology-v0.3.1`），用户明确授权补发
 - 定版提交：`6f051934351c46344fd02cffb0c53ad427a12160`
-- Git Tag：`ontology-v0.1.12`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.12](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.12)
+- Git Tag：`ontology-v0.3.1`（annotated）
+- GitLab Release：[智能分析 ontology-v0.3.1](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.3.1)
 
 ## 版本概览
 
-`ontology-v0.1.12` 是客户离线部署、冻结年度 AI 发布与交互收敛 PATCH，承接 `ontology-v0.1.11`。
+`ontology-v0.3.1` 是客户离线部署、冻结年度 AI 发布与交互收敛 PATCH，承接 `ontology-v0.3.0`。
 历史合入日期：2026-11-09；实际补发日期：2026-11-10。
 
 ## 主要变化
@@ -27,7 +27,7 @@
 
 ## 验证
 
-- 已核对定版提交与 `ontology-v0.1.11..6f05193` 的完整提交范围。
+- 已核对定版提交与 `ontology-v0.3.0..6f05193` 的完整提交范围。
 - 补发时不重跑该历史提交的全量业务测试，不宣称历史缺口全部关闭。
 
 ## 边界
@@ -39,6 +39,6 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.11](./ontology-v0.1.11.md)
-- 下一版本：[ontology-v0.1.13](./ontology-v0.1.13.md)
+- 上一版本：[ontology-v0.3.0](./ontology-v0.3.0.md)
+- 下一版本：[ontology-v0.3.2](./ontology-v0.3.2.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
