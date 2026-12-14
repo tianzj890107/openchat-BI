@@ -1,18 +1,18 @@
-# 智能分析 ontology-v0.1.16
+# 智能分析 ontology-v0.3.5
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.16`
+- 版本：`ontology-v0.3.5`
 - 定版日期：`2026-11-25`
-- 状态：正式版 / 当前版本
-- 版本位次：**PATCH**（`ontology-v0.1.15` → `ontology-v0.1.16`），用户明确授权发布
-- 定版提交：`ontology-v0.1.16` tag 指向的提交（发布记录见 GitLab Release）
-- Git Tag：`ontology-v0.1.16`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.16](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.16)
+- 状态：正式版（历史版本）
+- 版本位次：**PATCH**（`ontology-v0.3.4` → `ontology-v0.3.5`），用户明确授权发布
+- 定版提交：`ontology-v0.3.5` tag 指向的提交（发布记录见 GitLab Release）
+- Git Tag：`ontology-v0.3.5`（annotated）
+- GitLab Release：[智能分析 ontology-v0.3.5](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.3.5)
 
 ## 版本概览
 
-`ontology-v0.1.16` 是本轮 AgentKit 工作台 PATCH：`/workbench` 切到 AgentKit 新版，`/workbench-legacy` 原样恢复 demo2 时期旧版；同一服务、同一进程提供两个入口，不新增端口或容器。
+`ontology-v0.3.5` 是本轮 AgentKit 工作台 PATCH：`/workbench` 切到 AgentKit 新版，`/workbench-legacy` 原样恢复 demo2 时期旧版；同一服务、同一进程提供两个入口，不新增端口或容器。
 
 ## 主要变化
 
@@ -38,5 +38,5 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.15](./ontology-v0.1.15.md)
+- 上一版本：[ontology-v0.3.4](./ontology-v0.3.4.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)

@@ -4,14 +4,12 @@ Contract source: ``docs/specs/ontology-version-rename-and-rebuild.md``.
 The whole family ``v0.1.0``-``v0.1.9`` is mapped to ``ontology-v0.0.1``-
 ``ontology-v0.0.10`` on the same commits, and the tag/Release lists are
 rebuilt.  The current product version then advanced to the MINOR
-``ontology-v0.1.0`` on 2026-09-29 (tag/Release created), to the PATCH
-``ontology-v0.1.1`` on 2026-10-08 (tag/Release backfilled on 2026-10-15), to
-``ontology-v0.1.2`` on 2026-10-15, to ``ontology-v0.1.3`` on 2026-10-20, and
-to ``ontology-v0.1.4`` on 2026-10-23 (tag/Release backfilled on 2026-10-27), and
-to ``ontology-v0.1.5`` on 2026-10-27 (loading-performance PATCH), so
-``CURRENT`` tracks the product name while ``LATEST_RELEASED_TAG`` tracks the
-newest tag that actually exists and ``NEW_TAGS`` stays the historical rename
-map.  These tests never write to Git, GitLab or user data.
+``ontology-v0.1.0`` on 2026-09-29 (tag/Release created) and through the
+2026-12-14 realign, which renamed the old ``ontology-v0.1.1``–``ontology-v0.1.16``
+tags to ``ontology-v0.2.0``–``ontology-v0.3.5`` on the same commits and
+backfilled ``ontology-v0.3.6`` onto ``05624d7`` (2026-11-28), so ``CURRENT``
+tracks the product name while ``LATEST_RELEASED_TAG`` tracks the oldest released
+MINOR and ``NEW_TAGS`` stays the historical rename map.  These tests never write to Git, GitLab or user data.
 """
 
 from __future__ import annotations
@@ -27,17 +25,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = "docs/specs/ontology-version-rename-and-rebuild.md"
-CURRENT = "ontology-v0.1.16"
-PACKAGING_VERSION = "0.1.16"
+CURRENT = "ontology-v0.3.6"
+PACKAGING_VERSION = "0.3.6"
 # The tag released before ``CURRENT``; kept to document the existing tag family.
 LATEST_RELEASED_TAG = "ontology-v0.1.0"
-# ``ontology-v0.1.1`` (skill-extraction PATCH) was backfilled onto its original
+# ``ontology-v0.2.0`` (skill-extraction PATCH) was backfilled onto its original
 # 2026-10-08 master commit ``c82221f`` on 2026-10-15.
-SKILL_PATCH_TAG = "ontology-v0.1.1"
-PROGRESS_PATCH_TAG = "ontology-v0.1.2"
-RELEASED_MCP_TAG = "ontology-v0.1.3"
-RELEASED_COCKPIT_TAG = "ontology-v0.1.4"
-LOADING_PERFORMANCE_TAG = "ontology-v0.1.5"
+SKILL_PATCH_TAG = "ontology-v0.2.0"
+PROGRESS_PATCH_TAG = "ontology-v0.2.1"
+RELEASED_MCP_TAG = "ontology-v0.2.2"
+RELEASED_COCKPIT_TAG = "ontology-v0.2.3"
+LOADING_PERFORMANCE_TAG = "ontology-v0.2.4"
 
 # (old tag, unchanged commit, new tag)
 MAPPING = (
@@ -124,7 +122,7 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
         reached = _load_runner()._version_reached
         self.assertTrue(reached(CURRENT, "ontology-v0.0.1"))
         self.assertTrue(reached(CURRENT, CURRENT))
-        self.assertFalse(reached(CURRENT, "ontology-v0.2.0"))
+        self.assertFalse(reached(CURRENT, "ontology-v0.4.0"))
         self.assertTrue(reached("0.1.0", "0.0.10"))
         self.assertFalse(reached(CURRENT, ""))
         self.assertFalse(reached(CURRENT, "not-a-version"))
@@ -141,9 +139,11 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
         # ``ontology-v0.1.0`` was a released version, so its document is kept as
         # history next to the current version document.
         expected = {"README.md", "versioning-policy.md",
-                    f"{LATEST_RELEASED_TAG}.md", f"{SKILL_PATCH_TAG}.md",
-                    f"{PROGRESS_PATCH_TAG}.md", f"{RELEASED_MCP_TAG}.md",
-                    f"{RELEASED_COCKPIT_TAG}.md", f"{CURRENT}.md"} | {f"ontology-v0.1.{n}.md" for n in range(5,17)} | {
+                    f"{LATEST_RELEASED_TAG}.md", f"{CURRENT}.md"} | {
+            f"ontology-v0.2.{n}.md" for n in range(0, 10)
+        } | {
+            f"ontology-v0.3.{n}.md" for n in range(0, 6)
+        } | {
             f"{tag}.md" for tag in NEW_TAGS
         }
         self.assertEqual(names, expected)
@@ -163,15 +163,13 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
                 self.assertIn(marker, agents)
 
     def test_local_tags_are_the_renamed_names_plus_released_patch_tags(self) -> None:
-        """The ten renamed tags, plus the released v0.1.x tags.
+        """The ten renamed tag docs plus the realigned release tags.
 
-        ``LATEST_RELEASED_TAG`` (``ontology-v0.1.0``) was authorized on
-        2026-09-29 and created on ``master`` (定版 commit ``74fca80``) right
-        after the version-cut Merge Request merged.  The two PATCH tags
-        ``ontology-v0.1.1`` and ``ontology-v0.1.2`` were authorized on
-        2026-10-15, ``ontology-v0.1.3`` was released on 2026-10-20, and
-        ``ontology-v0.1.4`` was backfilled on 2026-10-27, and ``CURRENT``
-        (``ontology-v0.1.5``) is the loading-performance PATCH.
+        ``LATEST_RELEASED_TAG`` (``ontology-v0.1.0``) is unchanged.  The old
+        ``ontology-v0.1.1``–``ontology-v0.1.16`` tags were renamed on
+        2026-12-14 to ``ontology-v0.2.0``–``ontology-v0.3.5`` on the same
+        commits, and ``CURRENT`` (``ontology-v0.3.6``) was backfilled onto
+        ``05624d7`` (2026-11-28).
         """
         proc = subprocess.run(
             ["git", "-C", str(ROOT), "tag", "--list"],
@@ -181,8 +179,9 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
         self.assertEqual(
             tags,
             set(NEW_TAGS)
-            | {LATEST_RELEASED_TAG, SKILL_PATCH_TAG, PROGRESS_PATCH_TAG,
-               RELEASED_MCP_TAG, RELEASED_COCKPIT_TAG, LOADING_PERFORMANCE_TAG} | {f"ontology-v0.1.{n}" for n in range(6,17)}
+            | {LATEST_RELEASED_TAG}
+            | {f"ontology-v0.2.{n}" for n in range(0, 10)}
+            | {f"ontology-v0.3.{n}" for n in range(0, 7)}
             # The pre-rename tag is kept as the historical source of v0.0.1.
             | {"v0.1.0"},
         )

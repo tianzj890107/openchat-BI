@@ -1,21 +1,21 @@
-# 智能分析 ontology-v0.1.4
+# 智能分析 ontology-v0.2.3
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.4`
+- 版本：`ontology-v0.2.3`
 - 日期：`2026-10-23`（版本收口）；`2026-10-27`（tag 与 Release 补发）
 - 状态：正式版（历史版本；tag 与 GitLab Release 已创建）
-- 版本位次：**PATCH**（`ontology-v0.1.3` → `ontology-v0.1.4`），版本号由用户在当前任务中明确指定
-- 版本关系：在 `ontology-v0.1.3` 的远程 MCP 与通用 Agent 接入能力之上，新增 V3 经营驾驶舱 POC，
+- 版本位次：**PATCH**（`ontology-v0.2.2` → `ontology-v0.2.3`），版本号由用户在当前任务中明确指定
+- 版本关系：在 `ontology-v0.2.2` 的远程 MCP 与通用 Agent 接入能力之上，新增 V3 经营驾驶舱 POC，
   以 `iba-demo feature/demo_1021` 交付元数据和 ProUI 组件为唯一看板来源。
 - Release 分支：不单独拉出；通过 `feature/cockpit-v3-poc` → `master` 的 Merge Request 评审合并
 - 定版 commit：`3287c91145fb857911becdea02a26085062fcc7d`（加载性能优化前的 v0.1.4 分支提交）
-- Git Tag：`ontology-v0.1.4`（annotated，2026-10-27 已创建并推送）
-- GitLab Release：[智能分析 ontology-v0.1.4](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.4)（2026-10-27 已创建）
+- Git Tag：`ontology-v0.2.3`（annotated，2026-10-27 已创建并推送）
+- GitLab Release：[智能分析 ontology-v0.2.3](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.3)（2026-10-27 已创建）
 
 ## 版本概述
 
-ontology-v0.1.4 交付 V3 经营驾驶舱 POC。三个看板页面各自拥有独立路由，只渲染交付配置中的
+ontology-v0.2.3 交付 V3 经营驾驶舱 POC。三个看板页面各自拥有独立路由，只渲染交付配置中的
 ProUI 看板本体，不包含工作区、会话区、页面标题或第二套导航。看板布局、组件、筛选器和 Tab
 来自 `iba-demo feature/demo_1021` 的交付元数据；原型的业务结论由真实模型分析插槽提供，
 不再使用静态 mock 文案。
@@ -60,7 +60,7 @@ ProUI 看板本体，不包含工作区、会话区、页面标题或第二套�
 
 ### 4. 版本显示与文档收口
 
-- 显示版本统一为 `ontology-v0.1.4`：`bi_agent/__init__.py`、`open_claude/__init__.py`、
+- 显示版本统一为 `ontology-v0.2.3`：`bi_agent/__init__.py`、`open_claude/__init__.py`、
   `bi_agent/web/app.py`、前端 `PRODUCT_VERSION` 与首屏版本标签；
 - 包管理清单保持格式例外：`pyproject.toml` 为 PEP 440 `0.1.4`，
   `frontend/package.json` 与 `package-lock.json` 为 semver `0.1.4`；
@@ -70,7 +70,7 @@ ProUI 看板本体，不包含工作区、会话区、页面标题或第二套�
 ## 验证结果
 
 - 驾驶舱契约测试 41 项通过；
-- 前端构建成功，构建产物包含 `ontology-v0.1.4` 版本标识；
+- 前端构建成功，构建产物包含 `ontology-v0.2.3` 版本标识；
 - 浏览器检查三个路由和 `id=1|2`，页面只有一个 `ProBiDashboard`，页内 Tab 切换同步 URL；
 - 三个分析节点均挂载同一套四段式分析卡片，1440px 与 390px 视口下卡片内部无横向溢出；
 - 页面只回放本地交付快照，不访问 AP、PDT 或生产接口；
@@ -84,14 +84,14 @@ ProUI 看板本体，不包含工作区、会话区、页面标题或第二套�
 - 商机模板缺少被引用的 `share-bar-79fsomq9` 子组件，运行包保留空位；
 - 部分 AP 请求未包含在交付快照中，对应卡片显示组件自带的缺少快照提示；
 - 交付 AP 指标口径、数据时点和部分卡片标题存在源配置差异，本版本保持原值并列入差异清单；
-- 不拉 `release/ontology-v0.1.4` 分支；不删除、迁移或覆盖任何历史会话和用户数据。
-- 整页缓存、生产版 Vue、按页加载和 AP 拆批等加载优化归入后续 `ontology-v0.1.5`，不在本 tag 中。
+- 不拉 `release/ontology-v0.2.3` 分支；不删除、迁移或覆盖任何历史会话和用户数据。
+- 整页缓存、生产版 Vue、按页加载和 AP 拆批等加载优化归入后续 `ontology-v0.2.4`，不在本 tag 中。
 
 ## 相关记录
 
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
 - 分支模型：[Git 分支与合并工作流规范](../git-branch-workflow.md)
-- 上一版本：[ontology-v0.1.3](./ontology-v0.1.3.md)
+- 上一版本：[ontology-v0.2.2](./ontology-v0.2.2.md)
 - 驾驶舱说明：[V3 经营驾驶舱 POC](../specs/cockpit-v3-poc.md)
 - 差异清单：[交付元数据差异与缺失](../specs/cockpit-v3-metadata-gaps.md)
 - 周 changelog：[changelog_10_19_23.md](../../changelog/changelog_10_19_23.md)

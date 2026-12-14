@@ -1,27 +1,27 @@
-# 智能分析 ontology-v0.1.3
+# 智能分析 ontology-v0.2.2
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.3`
+- 版本：`ontology-v0.2.2`
 - 日期：`2026-10-20`
-- 状态：正式版 / 当前版本
-- 版本位次：**PATCH**（`ontology-v0.1.2` → `ontology-v0.1.3`），版本号由用户在当前任务中明确指定
-- 版本关系：在 `ontology-v0.1.2` 的分析逻辑剥离包、中文过程播报与整页交付基础上，把
+- 状态：正式版（历史版本）
+- 版本位次：**PATCH**（`ontology-v0.2.1` → `ontology-v0.2.2`），版本号由用户在当前任务中明确指定
+- 版本关系：在 `ontology-v0.2.1` 的分析逻辑剥离包、中文过程播报与整页交付基础上，把
   Fuxi / 通用 Agent 的接入方式收口为主服务内置远程 MCP，并完成 demo2 环境下的兼容性与性能修复。
 - Release 分支：不单独拉出；通过 `feature/mcp-server-policy` → `master` 的 Merge Request 评审合并
 - 定版 commit：`a805a66`（`feature/mcp-server-policy` 经 Merge Request `!24` 合入 `master` 的
   merge commit）
-- Git Tag：`ontology-v0.1.3`（annotated，指向定版 commit `a805a66`，已推送 GitLab）
-- GitLab Release：[智能分析 ontology-v0.1.3](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.3)（基于同名 tag 创建；创建不触发部署）
+- Git Tag：`ontology-v0.2.2`（annotated，指向定版 commit `a805a66`，已推送 GitLab）
+- GitLab Release：[智能分析 ontology-v0.2.2](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.2)（基于同名 tag 创建；创建不触发部署）
 
 ## 版本概述
 
-ontology-v0.1.3 对用户最重要的变化，是 Fuxi 接入不再依赖每台机器上的本地服务、Python 运行时和
+ontology-v0.2.2 对用户最重要的变化，是 Fuxi 接入不再依赖每台机器上的本地服务、Python 运行时和
 `.env` 凭据。主服务直接提供 Streamable HTTP MCP，连接方只配置一个 HTTP 地址即可调用同一套分析
 工具；凭据、数据集和原始 SQL 能力继续留在服务端，并通过硬性工具白名单收敛权限。
 
 本版本同时修复了 demo2 经开发机代理访问时的 502 / 超时问题，补齐本体语义检索快路径，并把前端、
-Python 包、FastAPI 与版本文档统一到 `ontology-v0.1.3`。版本收口、MR、tag、Release 与部署仍是
+Python 包、FastAPI 与版本文档统一到 `ontology-v0.2.2`。版本收口、MR、tag、Release 与部署仍是
 彼此独立的动作。
 
 ## 交付主题
@@ -55,7 +55,7 @@ Python 包、FastAPI 与版本文档统一到 `ontology-v0.1.3`。版本收口�
 
 ### 4. 版本显示与文档收口
 
-- 显示版本统一为 `ontology-v0.1.3`：`bi_agent/__init__.py`、`open_claude/__init__.py`、
+- 显示版本统一为 `ontology-v0.2.2`：`bi_agent/__init__.py`、`open_claude/__init__.py`、
   `bi_agent/web/app.py` `APP_VERSION`、前端 `PRODUCT_VERSION` 与首屏版本标签；
 - 包管理清单保持强制例外：`pyproject.toml` 为 PEP 440 `0.1.3`，`frontend/package.json` 与
   `package-lock.json` 为 semver `0.1.3`；前端构建产物 `workbench.js` 同步重建；
@@ -67,7 +67,7 @@ Python 包、FastAPI 与版本文档统一到 `ontology-v0.1.3`。版本收口�
 
 - MCP 红测与本体契约测试共 106 项通过；
 - 前端 Node 测试 76 项通过，`npm run build` 成功，构建产物包含且只包含
-  `ontology-v0.1.3` 版本标识；
+  `ontology-v0.2.2` 版本标识；
 - `ontology-analytics-skill` 离线自检 160/160 通过；
 - 34 测试环境验证 MCP `tools/list` 返回 16 个工具，`MetricFactQuery` 返回 2025 年采购金额合计
   `854,057,481.11`，Fuxi 完成 `AnalysisRoute → MetricFactQuery → CanvasGenerate →
@@ -78,12 +78,12 @@ Python 包、FastAPI 与版本文档统一到 `ontology-v0.1.3`。版本收口�
 
 - 本版本已通过 Merge Request `!24` 合入 `master`；tag 与 GitLab Release 已由用户单独授权创建；
 - 版本号与文档变更不触发部署；已有 34 测试环境部署属于独立验证，不等同于正式版本发布或生产部署；
-- 不拉 `release/ontology-v0.1.3` 分支；后续如出现线上紧急缺陷，再按 `hotfix/*` 流程处理；
+- 不拉 `release/ontology-v0.2.2` 分支；后续如出现线上紧急缺陷，再按 `hotfix/*` 流程处理；
 - 不删除、迁移或覆盖任何历史会话和用户数据。
 
 ## 相关记录
 
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
 - 分支模型：[Git 分支与合并工作流规范](../git-branch-workflow.md)
-- 上一版本：[ontology-v0.1.2](./ontology-v0.1.2.md)
+- 上一版本：[ontology-v0.2.1](./ontology-v0.2.1.md)
 - 周 changelog：[changelog_10_19_23.md](../../changelog/changelog_10_19_23.md)

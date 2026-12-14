@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.1.13
+# 智能分析 ontology-v0.3.2
 
 ## 基本信息
 
-- 版本：`ontology-v0.1.13`
+- 版本：`ontology-v0.3.2`
 - 历史合入日期：`2026-11-09`
 - 实际补发日期：`2026-11-10`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.1.12` → `ontology-v0.1.13`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.3.1` → `ontology-v0.3.2`），用户明确授权补发
 - 定版提交：`f887aad8518c1dabc580266e2776cceb22a6945b`
-- Git Tag：`ontology-v0.1.13`（annotated）
-- GitLab Release：[智能分析 ontology-v0.1.13](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.13)
+- Git Tag：`ontology-v0.3.2`（annotated）
+- GitLab Release：[智能分析 ontology-v0.3.2](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.3.2)
 
 ## 版本概览
 
-`ontology-v0.1.13` 是卡片优先刷新与分析诊断 PATCH，承接 `ontology-v0.1.12`。
+`ontology-v0.3.2` 是卡片优先刷新与分析诊断 PATCH，承接 `ontology-v0.3.1`。
 历史合入日期：2026-11-09；实际补发日期：2026-11-10。
 
 ## 主要变化
@@ -25,7 +25,7 @@
 
 ## 验证
 
-- 已核对定版提交与 `ontology-v0.1.12..f887aad` 的完整提交范围。
+- 已核对定版提交与 `ontology-v0.3.1..f887aad` 的完整提交范围。
 - 补发时不重跑该历史提交的全量业务测试，不宣称历史缺口全部关闭。
 
 ## 边界
@@ -37,6 +37,6 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.1.12](./ontology-v0.1.12.md)
-- 下一版本：[ontology-v0.1.14](./ontology-v0.1.14.md)
+- 上一版本：[ontology-v0.3.1](./ontology-v0.3.1.md)
+- 下一版本：[ontology-v0.3.3](./ontology-v0.3.3.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
