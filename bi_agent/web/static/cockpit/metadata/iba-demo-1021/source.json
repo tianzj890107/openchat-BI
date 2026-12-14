@@ -33,7 +33,7 @@
     },
     {
       "file": "template-registry.json",
-      "sha256": "4cd743e95da244b5a8af3c15656958acc30c7c5253a2e2ed048c0dad4feaadaf"
+      "sha256": "a9a210bcfb071842abc32b9f92c4b98cd741d9d61e1b7b863806a3651877051e"
     },
     {
       "file": "insights.js",
@@ -61,7 +61,7 @@
     }
   ],
   "mode": "active-runtime-adapter",
-  "notes": "Synchronized components, templates and ProBIUI from cba36d8. The delivered date filter is pinned to 2025-10: the month grain offers the twelve 2025 months, the filter default is 2025-10, and restoreDefault reset behavior is retained. Existing host activation rules, AP/AI adapters, palette and null-instance fitView guard are preserved. Three adapted AP-backed lists carry 5bbfcf7 sort semantics through the shared adapter; mock enrichment is not imported.",
+  "notes": "Synchronized components, templates and ProBIUI from cba36d8. The delivered date filter is pinned to 2025-10: the month grain offers the twelve 2025 months, the filter default is 2025-10, and restoreDefault reset behavior is retained. Existing host activation rules, AP/AI adapters, palette and null-instance fitView guard are preserved. Three adapted AP-backed lists carry 5bbfcf7 sort semantics through the shared adapter; mock enrichment is not imported. 2026-11-24 按上游 17b8342f 给 Red_Zone_Quote_Count 补 valueConfig（千分位、0 位小数；措辞已于 11-23 先行同步）；日期筛仍固定 2025-10，其余适配不变。",
   "queryContract": {
     "batchAdapterInjected": false,
     "batchFallback": "ProUI concurrent single queries",
@@ -75,5 +75,7 @@
   "rootComponents": 2,
   "templates": 13,
   "totalComponents": 142,
-  "umdCommit": "5bbfcf796d7a47d3e00dc649e8a811e096009290"
+  "umdCommit": "5bbfcf796d7a47d3e00dc649e8a811e096009290",
+  "templateCommit": "17b8342f6a3ebe6293c93cfaa600728ee805c80c",
+  "templateSyncedAt": "2026-11-24"
 }

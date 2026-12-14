@@ -808,6 +808,10 @@
               "isTree": false,
               "fieldType": "Indicator",
               "valueType": "NUMBER",
+              "valueConfig": {
+                "isThousand": true,
+                "numericScale": 0
+              },
               "identifierCode": "YWLN_M0137"
             }
           ],
