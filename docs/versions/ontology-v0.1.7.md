@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.2.6
+# 智能分析 ontology-v0.1.7
 
 ## 基本信息
 
-- 版本：`ontology-v0.2.6`
+- 版本：`ontology-v0.1.7`
 - 历史合入日期：`2026-10-30`
 - 实际补发日期：`2026-11-03`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.2.5` → `ontology-v0.2.6`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.1.6` → `ontology-v0.1.7`），用户明确授权补发
 - 定版提交：`4c63e4d3b08d757111e8c64ee17f7e9a784ae9be`
-- Git Tag：`ontology-v0.2.6`（annotated）
-- GitLab Release：[智能分析 ontology-v0.2.6](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.6)
+- Git Tag：`ontology-v0.1.7`（annotated）
+- GitLab Release：[智能分析 ontology-v0.1.7](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.7)
 
 ## 版本概览
 
-`ontology-v0.2.6` 是 部署收敛与分析可信性修复 PATCH，承接 `ontology-v0.2.5`。历史合入日期：2026-10-30；实际补发日期：2026-11-03。
+`ontology-v0.1.7` 是 部署收敛与分析可信性修复 PATCH，承接 `ontology-v0.1.6`。历史合入日期：2026-10-30；实际补发日期：2026-11-03。
 
 ## 主要变化
 
@@ -33,5 +33,6 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.2.5](./ontology-v0.2.5.md)
+- 上一版本：[ontology-v0.1.6](./ontology-v0.1.6.md)
+- 下一版本：[ontology-v0.1.8](./ontology-v0.1.8.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)

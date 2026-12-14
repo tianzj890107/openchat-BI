@@ -5,11 +5,13 @@ The whole family ``v0.1.0``-``v0.1.9`` is mapped to ``ontology-v0.0.1``-
 ``ontology-v0.0.10`` on the same commits, and the tag/Release lists are
 rebuilt.  The current product version then advanced to the MINOR
 ``ontology-v0.1.0`` on 2026-09-29 (tag/Release created) and through the
-2026-12-14 realign, which renamed the old ``ontology-v0.1.1``–``ontology-v0.1.16``
-tags to ``ontology-v0.2.0``–``ontology-v0.3.5`` on the same commits and
-backfilled ``ontology-v0.3.6`` onto ``05624d7`` (2026-11-28), so ``CURRENT``
-tracks the product name while ``LATEST_RELEASED_TAG`` tracks the oldest released
-MINOR and ``NEW_TAGS`` stays the historical rename map.  These tests never write to Git, GitLab or user data.
+2026-12-14 realign (final numbering), which segments the release line into
+``ontology-v0.1.1``–``ontology-v0.1.10`` (October and earlier),
+``ontology-v0.2.0``–``ontology-v0.2.5`` (November), ``ontology-v0.3.0`` (11-28
+closure on ``05624d7``) and ``ontology-v0.3.1``–``ontology-v0.3.6`` (December
+cuts), so ``CURRENT`` tracks the product name while ``LATEST_RELEASED_TAG``
+tracks the oldest released MINOR and ``NEW_TAGS`` stays the historical rename
+map.  These tests never write to Git, GitLab or user data.
 """
 
 from __future__ import annotations
@@ -29,13 +31,13 @@ CURRENT = "ontology-v0.3.6"
 PACKAGING_VERSION = "0.3.6"
 # The tag released before ``CURRENT``; kept to document the existing tag family.
 LATEST_RELEASED_TAG = "ontology-v0.1.0"
-# ``ontology-v0.2.0`` (skill-extraction PATCH) was backfilled onto its original
+# ``ontology-v0.1.1`` (skill-extraction PATCH) was backfilled onto its original
 # 2026-10-08 master commit ``c82221f`` on 2026-10-15.
-SKILL_PATCH_TAG = "ontology-v0.2.0"
-PROGRESS_PATCH_TAG = "ontology-v0.2.1"
-RELEASED_MCP_TAG = "ontology-v0.2.2"
-RELEASED_COCKPIT_TAG = "ontology-v0.2.3"
-LOADING_PERFORMANCE_TAG = "ontology-v0.2.4"
+SKILL_PATCH_TAG = "ontology-v0.1.1"
+PROGRESS_PATCH_TAG = "ontology-v0.1.2"
+RELEASED_MCP_TAG = "ontology-v0.1.3"
+RELEASED_COCKPIT_TAG = "ontology-v0.1.4"
+LOADING_PERFORMANCE_TAG = "ontology-v0.1.5"
 
 # (old tag, unchanged commit, new tag)
 MAPPING = (
@@ -137,12 +139,16 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
         versions_dir = ROOT / "docs" / "versions"
         names = {path.name for path in versions_dir.iterdir() if path.is_file()}
         # ``ontology-v0.1.0`` was a released version, so its document is kept as
-        # history next to the current version document.
+        # history next to the current version document.  Final numbering:
+        # 0.1.1–0.1.10 (October and earlier), 0.2.0–0.2.5 (November),
+        # 0.3.0 (11-28 closure) and 0.3.1–0.3.6 (December cuts).
         expected = {"README.md", "versioning-policy.md",
                     f"{LATEST_RELEASED_TAG}.md", f"{CURRENT}.md"} | {
-            f"ontology-v0.2.{n}.md" for n in range(0, 10)
+            f"ontology-v0.1.{n}.md" for n in range(1, 11)
         } | {
-            f"ontology-v0.3.{n}.md" for n in range(0, 6)
+            f"ontology-v0.2.{n}.md" for n in range(0, 6)
+        } | {
+            f"ontology-v0.3.{n}.md" for n in range(0, 7)
         } | {
             f"{tag}.md" for tag in NEW_TAGS
         }
@@ -163,27 +169,30 @@ class OntologyVersionRenameRedTests(unittest.TestCase):
                 self.assertIn(marker, agents)
 
     def test_local_tags_are_the_renamed_names_plus_released_patch_tags(self) -> None:
-        """The ten renamed tag docs plus the realigned release tags.
+        """The ten renamed tags plus the 24 realigned product tags (final
+        numbering, 34 tags in total).
 
-        ``LATEST_RELEASED_TAG`` (``ontology-v0.1.0``) is unchanged.  The old
-        ``ontology-v0.1.1``–``ontology-v0.1.16`` tags were renamed on
-        2026-12-14 to ``ontology-v0.2.0``–``ontology-v0.3.5`` on the same
-        commits, and ``CURRENT`` (``ontology-v0.3.6``) was backfilled onto
-        ``05624d7`` (2026-11-28).
+        ``LATEST_RELEASED_TAG`` (``ontology-v0.1.0``) is unchanged.
+        ``ontology-v0.1.1``–``ontology-v0.1.10`` carry the October and earlier
+        cuts, ``ontology-v0.2.0``–``ontology-v0.2.5`` the November cuts,
+        ``ontology-v0.3.0`` the 2026-11-28 closure on ``05624d7`` and
+        ``ontology-v0.3.1``–``ontology-v0.3.6`` the six December cuts.
         """
         proc = subprocess.run(
             ["git", "-C", str(ROOT), "tag", "--list"],
             capture_output=True, text=True, check=True,
         )
-        tags = {line for line in proc.stdout.splitlines() if line.strip()}
+        # Compare the product family only: leftover local-only tags are never
+        # pushed, so filtering keeps local and CI identical.
+        tags = {line for line in proc.stdout.splitlines()
+                if line.strip().startswith("ontology-v")}
         self.assertEqual(
             tags,
             set(NEW_TAGS)
             | {LATEST_RELEASED_TAG}
-            | {f"ontology-v0.2.{n}" for n in range(0, 10)}
+            | {f"ontology-v0.1.{n}" for n in range(1, 11)}
+            | {f"ontology-v0.2.{n}" for n in range(0, 6)}
             | {f"ontology-v0.3.{n}" for n in range(0, 7)}
-            # The pre-rename tag is kept as the historical source of v0.0.1.
-            | {"v0.1.0"},
         )
 
 
