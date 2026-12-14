@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.2.9
+# 智能分析 ontology-v0.1.10
 
 ## 基本信息
 
-- 版本：`ontology-v0.2.9`
+- 版本：`ontology-v0.1.10`
 - 历史合入日期：`2026-11-03`
 - 实际补发日期：`2026-11-03`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.2.8` → `ontology-v0.2.9`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.1.9` → `ontology-v0.1.10`），用户明确授权补发
 - 定版提交：`179a0cf7b74d2de4faca9a1979764fddb763af77`
-- Git Tag：`ontology-v0.2.9`（annotated）
-- GitLab Release：[智能分析 ontology-v0.2.9](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.9)
+- Git Tag：`ontology-v0.1.10`（annotated）
+- GitLab Release：[智能分析 ontology-v0.1.10](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.10)
 
 ## 版本概览
 
-`ontology-v0.2.9` 是 Workbench 本地 Excel 与只读 PostgreSQL PATCH，承接 `ontology-v0.2.8`。历史合入日期：2026-11-03；实际补发日期：2026-11-03。
+`ontology-v0.1.10` 是 Workbench 本地 Excel 与只读 PostgreSQL PATCH，承接 `ontology-v0.1.9`。历史合入日期：2026-11-03；实际补发日期：2026-11-03。
 
 ## 主要变化
 
@@ -33,5 +33,6 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.2.8](./ontology-v0.2.8.md)
+- 上一版本：[ontology-v0.1.9](./ontology-v0.1.9.md)
+- 下一版本：[ontology-v0.2.0](./ontology-v0.2.0.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)

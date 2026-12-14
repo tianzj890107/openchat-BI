@@ -14,16 +14,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT_VERSION = "ontology-v0.3.6"
-# Product tags after the 2026-12-14 realign: ``ontology-v0.1.0`` is unchanged;
-# the old ``ontology-v0.1.1``-``ontology-v0.1.15`` tags became
-# ``ontology-v0.2.0``-``ontology-v0.3.4``, ``ontology-v0.1.16`` became
-# ``ontology-v0.3.5``, and ``ontology-v0.3.6`` was backfilled onto ``05624d7``.
+# Product tags after the 2026-12-14 realign (final numbering): ``ontology-v0.1.0``
+# is unchanged, ``ontology-v0.1.1``-``ontology-v0.1.10`` carry the October and
+# earlier cuts, ``ontology-v0.2.0``-``ontology-v0.2.5`` the November cuts,
+# ``ontology-v0.3.0`` the 2026-11-28 closure (``05624d7``) and
+# ``ontology-v0.3.1``-``ontology-v0.3.6`` the six December cuts.
 RELEASED_TAGS = frozenset(
-    {"ontology-v0.1.0", "ontology-v0.2.0", "ontology-v0.2.1", "ontology-v0.2.2",
-     "ontology-v0.2.3", "ontology-v0.2.4", "ontology-v0.2.5", "ontology-v0.2.6",
-     "ontology-v0.2.7", "ontology-v0.2.8", "ontology-v0.2.9", "ontology-v0.3.0",
-     "ontology-v0.3.1", "ontology-v0.3.2", "ontology-v0.3.3", "ontology-v0.3.4",
-     "ontology-v0.3.5", CURRENT_VERSION}
+    {"ontology-v0.1.0"}
+    | {f"ontology-v0.1.{number}" for number in range(1, 11)}
+    | {f"ontology-v0.2.{number}" for number in range(0, 6)}
+    | {f"ontology-v0.3.{number}" for number in range(0, 7)}
 )
 
 
@@ -113,14 +113,16 @@ class VersioningPolicyDocTests(unittest.TestCase):
 
     def test_no_unauthorized_version_documents(self) -> None:
         versions_dir = ROOT / "docs/versions"
-        allowed = {"README.md", "versioning-policy.md", "ontology-v0.1.0.md",
-                   f"{CURRENT_VERSION}.md"} | {
-            f"ontology-v0.2.{number}.md" for number in range(0, 10)
+        allowed = {"README.md", "versioning-policy.md", "ontology-v0.1.0.md"} | {
+            f"ontology-v0.1.{number}.md" for number in range(1, 11)
         } | {
-            f"ontology-v0.3.{number}.md" for number in range(0, 6)
+            f"ontology-v0.2.{number}.md" for number in range(0, 6)
+        } | {
+            f"ontology-v0.3.{number}.md" for number in range(0, 7)
         } | {
             f"ontology-v0.0.{number}.md" for number in range(1, 11)
         }
+        self.assertIn(f"{CURRENT_VERSION}.md", allowed)
         names = {p.name for p in versions_dir.iterdir() if p.is_file()}
         self.assertEqual(names, allowed)
 
@@ -181,12 +183,13 @@ class VersioningPolicyDocTests(unittest.TestCase):
         self.assertIn("定版 commit `e4b0a8f`", doc)
 
     def test_no_unexpected_git_tags(self) -> None:
-        """Exactly the ten renamed tags plus the realigned release tags.
+        """Exactly the ten renamed tags plus the 24 realigned release tags.
 
-        ``ontology-v0.1.0`` is unchanged. The old ``ontology-v0.1.1``–
-        ``ontology-v0.1.16`` tags were renamed on 2026-12-14 to
-        ``ontology-v0.2.0``–``ontology-v0.3.5`` on the same commits, and
-        ``ontology-v0.3.6`` was backfilled onto ``05624d7`` (2026-11-28).
+        Final numbering: ``ontology-v0.0.1``–``ontology-v0.0.10`` (renamed),
+        ``ontology-v0.1.0``, ``ontology-v0.1.1``–``ontology-v0.1.10``,
+        ``ontology-v0.2.0``–``ontology-v0.2.5``, ``ontology-v0.3.0`` (11-28
+        closure on ``05624d7``) and ``ontology-v0.3.1``–``ontology-v0.3.6``
+        (the six December cuts) — 34 product tags in total.
         """
         proc = subprocess.run(
             ["git", "-C", str(ROOT), "tag", "--list"],

@@ -1,19 +1,19 @@
-# 智能分析 ontology-v0.2.8
+# 智能分析 ontology-v0.1.9
 
 ## 基本信息
 
-- 版本：`ontology-v0.2.8`
+- 版本：`ontology-v0.1.9`
 - 历史合入日期：`2026-11-02`
 - 实际补发日期：`2026-11-03`
 - 状态：正式版 / 历史补发
-- 版本位次：**PATCH**（`ontology-v0.2.7` → `ontology-v0.2.8`），用户明确授权补发
+- 版本位次：**PATCH**（`ontology-v0.1.8` → `ontology-v0.1.9`），用户明确授权补发
 - 定版提交：`c5ce13922ab638b19e0ce7dadc42d657b4a4a263`
-- Git Tag：`ontology-v0.2.8`（annotated）
-- GitLab Release：[智能分析 ontology-v0.2.8](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.2.8)
+- Git Tag：`ontology-v0.1.9`（annotated）
+- GitLab Release：[智能分析 ontology-v0.1.9](https://gitlab.boulderaitech.com/ai-team/eimosp-ontology-agentic-analytics/-/releases/ontology-v0.1.9)
 
 ## 版本概览
 
-`ontology-v0.2.8` 是 驾驶舱展示与任务下发收口 PATCH，承接 `ontology-v0.2.7`。历史合入日期：2026-11-02；实际补发日期：2026-11-03。
+`ontology-v0.1.9` 是 驾驶舱展示与任务下发收口 PATCH，承接 `ontology-v0.1.8`。历史合入日期：2026-11-02；实际补发日期：2026-11-03。
 
 ## 主要变化
 
@@ -34,5 +34,6 @@
 
 ## 相关记录
 
-- 上一版本：[ontology-v0.2.7](./ontology-v0.2.7.md)
+- 上一版本：[ontology-v0.1.8](./ontology-v0.1.8.md)
+- 下一版本：[ontology-v0.1.10](./ontology-v0.1.10.md)
 - 版本规范：[语义化版本与正式发布规范](./versioning-policy.md)
