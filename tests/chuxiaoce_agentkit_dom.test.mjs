@@ -137,20 +137,22 @@ test('archiving an assistant history entry uses the customer archive endpoint', 
   window.close();
 });
 
-test('the session component only mounts the session list and opens full-page history', async () => {
-  for (const target of ['_blank', '_top']) {
-    const path = '/cockpit/assistant/sessions' + (target === '_top' ? '?target=top' : '');
-    const {root, window, calls} = await boot({path, surface: 'sessions', history: [{id: 'a360-test', title: '客户风险'}]});
-    const entry = await waitFor(() => root.querySelector('a.ak-session'));
-    assert.equal(entry.getAttribute('href'), '/app/cockpit/assistant?session=a360-test');
-    assert.equal(entry.target, target);
-    assert.equal(root.querySelector('a.ak-new').getAttribute('href'), '/app/cockpit/assistant?new=1');
-    assert.equal(Boolean(root.querySelector('.ak-brand, .ak-brand-chip')), false);
-    assert.equal(root.querySelector('.ak-sessions-inner').firstElementChild.textContent, '新建会话');
-    assert.equal(root.querySelector('[data-agentkit-thread], [data-agentkit-board], .ak-composer, .ak-nav-footer'), null);
-    assert.ok(calls.every(({url}) => url.endsWith('/api/analysis360/history')));
-    window.close();
-  }
+test('the embedded conversation opens the current chat without loading a session list', async () => {
+  const {root, window, calls} = await boot({path: '/cockpit/assistant/sessions?session=a360-test', surface: 'sessions'});
+  assert.ok(root.querySelector('[data-agentkit-thread] .ak-composer-input'));
+  assert.equal(Boolean(root.querySelector('.ak-brand, .ak-sessions, .ak-nav-footer, [data-agentkit-board]')), false);
+  await waitFor(() => root.textContent.includes('已保存的答案'));
+  assert.ok(calls.some(({url}) => url.endsWith('/api/analysis360/history/a360-test')));
+  const textarea = root.querySelector('.ak-composer-input');
+  Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(textarea, '继续分析');
+  textarea.dispatchEvent(new window.Event('input', {bubbles: true}));
+  (await waitFor(() => root.querySelector('.ak-send:not(:disabled)'))).click();
+  const chat = await waitFor(() => calls.find(({url}) => url.endsWith('/api/analysis360/chat')));
+  assert.equal(JSON.parse(chat.body).session_id, 'a360-test');
+  const saved = await waitFor(() => calls.find(({url, method}) => url.endsWith('/api/analysis360/history') && method === 'POST'));
+  assert.equal(JSON.parse(saved.body).session_id, 'a360-test');
+  assert.ok(!calls.some(({url, method}) => url.endsWith('/api/analysis360/history') && method === 'GET'));
+  window.close();
 });
 
 test('a selected history entry restores in the full assistant and clears the temporary URL', async () => {

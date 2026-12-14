@@ -23,13 +23,13 @@ export function mountAssistant(doc = document) {
   if (doc.querySelector('meta[name="cockpit-page"]')?.content === 'overview') {
     const sidebar = doc.createElement('aside');
     sidebar.className = 'cockpit-assistant-sidebar';
-    sidebar.setAttribute('aria-label', '储小策会话');
+    sidebar.setAttribute('aria-label', '储小策对话');
     const frame = doc.createElement('iframe');
-    frame.title = '储小策会话';
-    frame.src = `${url}/sessions?target=top`;
+    frame.title = '储小策对话';
+    frame.src = `${url}/sessions`;
     sidebar.appendChild(frame);
     doc.body.prepend(sidebar);
-    doc.documentElement.classList.add('cockpit-with-assistant-sessions');
+    doc.documentElement.classList.add('cockpit-with-assistant-conversation');
   }
   return entry;
 }

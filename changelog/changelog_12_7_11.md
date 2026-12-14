@@ -18,8 +18,8 @@
 
 ## 储小策独立助手与会话组件
 
-- 2026-12-11，Cockpit 助手入口跳转到可分享的 `/cockpit/assistant`，返回主页后左侧显示会话栏。会话栏通过 `/cockpit/assistant/sessions` 对外提供 iframe 嵌入，顶部直接显示「新建会话」，随后是搜索框和历史列表，支持选取历史和归档。独立页同时显示对话和看板，输入框随对话区贴底。移除助手底部视图与只读数据源导航，以及顶部「显示对话看板」「收起」。涉及独立页路由、`frontend/agentkit`、Cockpit 宿主和助手规格。
-- 2026-12-11，Cockpit 的会话栏和 360 助手共用独立 PostgreSQL 主表，按登录租户与用户隔离。保留回看快照以及服务端消息、证据和待澄清状态，可在重启后续聊。旧记录按明确的归属映射沿用原会话 ID，旧快照可回看。WorkBench 会话继续走自己的存储链路。涉及 `bi_agent/web/cockpit_sessions.py`、360 会话接口及助手传输适配。
+- 2026-12-11，Cockpit 助手入口跳转到可分享的 `/cockpit/assistant`，返回主页后左侧通过 `/cockpit/assistant/sessions` 嵌入 AgentKit 对话。组件直接显示消息和贴底输入框，可以恢复当前会话并续聊。独立页保留会话管理、对话和看板。涉及独立页路由、`frontend/agentkit`、Cockpit 宿主和助手规格。
+- 2026-12-11，Cockpit 的嵌入式对话和 360 助手共用独立 PostgreSQL 主表，按登录租户与用户隔离。保留回看快照以及服务端消息、证据和待澄清状态，可在重启后续聊。旧记录按明确的归属映射沿用原会话 ID，旧快照可回看。WorkBench 会话继续走自己的存储链路。涉及 `bi_agent/web/cockpit_sessions.py`、360 会话接口及助手传输适配。
 
 ## 附件与分析口径恢复
 

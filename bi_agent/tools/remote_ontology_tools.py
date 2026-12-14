@@ -64,8 +64,10 @@ METRIC_DATA_QUERY_SCHEMA: dict[str, Any] = {
             },
             "page_num": {"type": "integer", "minimum": 1, "default": 1},
             "page_size": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100},
+            "query_index": {"type": "string", "description": "Query identifier in a registered data source."},
+            "query_parameters": {"type": "object", "description": "Values for the registered query's filters."},
         },
-        "required": ["metric_codes"],
+        "anyOf": [{"required": ["metric_codes"]}, {"required": ["query_index"]}],
     },
 }
 
