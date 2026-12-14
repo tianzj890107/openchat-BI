@@ -192,11 +192,13 @@ class VersioningPolicyDocTests(unittest.TestCase):
             ["git", "-C", str(ROOT), "tag", "--list"],
             capture_output=True, text=True, check=True,
         )
-        tags = {t for t in proc.stdout.splitlines() if t.strip()}
+        # Compare the product family only: the leftover local-only ``v0.1.0``
+        # tag (its commit is the source of ``ontology-v0.0.1``) was never
+        # pushed, so CI never sees it. Filtering keeps local and CI identical.
+        tags = {t for t in proc.stdout.splitlines()
+                if t.strip().startswith("ontology-v")}
         renamed = {f"ontology-v0.0.{number}" for number in range(1, 11)}
-        # The pre-rename ``v0.1.0`` tag is kept for history (its commit is the
-        # source of ``ontology-v0.0.1``), so it stays in the local tag set.
-        self.assertEqual(tags, renamed | set(RELEASED_TAGS) | {"v0.1.0"})
+        self.assertEqual(tags, renamed | set(RELEASED_TAGS))
 
     def _authoritative_tool_names(self) -> set[str]:
         """Tool names from the agent tools declaration and registered schemas."""
