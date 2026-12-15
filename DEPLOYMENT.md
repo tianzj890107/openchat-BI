@@ -9,8 +9,9 @@
 
 ## 0.1 依赖基础镜像（提速构建）
 
-PDT 的 Kaniko 构建没有层缓存时，每次都要从公网重新下载约 145 MB 的 Python 依赖（pymupdf 69 MB、
-onnxruntime 27.8 MB、numpy 15.7 MB 等），实测约 28 分钟。仓库提供依赖基础镜像：
+业务镜像默认 `FROM` SWR 上预构建的依赖基础镜像，构建期间不再联网下载 Python 依赖；
+基础镜像缺失或依赖不满足时 Dockerfile 直接快速失败，不会回退到公网 PyPI 长时间重试。
+依赖基础镜像由 `Dockerfile.deps` 按 `requirements-docker.lock` 制作一份即可：
 
 ```bash
 # 在能访问 SWR 的机器上执行一次（tag 由 requirements-docker.lock 的 sha256 前 12 位决定）
@@ -18,10 +19,9 @@ bash scripts/build_deps_image.sh
 # 生成并推送 …/eimosp-ontology-agentic-analytics-deps:deps-<hash>
 ```
 
-- 直接在构建机上 `docker build` 时不需要镜像仓库：默认从 SWR 的 python 镜像构建，依赖层会被本机 Docker 缓存，
-  源码改动后只重跑最后两层；如需连首次构建也免下载，在本机构建依赖镜像并用 `--build-arg BASE_IMAGE=eimosp-deps:<tag>` 指定即可；
-- lock 变化（升级依赖）时重新执行一次脚本，并按新 tag 重新构建依赖镜像；
-- 只有多台构建机/CI 之间需要共享依赖层时，才要把依赖镜像推送到 SWR。
+- `Dockerfile` 默认 `BASE_IMAGE` 指向 `swr.cn-east-3.myhuaweicloud.com/release/eimosp-ontology-agentic-analytics-deps:deps-<hash>`；Vane/Kaniko 无需额外 build-arg 即可离线构建；
+- lock 变化（升级依赖）时在具备可用包源/网络的机器上重新执行一次脚本（可用环境变量 `PIP_INDEX_URL` 覆盖构建期包源），并按新 tag 更新 `Dockerfile` 的默认 `BASE_IMAGE`（`tests/test_docker_defaults_and_local_secrets.py` 会校验 tag 与 lock 一致）；
+- 部署构建阶段不再依赖外部 PyPI 镜像，避免网络差时重复下载大包导致部署超时。
 
 ## 0. 应用信息清单（部署清单）
 

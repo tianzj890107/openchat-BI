@@ -43,6 +43,12 @@
 - 2026-12-15，master 流水线 4706 的 `unit-tests` 在 `pip install -e . --no-deps` 阶段失败：pip 构建隔离去 `mirrors.aliyun.com` 拉取 `setuptools>=68.0` 超时。`.gitlab-ci.yml` 改为 `--no-build-isolation`，直接使用镜像预装的构建工具与依赖，不再访问外网。
 - 2026-12-15，新增 `docs/specs/chuxiaoce-v16-acceptance-and-next-steps.md`，按总裁视角 38 条需求记录验收结果、10 组反例与联调条件。双视角 52 个范围在内存替代数据库时回读一致，实际数据、权限及 PostgreSQL 端到端验收仍待完成。
 
+## 构建链路去除 Aliyun 依赖
+
+- 2026-12-15，已离线构建并推送依赖基础镜像 `swr.cn-east-3.myhuaweicloud.com/release/eimosp-ontology-agentic-analytics-deps:deps-ee207690b3e8` 到 SWR。`Dockerfile` 默认 `BASE_IMAGE` 改为该依赖镜像，移除构建期从公网 PyPI 安装依赖的回退逻辑；依赖校验失败时构建快速退出，不再长时间重试。使用 `--network=none` 验证主镜像离线构建成功。
+- `.gitlab-ci.yml` 改为 `--no-index --no-build-isolation` 并设置 `PIP_NO_INDEX=1`；`Dockerfile.deps` 默认包源改为 `https://pypi.org/simple/`，`scripts/build_deps_image.sh` 支持通过环境变量 `PIP_INDEX_URL` 覆盖。
+- 涉及 `Dockerfile`、`Dockerfile.deps`、`.gitlab-ci.yml`、`scripts/build_deps_image.sh`、`DEPLOYMENT.md` 与 `tests/test_docker_defaults_and_local_secrets.py`；验证：Docker 默认值测试与 V1.6 卡片测试 23 passed、1 skipped、155 subtests passed。
+
 ## PDT 本体权限账号透传补齐
 
 - 2026-12-15，Cockpit 助手、历史会话、澄清、子图和深度分析交接改用 MAL 的 `X-User-Account`，取消旧用户头与 Cockpit 专用密钥依赖。账号与租户共同隔离会话及交接，旧 PG 记录支持按服务端显式映射原地续聊。涉及 `bi_agent/web/cockpit_sessions.py`、`bi_agent/analysis360/handoff.py`、账户中间件、Web 路由、对接文档及隔离回归测试。

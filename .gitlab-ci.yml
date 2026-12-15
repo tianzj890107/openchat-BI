@@ -22,10 +22,10 @@ default:
   interruptible: true
   before_script:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
-    - python -m pip install --quiet --no-build-isolation -e . --no-deps
+    - python -m pip install --quiet --no-index --no-build-isolation -e . --no-deps
 
 variables:
-  PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple/
+  PIP_NO_INDEX: "1"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHONUNBUFFERED: "1"
