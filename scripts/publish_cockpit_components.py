@@ -17,6 +17,7 @@ from bi_agent.cockpit.component_publisher import (
 )
 from bi_agent.cockpit.component_workbooks import load_definitions
 from bi_agent.web import conversation_pg
+from bi_agent.mal_account import NIGHTLY_ACCOUNT, account_scope
 
 
 WORKBOOK_DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "亿纬锂能"
@@ -91,7 +92,8 @@ def main() -> None:
         interpret = partial(interpret_with_agent, args.model) if args.model else None
         if args.publish:
             target = _target(args.result_dsn_file, args.result_schema)
-            count = publish_evidence(target, evidence, definitions, interpret=interpret)
+            with account_scope(NIGHTLY_ACCOUNT):
+                count = publish_evidence(target, evidence, definitions, interpret=interpret)
             print(f"{evidence.viewpoint} · {evidence.as_of} · {evidence.source_revision} · 发布 {count} 条")
         else:
             rows = build_publications(evidence, definitions, interpret=interpret)

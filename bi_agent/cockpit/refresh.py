@@ -23,6 +23,7 @@ from .page_cache import (PageRequest, build_page, page_fingerprint, page_scope,
 from .publications import config_version, digest, view_scope
 from .runtime import METADATA, SNAPSHOTS
 from .targets import maintenance_targets, period_maintenance_targets
+from bi_agent import mal_account
 
 def analysis_ap_timeout_seconds():
     return max(1,int(os.getenv('COCKPIT_ANALYSIS_AP_TIMEOUT_SECONDS','90')))
@@ -1616,6 +1617,12 @@ class RefreshScheduler(threading.Thread):
         return False
 
     def run_once(self, now=None):
+        if not mal_account.account():
+            with mal_account.account_scope(mal_account.background_account()):
+                return self._run_once(now)
+        return self._run_once(now)
+
+    def _run_once(self, now=None):
         current = time.time() if now is None else float(now)
         bodies = self._page_bodies()
         custom_bodies = [

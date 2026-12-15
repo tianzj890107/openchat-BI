@@ -21,7 +21,11 @@ class CustomerSurface:
             scope = dict(scope, path=path)
         if path in {'/','/cockpit','/cockpit/'}:
             from starlette.responses import RedirectResponse
-            return await RedirectResponse(self.prefix+'/cockpit/overview',status_code=307)(scope,receive,send)
+            from urllib.parse import parse_qsl, urlencode
+            accounts = [(k, v) for k, v in parse_qsl(scope.get('query_string', b'').decode('latin-1'),
+                                                       keep_blank_values=True) if k == 'userAccount']
+            query = '?' + urlencode(accounts) if accounts else ''
+            return await RedirectResponse(self.prefix+'/cockpit/overview'+query,status_code=307)(scope,receive,send)
         allowed = (path in {'/','/health','/healthz','/workbench','/api/meta','/api/session/reset',
                             '/api/mcp','/api/mcp/health','/api/mcp/process360'}
                    or path.startswith(('/cockpit/','/api/cockpit/','/api/process360/','/api/mcp/artifacts/',

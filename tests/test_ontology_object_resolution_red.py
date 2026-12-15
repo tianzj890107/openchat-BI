@@ -1,7 +1,7 @@
 """RED tests for 本体对象消歧 + 本体库详情收口（分析 Agent P1 批）.
 
 Contract source: ``docs/specs/ontology-object-resolution-and-repository-detail.md``
-（依据 ``API/本体MAL层API.md`` §意图确认(新) 与 §获取本体库信息(新)）。
+（依据 ``API/received/ontology/本体MAL层API.md`` §意图确认(新) 与 §获取本体库信息(新)）。
 
 Every assertion drives the **real production** entry points:
 
@@ -283,7 +283,8 @@ _OBJECT_BADGE_RE = re.compile(r"\[[^\]]+\][^\n]*\((?:[A-Za-z]+)\)")
 @contextmanager
 def isolated_state(**overrides: Any):
     """Patch the module-level source state and always restore it."""
-    names = ("cwd", "remote_ontology", "ontology_backend", "ontology_namespace",
+    overrides.setdefault("source_contexts", {})
+    names = ("source_contexts", "cwd", "remote_ontology", "ontology_backend", "ontology_namespace",
              "doris_database", "remote_catalog_error", "remote_catalog_last_attempt")
     previous = {name: getattr(STATE, name) for name in names}
     try:
@@ -548,7 +549,7 @@ class RepositoryDetailTests(_MalTestCase):
             with isolated_state(cwd=temp_dir, remote_ontology=self.client,
                                 ontology_backend="production", remote_catalog_error="",
                                 remote_catalog_last_attempt=0.0):
-                payload = json.loads(TestClient(app).get("/api/sources").content)
+                payload = json.loads(TestClient(app).get("/api/sources", headers={"X-User-Account": "364"}).content)
         self.assertIs(payload["ontology"]["remote_status"]["available"], True)
         self.assertEqual(payload["ontology"]["remote_status"]["message"], "")
 
@@ -568,7 +569,7 @@ class RepositoryDetailTests(_MalTestCase):
             with isolated_state(cwd=temp_dir, remote_ontology=self.client,
                                 ontology_backend="production", remote_catalog_error="",
                                 remote_catalog_last_attempt=0.0):
-                payload = json.loads(TestClient(app).get("/api/sources").content)
+                payload = json.loads(TestClient(app).get("/api/sources", headers={"X-User-Account": "364"}).content)
         ontology_repos = payload["ontology"]["remote_repositories"]
         database_repos = payload["database"]["remote_databases"]
         self.assertEqual(

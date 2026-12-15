@@ -17,6 +17,7 @@ import re
 import sqlite3
 import json
 import os
+from bi_agent import mal_account
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from typing import Callable
@@ -214,7 +215,7 @@ def _alternate_doris_url(api_url: str) -> str:
 def _doris_query(conn: DorisConn | DorisHttpConn, sql: str) -> tuple[list[str], list[tuple]]:
     """Run a read-only statement through the configured Doris transport."""
     if isinstance(conn, DorisHttpConn):
-        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        headers = {"Accept": "application/json", "Content-Type": "application/json", **mal_account.outgoing()}
         for name, configured, env_name in (
             ("X-Ontology-Repository-Id", conn.repository_id, "ONTOLOGY_REPOSITORY_ID"),
             ("X-App-Id", conn.app_id, "ONTOLOGY_APP_ID"),

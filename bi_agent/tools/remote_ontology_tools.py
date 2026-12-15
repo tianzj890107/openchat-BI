@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from bi_agent import mal_account
 import re
 import time
 from typing import Any, Callable, Iterable, Optional
@@ -190,7 +191,7 @@ def _search_type(client: RemoteOntologyClient, type_name: str, query: str, limit
 # ---------------------------------------------------------------------------
 # 分页元数据树查询（Spec §4.1 / §4.2）
 #
-# `API/本体元数据查询API-WIP.md` 把"按名字检索指标/维度"与"逻辑实体关联的业务
+# `API/received/ontology/本体元数据查询API-WIP.md` 把"按名字检索指标/维度"与"逻辑实体关联的业务
 # 属性"定义为 `POST /api/v1/analysis/meta/query` 的分页树查询。全量下拉
 # （`SELECT FROM <Type> LIMIT n`）一旦超过单次上限就与"对象不存在"无法区分，因此
 # 这两条检索必须走树查询；查询本身不可用时才回退到既有兜底，并如实说明。
@@ -649,7 +650,7 @@ def _dimension_rows_from_meta(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _metric_dimensions(client: RemoteOntologyClient, code: str) -> tuple[list[dict[str, Any]], str]:
     now = time.monotonic()
-    cache = getattr(client, "_metric_dimension_cache", {})
+    cache = getattr(mal_account.cache_for(client), "_metric_dimension_cache", {})
     cached = cache.get(code)
     ttl = float(getattr(client, "cache_ttl", 30.0))
     if cached and now - cached[0] <= ttl:
@@ -657,7 +658,7 @@ def _metric_dimensions(client: RemoteOntologyClient, code: str) -> tuple[list[di
 
     def remember(rows: list[dict[str, Any]], source: str) -> tuple[list[dict[str, Any]], str]:
         cache[code] = (now, rows, source)
-        client._metric_dimension_cache = cache
+        mal_account.cache_for(client)._metric_dimension_cache = cache
         return rows, source
 
     common = {
@@ -673,7 +674,7 @@ def _metric_dimensions(client: RemoteOntologyClient, code: str) -> tuple[list[di
     # properties. Try the canonical dialect first, then the label/name dialect
     # used by repository 4. Repository 3 rejects every declared Dimension
     # property and therefore intentionally falls through to findRelated.
-    dialect_cache = getattr(client, "_dimension_meta_dialect", None)
+    dialect_cache = getattr(mal_account.cache_for(client), "_dimension_meta_dialect", None)
     known_dialect = (
         dialect_cache.get("value")
         if isinstance(dialect_cache, dict) and now - dialect_cache.get("at", 0) <= ttl
@@ -693,7 +694,7 @@ def _metric_dimensions(client: RemoteOntologyClient, code: str) -> tuple[list[di
         }
         try:
             meta_data = client.metadata_query(analysis, common)
-            client._dimension_meta_dialect = {"value": tuple(property_names), "at": now}
+            mal_account.cache_for(client)._dimension_meta_dialect = {"value": tuple(property_names), "at": now}
             rows = _dimension_rows_from_meta(meta_data)
             if rows:
                 return remember(rows, "analysis/meta/query")
@@ -709,7 +710,7 @@ def _metric_dimensions(client: RemoteOntologyClient, code: str) -> tuple[list[di
         except OntologyApiError as exc:
             meta_error = str(exc)
     if property_sets and not meta_rows and meta_error:
-        client._dimension_meta_dialect = {"value": False, "at": now}
+        mal_account.cache_for(client)._dimension_meta_dialect = {"value": False, "at": now}
 
     # Repository 3 currently has a server-side Indicator property-model
     # mismatch. Keep remote feature parity through the documented neighborhood
@@ -762,7 +763,7 @@ def _resolve_display_names(
     lookup failure degrades to the original code — a missing name never blocks
     the data query and never fabricates a name.
     """
-    cache = getattr(client, "_display_name_cache", {})
+    cache = getattr(mal_account.cache_for(client), "_display_name_cache", {})
     now = time.monotonic()
     ttl = float(getattr(client, "cache_ttl", 30.0))
     result: dict[str, str] = {}
@@ -809,7 +810,7 @@ def _resolve_display_names(
                             break
             result[code] = display or code
             cache[code] = (now, result[code])
-    client._display_name_cache = cache
+    mal_account.cache_for(client)._display_name_cache = cache
     return result
 
 def _format_metric(metric: dict[str, Any], dimensions: list[dict[str, Any]], dimension_source: str) -> str:
@@ -1151,7 +1152,7 @@ def _make_metric_data_query(client: RemoteOntologyClient) -> Executor:
             common["sorts"] = params["sorts"]
         now = time.monotonic()
         ttl = float(getattr(client, "cache_ttl", 30.0))
-        cached_failure = getattr(client, "_data_query_failure", None)
+        cached_failure = getattr(mal_account.cache_for(client), "_data_query_failure", None)
         if cached_failure and now - cached_failure[0] <= ttl:
             return (
                 "Ontology-MetricQuery remote error (recent endpoint failure): "
@@ -1160,7 +1161,7 @@ def _make_metric_data_query(client: RemoteOntologyClient) -> Executor:
             )
         try:
             data = client.data_query(analysis, common)
-            client._data_query_failure = None
+            mal_account.cache_for(client)._data_query_failure = None
             normalized = normalize_query_result(
                 data=data,
                 scope={
@@ -1188,7 +1189,7 @@ def _make_metric_data_query(client: RemoteOntologyClient) -> Executor:
             # drill-down in the same agent turn. Cache it briefly, while leaving
             # 4xx/validation errors metric-specific and immediately retryable.
             if re.search(r"\bHTTP 5\d\d\b", message):
-                client._data_query_failure = (now, message)
+                mal_account.cache_for(client)._data_query_failure = (now, message)
             return (
                 "Ontology-MetricQuery remote error: " + message
                 + "\n可在确认指标口径与物理映射后回退 Ontology-FactQuery。"

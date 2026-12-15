@@ -13,6 +13,7 @@
 - 2026-12-14，Cockpit 独立助手、嵌入对话和卡片深度分析接入 Workbench 的分析 SOP 与工具。储能经营口径由 Skill 提供，登记查询与按证据下钻由共享工具访问绑定的储能数据源。支持命中本体查看和扩散，旧工具退出新会话执行，历史回看、续聊与待澄清恢复继续使用原 PostgreSQL 会话。涉及 `bi_agent/analysis360`、`bi_agent/tools`、`bi_agent/web/app.py` 和 AgentKit。
 - 2026-12-15，Cockpit 嵌入会话按 iframe 可见高度显示，消息区独立滚动，输入框贴合可见区域底边。独立助手的「返回主页」优先返回打开它的前端，保留同标签页历史中的路径和筛选条件。涉及 AgentKit、Cockpit 首页布局及嵌入规格。
 
+
 ## DeepSeek reasoning_content 回传报错兼容
 
 - 2026-12-15，`bi_agent/llm/deepseek_compat.py` 扩大 reasoning 协议错误的识别文案：除 `passed back / missing / required` 外，`must be provided / must be returned` 等 400 也会触发历史工具轮次转只读观测并关闭 thinking 的重试。
@@ -23,6 +24,7 @@
 
 - 2026-12-15，新增 `docs/database-operations.md`，覆盖 Workbench 和 Cockpit 会话、对话附件、PG 卡片结果及 SQLite 卡片发布的表结构、字段、只读巡检和写入入口。记录当前组件查询与正式发布使用的数据集，便于排查写入后未展示。
 
+
 ## 储小策 V1.6 双视角卡片生成全量接入
 
 - 2026-12-15，按亿纬锂能四份工作簿（总裁/产品部 V1.6 需求说明书与两份本体工作簿）补全 38 条 AI 分析需求对应的 24 个 `cardId`、26 个查询范围的正式生成逻辑。新增规则层、证据模型及增长、转化、客户、订单/结构、交付、概览六组 builder；数值、阈值和 L1–L4 等级由程序确定性计算，缺失分档（系统类/新产品推新、合同签订整卡、仅严重超期触发的平均转化周期）不补造等级。
@@ -30,3 +32,10 @@
 - 卡片读取默认数据集由 `prototype` 切换为 `published`；原型样例继续隔离在 `prototype`。`API/provided/cockpit-component-results.md` 同步夜间发布范围与证据字段说明。
 - 主要文件：`bi_agent/cockpit/component_{rules,evidence,format,growth,customers,conversion,orders,delivery,overview,market,publisher}.py`、`bi_agent/cockpit/component_results.py`、`tests/test_cockpit_component_v16.py` 及组件测试。
 - 验证：`tests/test_cockpit_component_v16.py`、`tests/test_cockpit_component_publisher.py`、`tests/test_cockpit_component_results.py` 共 44 项通过，7 项数据库测试因缺少 `COCKPIT_TEST_PG_DSN` 跳过。
+- 2026-12-15，新增 `docs/specs/chuxiaoce-v16-acceptance-and-next-steps.md`，按总裁视角 38 条需求记录验收结果、10 组反例与联调条件。双视角 52 个范围在内存替代数据库时回读一致，实际数据、权限及 PostgreSQL 端到端验收仍待完成。
+
+## PDT 本体权限账号透传补齐
+
+- 2026-12-15，补齐需要 `X-User-Account` 的调用链：Cockpit 刷新调度线程、AI 表格预热线程和启动时的本体库目录读取使用服务端后台账号（`MAL_BACKGROUND_ACCOUNT`，未配置默认夜间账号 `395`）；X360 流程定义客户端在请求上下文中携带账号头；Cockpit 页内切页路由与深度分析新标签页保留 `userAccount` 查询参数，避免浏览器请求丢失账号头。
+- 涉及 `bi_agent/mal_account.py`、`bi_agent/cockpit/refresh.py`、`bi_agent/cockpit/router.py`、`bi_agent/web/app.py`、`bi_agent/x360/client.py`、`bi_agent/web/static/cockpit/{cockpit.js,insight-components/shared.js}` 与 `API/provided/mal-user-account.md`。
+- 验证：`tests/test_mal_account.py` 17 项通过；相关 Cockpit/AP/刷新/X360 套件 190 项通过；Node 账号/深度分析/页签导航测试 15 项通过。pytest 在 `cockpit-process360:customer-20261127` 容器内以隔离的 pytest 依赖运行（本机 `.venv` 解释器缺失）。

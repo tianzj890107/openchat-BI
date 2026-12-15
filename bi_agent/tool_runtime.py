@@ -28,6 +28,7 @@ import json
 import queue
 import re
 import threading
+from .mal_account import with_context
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -222,7 +223,7 @@ class _DaemonToolPool:
     def submit(self, task: Callable[[], None]) -> None:
         """Run ``task`` on a bounded daemon worker as soon as one is free."""
         self._ensure_started()
-        self._queue.put(task)
+        self._queue.put(with_context(task))
 
 
 _pool: Optional[_DaemonToolPool] = None

@@ -211,7 +211,7 @@ def test_real_main_api_uses_same_result_and_leaves_existing_sources_untouched(tm
         monkeypatch.setattr(web.STATE,key,value)
     gateway=APGateway(config(tmp_path),Opener({'success':True,'data':DATA}))
     monkeypatch.setattr(router,'get_gateway',lambda:gateway)
-    client=TestClient(web.app)
+    client=TestClient(web.app, headers={'X-User-Account': '364'})
     receipt=client.post('/api/cockpit/data/query',json=dict(id=1,kind='analysis',payload=QUERY)).json()
     calls=[]
     def provider(*a,**k):

@@ -1011,6 +1011,7 @@
   function routeFor(page, extra = {}) {
     const search = new URLSearchParams({id: identityId, engine: analysisEngine});
     if(baselineId)search.set('baseline',baselineId);
+    for(const account of new URLSearchParams(location.search).getAll('userAccount')) search.append('userAccount', account);
     for (const [key, value] of Object.entries(extra || {})) {
       if (value !== undefined && value !== null && String(value).trim()) search.set(key, String(value).trim());
     }

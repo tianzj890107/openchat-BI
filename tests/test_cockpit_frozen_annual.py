@@ -129,7 +129,7 @@ def test_card_refresh_runs_only_its_own_stage_and_later_cards_queue_behind(tmp_p
     store.finish=finished
     service=FrozenAnnualService(store,Runner())
     client=TestClient(FrozenCockpitSurface(FastAPI(),service))
-    refresh=lambda slot,**extra:client.post('/api/cockpit/publications/refresh',json={'manual':True,'slotId':slot,'page':'analysis',**extra})
+    refresh=lambda slot,**extra:client.post('/api/cockpit/publications/refresh',headers={'X-User-Account':'364'},json={'manual':True,'slotId':slot,'page':'analysis',**extra})
     # Visible cards and the rest of the page are not pulled into the round.
     r=refresh('shipment-risk-summary',visibleSlots=['opportunity-risk','quote-summary'])
     assert r.status_code==200 and entered.wait(2)
@@ -170,6 +170,7 @@ def test_manual_card_refresh_joins_the_running_round_at_the_back(tmp_path):
     store,_,_=fixture(tmp_path)
     service=FrozenAnnualService(store,lambda period:None)
     assert store.claim()
+    service.round_account='364'
     service.pending=['shipment','combined']
     service.completed=['opportunity','opportunity-risk']
     service.active='shipment'
@@ -177,7 +178,11 @@ def test_manual_card_refresh_joins_the_running_round_at_the_back(tmp_path):
     service._progress()
 
     client=TestClient(FrozenCockpitSurface(FastAPI(),service))
-    response=client.post('/api/cockpit/publications/refresh',json={
+    path = '/api/cockpit/publications/refresh'
+    body = {'manual': True, 'slotId': 'opportunity-risk', 'page': 'analysis'}
+    assert client.post(path, json=body).status_code == 400
+    assert client.post(path, json=body, headers={'X-User-Account':'365'}).status_code == 409
+    response=client.post(path,headers={'X-User-Account':'364'},json={
         'manual':True,'slotId':'opportunity-risk','page':'analysis'}).json()
 
     assert response['queued'] is False and response['status']=='running'
@@ -191,7 +196,7 @@ def test_manual_card_refresh_joins_the_running_round_at_the_back(tmp_path):
     service.active='opportunity-risk'
     service.pending=['shipment']
     service._progress()
-    service.refresh('opportunity-risk','analysis')
+    assert client.post(path, json=body, headers={'X-User-Account':'364'}).status_code == 200
     assert service.pending==['shipment']
 
 
