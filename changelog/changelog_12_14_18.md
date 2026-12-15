@@ -22,3 +22,11 @@
 ## 数据库操作手册
 
 - 2026-12-15，新增 `docs/database-operations.md`，覆盖 Workbench 和 Cockpit 会话、对话附件、PG 卡片结果及 SQLite 卡片发布的表结构、字段、只读巡检和写入入口。记录当前组件查询与正式发布使用的数据集，便于排查写入后未展示。
+
+## 储小策 V1.6 双视角卡片生成全量接入
+
+- 2026-12-15，按亿纬锂能四份工作簿（总裁/产品部 V1.6 需求说明书与两份本体工作簿）补全 38 条 AI 分析需求对应的 24 个 `cardId`、26 个查询范围的正式生成逻辑。新增规则层、证据模型及增长、转化、客户、订单/结构、交付、概览六组 builder；数值、阈值和 L1–L4 等级由程序确定性计算，缺失分档（系统类/新产品推新、合同签订整卡、仅严重超期触发的平均转化周期）不补造等级。
+- 两个视角共用同一管线，按各自需求/本体区分组织维度标签（产品部/销售部）、客户分级统计范围（总裁两类/产品部四类）、组织结构维度（区域国内海外/销售部运营商集成商）、结构风险关注主体和总裁视角市场排名下降 L4 条件；差异与边界约定写入 `docs/specs/chuxiaoce-v16-component-publisher.md`。
+- 卡片读取默认数据集由 `prototype` 切换为 `published`；原型样例继续隔离在 `prototype`。`API/provided/cockpit-component-results.md` 同步夜间发布范围与证据字段说明。
+- 主要文件：`bi_agent/cockpit/component_{rules,evidence,format,growth,customers,conversion,orders,delivery,overview,market,publisher}.py`、`bi_agent/cockpit/component_results.py`、`tests/test_cockpit_component_v16.py` 及组件测试。
+- 验证：`tests/test_cockpit_component_v16.py`、`tests/test_cockpit_component_publisher.py`、`tests/test_cockpit_component_results.py` 共 44 项通过，7 项数据库测试因缺少 `COCKPIT_TEST_PG_DSN` 跳过。
