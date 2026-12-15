@@ -18,3 +18,7 @@
 - 2026-12-15，`bi_agent/llm/deepseek_compat.py` 扩大 reasoning 协议错误的识别文案：除 `passed back / missing / required` 外，`must be provided / must be returned` 等 400 也会触发历史工具轮次转只读观测并关闭 thinking 的重试。
 - 继续使用 OpenAI Chat Completions 兼容链路（不使用已确认异常的 `/v1/messages`）；历史缺少 `reasoning_content` 的工具轮次会以 user 观测回放，避免 DeepSeek 400。
 - 验证：`tests/test_deepseek_protocol_fallback.py` 14 项通过。
+
+## 数据库操作手册
+
+- 2026-12-15，新增 `docs/database-operations.md`，覆盖 Workbench 和 Cockpit 会话、对话附件、PG 卡片结果及 SQLite 卡片发布的表结构、字段、只读巡检和写入入口。记录当前组件查询与正式发布使用的数据集，便于排查写入后未展示。
