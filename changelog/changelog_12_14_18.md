@@ -55,3 +55,6 @@
 - 2026-12-15，补齐需要 `X-User-Account` 的调用链：Cockpit 刷新调度线程、AI 表格预热线程和启动时的本体库目录读取使用服务端后台账号（`MAL_BACKGROUND_ACCOUNT`，未配置默认夜间账号 `395`）；X360 流程定义客户端在请求上下文中携带账号头；Cockpit 页内切页路由与深度分析新标签页保留 `userAccount` 查询参数，避免浏览器请求丢失账号头。
 - 涉及 `bi_agent/mal_account.py`、`bi_agent/cockpit/refresh.py`、`bi_agent/cockpit/router.py`、`bi_agent/web/app.py`、`bi_agent/x360/client.py`、`bi_agent/web/static/cockpit/{cockpit.js,insight-components/shared.js}` 与 `API/provided/mal-user-account.md`。
 - 验证：`tests/test_mal_account.py` 17 项通过；相关 Cockpit/AP/刷新/X360 套件 190 项通过；Node 账号/深度分析/页签导航测试 15 项通过。pytest 在 `cockpit-process360:customer-20261127` 容器内以隔离的 pytest 依赖运行（本机 `.venv` 解释器缺失）。
+
+## 首页风险卡占位项恢复
+- 2026-12-15，`overview-risks` 的盈利/履约/现金风险占位项统一为带指标名的 `--` 占位卡（`盈利风险（待开发）`、`履约风险（待开发）`、`现金风险（待开发）`），避免前端按“待开发”内容裁剪后整项消失；同步修正 `component_overview.py` 和 V1.6 卡片测试。临时联调数据中已按此补齐 `published` 的 4 条年度筛选记录。

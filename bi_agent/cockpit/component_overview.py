@@ -281,13 +281,20 @@ def _overview_risks(evidence, growth_result, conversion_result, coverage) -> dic
             "footerLinkLabel": "查看风险分析",
             "targetUrl": "/dashboard/release/2127702524114993154?pure=true",
         })
+    # These three risks are not part of V1.6 yet, but the dashboard expects the
+    # placeholder cards with metric labels and "--" values so it can render
+    # them instead of dropping the items.  Keep the same fields as the rich
+    # prototype rows (empty-filter scope).
     items.extend([
-        {"id": "profit", "title": "盈利风险", "formattedValue": "待开发", "unit": "",
-         "metricLabel": "待开发", "note": ""},
-        {"id": "fulfillment", "title": "履约风险", "formattedValue": "待开发", "unit": "",
-         "metricLabel": "待开发", "note": ""},
-        {"id": "cash", "title": "现金风险", "formattedValue": "待开发", "unit": "",
-         "metricLabel": "待开发", "note": ""},
+        {"id": "profit", "title": "盈利风险（待开发）", "formattedValue": "--", "unit": "%",
+         "metricLabel": "毛利率连续下降",
+         "note": "8—10月毛利率 --%→--%→--%；红区报价占比 --%，环比上升 --个百分点。"},
+        {"id": "fulfillment", "title": "履约风险（待开发）", "formattedValue": "--", "unit": "%",
+         "metricLabel": "发货计划达成率",
+         "note": "建议值：--%；10月计划外发货占比 --%（建议值：--%）。"},
+        {"id": "cash", "title": "现金风险（待开发）", "formattedValue": "--", "unit": "亿元",
+         "metricLabel": "应收账款金额",
+         "note": "环比增加 --%，已逾期未核销占比 --%。"},
     ])
     return {"items": items}
 

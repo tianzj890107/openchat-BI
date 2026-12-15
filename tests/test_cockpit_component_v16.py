@@ -562,7 +562,11 @@ def test_sales_shipment_overview_and_risk_cards_use_computed_levels(definitions)
     overview = {item["id"]: item for item in rows["overview-risks"]["items"]}
     assert overview["growth"]["formattedValue"] == "87.8"
     assert overview["conversion"]["formattedValue"] == "97"
-    assert overview["profit"]["formattedValue"] == "待开发"
+    assert overview["profit"]["formattedValue"] == "--"
+    assert overview["profit"]["title"] == "盈利风险（待开发）"
+    assert overview["profit"]["metricLabel"] == "毛利率连续下降"
+    assert overview["fulfillment"]["formattedValue"] == "--"
+    assert overview["cash"]["formattedValue"] == "--"
     summary = rows["sales-shipment-summary"]["content"]
     assert "【商机】" in summary and "【订单】" in summary and "【交付】" in summary
     assert "商机预测 79.9 GWh" in summary
