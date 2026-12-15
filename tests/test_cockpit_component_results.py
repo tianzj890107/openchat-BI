@@ -513,6 +513,42 @@ def test_empty_filters_reuse_the_only_published_filter_set():
     assert retry.scope_key() == expected.scope_key()
 
 
+def test_market_forecast_matches_non_date_filters_across_year_scopes():
+    def request_for(values, viewpoint="总裁视角"):
+        return component_results.ComponentRequest.model_validate({
+            "cardId": MARKET_FORECAST_CARD,
+            "filters": [{
+                "identifierCode": "time", "operator": {"code": "BETWEEN", "type": "DATE"},
+                "value": values, "valueType": "ABSOLUTE",
+            }],
+            "viewpoint": {"value": viewpoint},
+        })
+
+    stored_request = request_for(["2026-01-01", "2030-12-31"]).model_dump(mode="json")
+    data = {"title": "AI 分析 · 区域增长风险", "content": "2026-2030 预测"}
+    assert component_results._select_market_forecast_row(
+        request_for(["2025-01-01", "2025-12-31"]),
+        [(stored_request, data)],
+    ) == data
+    assert component_results._select_market_forecast_row(
+        request_for(["2025-01-01", "2025-12-31"], "产品部视角"),
+        [(stored_request, data)],
+    ) is None
+    other = component_results.ComponentRequest.model_validate({
+        "cardId": MARKET_FORECAST_CARD,
+        "filters": [{
+            "identifierCode": "time", "operator": {"code": "BETWEEN", "type": "DATE"},
+            "value": ["2025-01-01", "2025-12-31"], "valueType": "ABSOLUTE",
+        }, {
+            "identifierCode": "territory",
+            "operator": {"code": "EQ", "type": "STRING"},
+            "value": "全球", "valueType": "ABSOLUTE",
+        }],
+        "viewpoint": {"value": "总裁视角"},
+    })
+    assert component_results._select_market_forecast_row(other, [(stored_request, data)]) is None
+
+
 def test_empty_filters_stay_unmatched_when_publishes_are_ambiguous_or_absent():
     request = _request()
     two_variants = [{"filters": _date_filter()},

@@ -19,6 +19,7 @@ from .component_contract import (
     ANALYSIS_STORAGE_IDS,
     LEGACY_ANALYSIS_NODES,
     MARKET_DATASETS,
+    MARKET_FORECAST_CARD,
     PLAN_DEVIATION_CARD,
     RENAMED_CARD_STORAGE_IDS,
     adapt_component_data,
@@ -276,6 +277,37 @@ def _request_with_published_filters(request: "ComponentRequest", stored_requests
     return request.model_copy(update={"filters": parsed})
 
 
+def _non_date_filter_key(filters: list[ComponentFilter]) -> list[str]:
+    return sorted(
+        digest(_filter_identity(item))
+        for item in filters
+        if not (
+            item.operator.code == "BETWEEN"
+            and item.operator.type == "DATE"
+            and item.valueType == "ABSOLUTE"
+        )
+    )
+
+
+def _select_market_forecast_row(
+    request: "ComponentRequest",
+    stored_rows: list[tuple[dict, dict]],
+) -> dict | None:
+    """Forecast cards are year-series: ignore the dashboard year filter when the
+    publisher stored the forecast under its own multi-year date span."""
+    target = _non_date_filter_key(request.filters)
+    for stored_request, data in stored_rows:
+        try:
+            stored = _normalise_request(ComponentRequest.model_validate(stored_request))
+        except Exception:
+            continue
+        if stored.cardId != request.cardId or stored.viewpoint.value != request.viewpoint.value:
+            continue
+        if _non_date_filter_key(stored.filters) == target:
+            return data
+    return None
+
+
 def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, dataset: Dataset):
     from psycopg import sql
 
@@ -312,6 +344,21 @@ def read_component(config: conversation_pg.PgConfig, request: ComponentRequest, 
                 if row is not None:
                     return _requested_data(request, row[0])
                 request, scope = retry, retry.scope_key()
+
+        # The dashboard sends its selected calendar year for every card, while
+        # market-region-growth is published with the forecast year span
+        # (e.g. 2026-2030). Match it by its non-date filters instead of
+        # returning an empty 10003.
+        if request.cardId == MARKET_FORECAST_CARD:
+            cur.execute(sql.SQL("""
+                SELECT request, data FROM {}
+                WHERE dataset = %s AND request->>'cardId' = %s
+                  AND request->'viewpoint'->>'value' = %s
+                ORDER BY published_at DESC, scope_key
+            """).format(table), (dataset, request.cardId, request.viewpoint.value))
+            data = _select_market_forecast_row(request, [(item[0], item[1]) for item in cur.fetchall()])
+            if data is not None:
+                return _requested_data(request, data)
 
         # Earlier releases included placement in the key. Saved results still
         # carry the card ID and business scope needed to read them safely.
