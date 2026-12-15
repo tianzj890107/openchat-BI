@@ -32,10 +32,16 @@
 - 卡片读取默认数据集由 `prototype` 切换为 `published`；原型样例继续隔离在 `prototype`。`API/provided/cockpit-component-results.md` 同步夜间发布范围与证据字段说明。
 - 主要文件：`bi_agent/cockpit/component_{rules,evidence,format,growth,customers,conversion,orders,delivery,overview,market,publisher}.py`、`bi_agent/cockpit/component_results.py`、`tests/test_cockpit_component_v16.py` 及组件测试。
 - 验证：`tests/test_cockpit_component_v16.py`、`tests/test_cockpit_component_publisher.py`、`tests/test_cockpit_component_results.py` 共 44 项通过，7 项数据库测试因缺少 `COCKPIT_TEST_PG_DSN` 跳过。
+
+## 卡片读取并发连接偶发 503 防护
+
+- 2026-12-15，`POST /api/cockpit/ai-components/query` 在并发加载多张卡片时偶发连接超时返回 `503 / 10006`（实测约 3.17s，命中 PG `connect_timeout=3`；顺序请求与直连数据库均正常）。卡片读取副本将连接超时提高到 10 秒，并在 `OperationalError`/`InterfaceError` 时重试一次；表不存在等其他数据库错误仍立即返回 10006。
+- 验证：`tests/test_cockpit_component_results.py` 新增重试与读超时用例，组件测试 45 项通过、7 项数据库测试跳过。
 - 2026-12-15，新增 `docs/specs/chuxiaoce-v16-acceptance-and-next-steps.md`，按总裁视角 38 条需求记录验收结果、10 组反例与联调条件。双视角 52 个范围在内存替代数据库时回读一致，实际数据、权限及 PostgreSQL 端到端验收仍待完成。
 
 ## PDT 本体权限账号透传补齐
 
+- 2026-12-15，Cockpit 助手、历史会话、澄清、子图和深度分析交接改用 MAL 的 `X-User-Account`，取消旧用户头与 Cockpit 专用密钥依赖。账号与租户共同隔离会话及交接，旧 PG 记录支持按服务端显式映射原地续聊。涉及 `bi_agent/web/cockpit_sessions.py`、`bi_agent/analysis360/handoff.py`、账户中间件、Web 路由、对接文档及隔离回归测试。
 - 2026-12-15，补齐需要 `X-User-Account` 的调用链：Cockpit 刷新调度线程、AI 表格预热线程和启动时的本体库目录读取使用服务端后台账号（`MAL_BACKGROUND_ACCOUNT`，未配置默认夜间账号 `395`）；X360 流程定义客户端在请求上下文中携带账号头；Cockpit 页内切页路由与深度分析新标签页保留 `userAccount` 查询参数，避免浏览器请求丢失账号头。
 - 涉及 `bi_agent/mal_account.py`、`bi_agent/cockpit/refresh.py`、`bi_agent/cockpit/router.py`、`bi_agent/web/app.py`、`bi_agent/x360/client.py`、`bi_agent/web/static/cockpit/{cockpit.js,insight-components/shared.js}` 与 `API/provided/mal-user-account.md`。
 - 验证：`tests/test_mal_account.py` 17 项通过；相关 Cockpit/AP/刷新/X360 套件 190 项通过；Node 账号/深度分析/页签导航测试 15 项通过。pytest 在 `cockpit-process360:customer-20261127` 容器内以隔离的 pytest 依赖运行（本机 `.venv` 解释器缺失）。
