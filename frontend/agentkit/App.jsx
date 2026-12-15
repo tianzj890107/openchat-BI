@@ -4,7 +4,7 @@ import {AssistantRuntimeProvider} from "@assistant-ui/react";
 import {archiveConversation, chooseOption, historyAssets, listConversations, openConversation, reportStatus,
   requestJson, saveConversation, startReportGenerator, streamChat, updateReportAttachments, updateReportConfig, updateSources,
   uploadReport} from "./api.js";
-import {assistantHome, rememberAssistantSession, requestedAssistantSession} from "./assistantNavigation.js";
+import {assistantHome, rememberAssistantSession, requestedAssistantSession, returnToAssistantSource} from "./assistantNavigation.js";
 import {
   applyEvent,
   createWorkbenchState,
@@ -578,7 +578,8 @@ export default function App({version, assistant = false, embedded = false}) {
         <section className="ak-thread" data-agentkit-thread aria-label="对话">
           {assistant && !embedded ? (
             <div className="ak-assistant-head">
-              <a className="ak-assistant-return" href={assistantHome()}>返回主页</a>
+              <a className="ak-assistant-return" href={assistantHome()} onClick={returnToAssistantSource}
+                target={window.top === window ? undefined : "_top"}>返回主页</a>
             </div>
           ) : null}
           {handoffVisible ? (

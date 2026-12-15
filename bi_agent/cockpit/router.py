@@ -6,6 +6,7 @@ import json
 import threading
 import time
 import os
+from bi_agent import mal_account
 from copy import deepcopy
 from html import escape
 from pathlib import Path
@@ -464,7 +465,7 @@ def build_cockpit_router(get_cwd, runner=run_analysis, *, main_runner=None, main
                         return
                     worker(st,item,evidence,cancel,execute)
                 st.update_analysis(item["id"],status="queued",progress="排队中，等待分析槽位")
-                thread=threading.Thread(target=run_queued,daemon=True)
+                thread=threading.Thread(target=mal_account.with_context(run_queued),daemon=True)
                 thread.start()
             except Exception:
                 jobs.pop(item["id"],None) if 'item' in locals() else None
@@ -821,12 +822,13 @@ def build_cockpit_router(get_cwd, runner=run_analysis, *, main_runner=None, main
         return preheat_table(store(),identity,table_key,query_receipt)
 
     def preheat_ai_tables():
-        for identity in (1,2):
-            for table_key in TABLE_SPECS:
-                try:
-                    preheat_ai_table(identity,table_key)
-                except Exception as exc:
-                    print(f'[cockpit-table-preheat] {identity}/{table_key}: {exc}')
+        with mal_account.account_scope(mal_account.background_account()):
+            for identity in (1,2):
+                for table_key in TABLE_SPECS:
+                    try:
+                        preheat_ai_table(identity,table_key)
+                    except Exception as exc:
+                        print(f'[cockpit-table-preheat] {identity}/{table_key}: {exc}')
 
     @router.get('/page')
     def published_page(id:int=1,page:Literal['overview','operations','analysis']='overview',uiScope:str='default'):

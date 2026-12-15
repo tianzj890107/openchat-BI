@@ -89,6 +89,22 @@ test('the clause is posted to the server and the page opens with only its id', a
   assert.deepEqual(calls.at(-1), ['closed']);
 });
 
+test('deep analysis keeps the mounted userAccount on the new tab URL', async () => {
+  globalThis.window = globalThis.window || {Vue: {computed: () => ({}), ref: () => ({}), defineComponent: x => x}};
+  globalThis.Vue = globalThis.window.Vue;
+  const module = await import('../bi_agent/web/static/cockpit/insight-components/shared.js');
+  const calls = [];
+  const tab = {location: {replace: url => calls.push(url)}, close: () => {}};
+  const win = {
+    location: {search: '?userAccount=364'},
+    open: () => tab,
+    fetch: async () => ({ok: true, json: async () => ({id: 'h-2'})}),
+  };
+  const url = await module.openDeepAnalysis({clause: {code: 'RC01'}}, {root: '/app', win});
+  assert.equal(url, '/app/workbench?a360=h-2&userAccount=364');
+  assert.deepEqual(calls, ['/app/workbench?a360=h-2&userAccount=364']);
+});
+
 test('the cockpit assistant marks every chat request as a direct 360 question', async () => {
   const sent = [];
   const fetchImpl = async (url, init) => { sent.push([url, init && init.body]); return {ok: true}; };

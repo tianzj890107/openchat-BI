@@ -167,3 +167,22 @@ def test_unrelated_errors_do_not_start_reasoning_retries(deepseek, message):
     with pytest.raises(RuntimeError, match=message):
         create_stream(client, {"messages": history()}, deepseek=deepseek)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("message", [
+    "400 reasoning_content must be provided",
+    "400 The reasoning_content must be returned for assistant tool calls",
+])
+def test_reasoning_protocol_error_wording_variants_are_retried(message):
+    calls = []
+
+    def create(**request):
+        calls.append(request)
+        if len(calls) == 1:
+            raise RuntimeError(message)
+        return iter(["ok"])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    assert list(create_stream(client, {"messages": history("trace")}, deepseek=True)) == ["ok"]
+    assert len(calls) == 2
+    assert calls[1]["messages"][0]["role"] == "user"

@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from bi_agent import mal_account
 import queue
 import re
 import time
@@ -244,7 +245,7 @@ def collect(period, measured, database=None, config=None, progress=None, diagnos
 
             executor = ThreadPoolExecutor(max_workers=min(len(readers), len(specs)),
                                           thread_name_prefix="cockpit-sales-shipment-db")
-            pending = {executor.submit(work, spec): spec for spec in specs}
+            pending = {executor.submit(mal_account.with_context(work), spec): spec for spec in specs}
             try:
                 while pending:
                     remaining = deadline - time.monotonic()

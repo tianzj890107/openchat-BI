@@ -30,6 +30,7 @@ import hashlib
 import json
 import math
 import os
+from bi_agent import mal_account
 from pathlib import Path
 import queue
 import re
@@ -1062,7 +1063,7 @@ def collect(period, measurement_date=None, database=None, config=None, progress=
 
             executor = ThreadPoolExecutor(max_workers=min(len(readers), len(specs)),
                                           thread_name_prefix="cockpit-v2-db")
-            futures = {executor.submit(work, spec): spec[0] for spec in specs}
+            futures = {executor.submit(mal_account.with_context(work), spec): spec[0] for spec in specs}
             pending = dict(futures)
             try:
                 while pending:

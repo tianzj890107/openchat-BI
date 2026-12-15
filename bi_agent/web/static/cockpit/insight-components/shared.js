@@ -126,7 +126,11 @@ export async function openDeepAnalysis(payload, {root = appRootPath(), win = win
       throw new Error(detail.detail || `深度分析暂不可用（${response.status}）`)
     }
     const {id} = await response.json()
-    const url = `${root}/workbench?a360=${encodeURIComponent(id)}`
+    const target = new URLSearchParams({a360: id})
+    for (const account of new URLSearchParams(win?.location?.search || '').getAll('userAccount')) {
+      target.append('userAccount', account)
+    }
+    const url = `${root}/workbench?${target}`
     if (tab) {
       tab.opener = null
       tab.location.replace(url)

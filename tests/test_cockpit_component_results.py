@@ -182,6 +182,7 @@ def test_shared_analysis_card_requires_a_known_string_node_id(client, node):
 def test_unconfigured_database_returns_unavailable(client, monkeypatch):
     request = PUBLICATIONS[0].request.model_dump(mode="json")
     monkeypatch.setattr(conversation_pg, "config", lambda: None)
+    monkeypatch.setattr(conversation_pg, "builtin_config", lambda: None)
     response = client.post(API, json=request)
     assert response.status_code == 503
     assert response.json()["message"] == "卡片结果库未配置"
@@ -218,9 +219,14 @@ def postgres(monkeypatch):
     monkeypatch.setattr(conversation_pg, "_failure_until", 0)
     monkeypatch.setattr(conversation_pg, "_last", {"ok": None, "error": "", "at": 0.0})
     config = conversation_pg.config()
+    monkeypatch.setattr(component_results, "READ_DATASET", "prototype")
     conversation_pg.ensure_table(config)
     assert conversation_pg.upsert("workbench", "fixture-session", {"title": "history"})
     return config
+
+
+def test_default_read_dataset_is_published():
+    assert component_results.READ_DATASET == "published"
 
 
 def test_postgres_round_trip_preserves_history_and_exact_scope(client, postgres):

@@ -35,3 +35,13 @@ test('tab switching keeps the mounted board and only re-points page state', () =
   assert.match(block, /publications\?\.preload\(cards\.items/);
   assert.match(block, /for\(const stage of stagesForPage\(target\)\)ensureAnalysis/);
 });
+
+test('route rewrites keep the host userAccount query parameter', () => {
+  const start = source.indexOf('function routeFor(');
+  const end = source.indexOf('\n  }', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const block = source.slice(start, end);
+  assert.match(block, /getAll\('userAccount'\)/);
+  assert.match(block, /append\('userAccount'/);
+});

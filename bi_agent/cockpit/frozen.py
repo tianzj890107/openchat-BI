@@ -12,6 +12,7 @@ import asyncio
 import importlib.util
 import json
 import os
+from bi_agent import mal_account
 from pathlib import Path
 import sqlite3
 import threading
@@ -303,6 +304,7 @@ class FrozenAnnualService:
         self.pending, self.completed, self.failures = [], [], []
         self.active = ''
         self.round_id = ''
+        self.round_account = ''
         self.phase = 'idle'
         self.detail = {}
         self.stage_progress = {}
@@ -383,8 +385,11 @@ class FrozenAnnualService:
             raise HTTPException(503, 'Manual analysis executor unavailable')
         with self.queue_lock:
             if not self.store.claim():
+                if self.round_account != mal_account.account():
+                    raise HTTPException(409, '其他账号正在执行分析，请稍后重试')
                 return self.prioritize(slot_id, page, visible_slots, requeue=True)
             self.pending, self.completed, self.failures = order, [], []
+            self.round_account = mal_account.account()
             self.round_id=uuid.uuid4().hex
             self.active = ''
             self.phase, self.detail = 'queued', {}
@@ -476,7 +481,7 @@ class FrozenAnnualService:
                         self.active=''
                         self.phase='idle'
                         self._progress()
-        threading.Thread(target=work, name='cockpit-explicit-annual-analysis', daemon=True).start()
+        threading.Thread(target=mal_account.with_context(work), name='cockpit-explicit-annual-analysis', daemon=True).start()
         return self._job_response(True)
 
 
@@ -847,7 +852,13 @@ class FrozenCockpitSurface:
                 # Background clients and old scope-change hooks cannot silently
                 # spend a model call. Only the dedicated button sends manual.
                 if body.get('manual') is True:
-                    return await JSONResponse(self.service.refresh(body.get('slotId'),body.get('page'),body.get('visibleSlots')))(scope, receive, send)
+                    from starlette.datastructures import Headers
+                    value = mal_account.check_headers(Headers(scope=scope))
+                    if not value:
+                        raise HTTPException(400, '手动分析需要 X-User-Account')
+                    with mal_account.account_scope(value):
+                        job = self.service.refresh(body.get('slotId'), body.get('page'), body.get('visibleSlots'))
+                    return await JSONResponse(job)(scope, receive, send)
                 stage = body.get('stage') or 'combined'
                 item = self.service.items(identity).get(stage)
                 return await JSONResponse(dict(cached=item, analysis=None, refreshing=False,
@@ -933,7 +944,11 @@ def recompute_from_router(app, cwd, published=None):
     import httpx
     async def invoke(path, body):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://internal') as client:
-            response = await client.post(path, json=body)
+            headers = mal_account.outgoing()
+            proof = os.environ.get("MAL_ACCOUNT_GATEWAY_SECRET")
+            if headers and proof:
+                headers["X-MAL-Gateway-Key"] = proof
+            response = await client.post(path, json=body, headers=headers)
             response.raise_for_status()
             return response.json()
     def query(identity, kind, payload):

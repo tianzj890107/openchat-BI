@@ -32,7 +32,9 @@ ComponentType = Literal[
     "ai-risk-cards", "ai-summary-card", "ai-risk-insight-cards", "ai-risk-analysis-cards", "table"
 ]
 Dataset = Literal["prototype", "published"]
-READ_DATASET: Dataset = "prototype"
+# Formal card reads use the nightly-published results. Prototype samples stay
+# isolated in the `prototype` dataset and are only used by explicit fixtures.
+READ_DATASET: Dataset = "published"
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 
 

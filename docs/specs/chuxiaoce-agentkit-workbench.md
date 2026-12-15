@@ -2,9 +2,9 @@
 
 ## 2026-12-11 独立页面与可嵌入对话
 
-Cockpit 的「储小策智能助手」使用普通链接打开 `{APP_ROOT_PATH}/cockpit/assistant`。这个地址可直接访问、刷新和分享，提供完整的 360 对话、会话管理和看板。页面上的「返回主页」链接回到 `{APP_ROOT_PATH}/cockpit/overview`，首页左侧直接显示对话。历史 `/workbench?a360=assistant` 链接仍可打开助手，显式设置的旧版回退仍用于该兼容入口。
+Cockpit 的「储小策智能助手」使用普通链接打开 `{APP_ROOT_PATH}/cockpit/assistant`。这个地址可直接访问、刷新和分享，提供完整的 360 对话、会话管理和看板。「返回主页」优先使用当前标签页的上一条浏览器记录，保留来源前端的路径和筛选条件。新标签页使用浏览器提供的来源地址。直接访问且没有来源时，返回 `{APP_ROOT_PATH}/cockpit/overview`。历史 `/workbench?a360=assistant` 链接仍可打开助手，显式设置的旧版回退仍用于该兼容入口。
 
-宿主通过 iframe 嵌入现有地址 `{APP_ROOT_PATH}/cockpit/assistant/sessions`，直接使用 AgentKit 的消息区、SOP、工具调用、澄清和底部输入框。消息区独立滚动。会话列表、新建、搜索、归档、品牌标题、返回主页和独立看板都由完整助手页承载。嵌入页可通过 `?session=<id>` 指定会话，默认尝试恢复同源同标签页当前的 Cockpit 会话。没有可恢复的会话时可以直接开始提问。
+宿主通过 iframe 嵌入现有地址 `{APP_ROOT_PATH}/cockpit/assistant/sessions`，直接使用 AgentKit 的消息区、SOP、工具调用、澄清和底部输入框。消息区独立滚动，滚到边缘时保持看板位置，输入框贴合 iframe 可见区域的底边。即使外部前端把 iframe 拉到和看板内容一样高，输入框也能在当前视口内使用。Cockpit 自带主页在窄屏将会话区固定在顶部。会话列表、新建、搜索、归档、品牌标题、返回主页和独立看板都由完整助手页承载。嵌入页可通过 `?session=<id>` 指定会话，默认尝试恢复同源同标签页当前的 Cockpit 会话。没有可恢复的会话时可以直接开始提问。
 
 两处按同一会话 ID 访问 360 PostgreSQL 存储。嵌入时仅按需读取当前会话，发送与保存请求沿用同一套 360 接口。宿主需走已登录的 Cockpit 网关，用户只能访问归属于自己的会话。公开分享入口使用不带会话参数的 `/cockpit/assistant`。
 

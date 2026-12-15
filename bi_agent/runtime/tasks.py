@@ -6,6 +6,7 @@ import fcntl
 import hmac
 import json
 import os
+from bi_agent import mal_account
 from pathlib import Path
 import secrets
 import sqlite3
@@ -59,7 +60,7 @@ class TaskService:
                 now = time.time()
                 db.execute('INSERT INTO tasks VALUES (?,?,?,?,?)', (task_id, self._digest(token), 'queued', now, now))
                 self.cancels[task_id] = cancel
-                self.pool.submit(self._run, task_id, question.strip(), cancel)
+                self.pool.submit(mal_account.with_context(self._run), task_id, question.strip(), cancel)
         except BaseException:
             with self.lock:
                 self.cancels.pop(task_id, None)

@@ -1870,6 +1870,25 @@
   padding-bottom: max(8px, env(safe-area-inset-bottom));
 }
 
+.ak-embedded-page,
+.ak-embedded-page body,
+.ak-embedded-page #agentkit-root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.ak-embedded-page #agentkit-root { position: relative; }
+.ak-embed-scroll-probe {
+  position: absolute;
+  width: 1px;
+  pointer-events: none;
+}
+.ak-shell[data-ak-assistant="conversation"] {
+  position: absolute;
+  inset: var(--ak-embed-top, 0px) 0 auto;
+  height: var(--ak-embed-height, 100%);
+}
+
 .ak-shell[data-ak-assistant="conversation"] .ak-main {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);

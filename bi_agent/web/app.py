@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from bi_agent import mal_account
 import re
 import socket
 import threading
@@ -598,7 +599,9 @@ def configure(
         except ValueError as e:
             raise RuntimeError(f"远程本体配置无效: {e}") from e
         try:
-            catalog = _remote_repository_catalog(STATE.remote_ontology)
+            with mal_account.account_scope(
+                    mal_account.account() or mal_account.background_account()):
+                catalog = _remote_repository_catalog(STATE.remote_ontology)
         except OntologyApiError as e:
             # The manager catalog is needed for source switching, not for
             # booting the workbench. Keep the configured repository and the
@@ -866,6 +869,7 @@ app = FastAPI(title=APP_DISPLAY_NAME, version=APP_VERSION, root_path=APP_ROOT_PA
 # Compress JSON and the large versioned frontend assets when the browser
 # advertises gzip support. The threshold avoids spending CPU on tiny assets;
 # Brotli can still be supplied by a reverse proxy without changing endpoints.
+app.add_middleware(mal_account.AccountMiddleware, remote_enabled=lambda: STATE.remote_ontology is not None)
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
 # The prefix guard must sit outside the router so the external path is stripped
 # before any route matching happens.
@@ -1328,6 +1332,10 @@ _WORKBENCH_INDEX_TEMPLATE = STATIC_DIR / "index.html"
 _APP_ROOT_PATH_TOKEN = "@@APP_ROOT_PATH@@"
 
 
+def _account_script() -> str:
+    return f'<script src="{APP_ROOT_PATH}/static/mal-account.js"></script>'
+
+
 def _render_workbench_index() -> str:
     """Render the workbench shell with the configured external base path.
 
@@ -1345,7 +1353,7 @@ def _render_workbench_index() -> str:
         + json.dumps(APP_ROOT_PATH)
         + ";</script>"
     )
-    return html.replace("</head>", runtime_config + "</head>", 1)
+    return html.replace("</head>", runtime_config + _account_script() + "</head>", 1)
 
 
 _WORKBENCH_LEGACY_TEMPLATE = STATIC_DIR / "workbench-legacy" / "index.html"
@@ -1366,7 +1374,7 @@ def _render_workbench_legacy_index() -> str:
         + json.dumps(APP_ROOT_PATH)
         + ";</script>"
     )
-    return html.replace("</head>", runtime_config + "</head>", 1)
+    return html.replace("</head>", runtime_config + _account_script() + "</head>", 1)
 
 
 def _legacy_workbench_response() -> HTMLResponse:
@@ -1503,6 +1511,7 @@ def _render_agentkit_assistant_index(surface: Literal["assistant", "sessions"] =
   <title>{title}</title>
   <link rel="stylesheet" href="{css}">
   <script>window.APP_ROOT_PATH = {json.dumps(root)};</script>
+  {_account_script()}
 </head>
 <body class="ak-page">
   <div id="agentkit-root" data-app-version="{APP_VERSION}" data-a360="{surface}" aria-busy="true"></div>
@@ -1575,7 +1584,7 @@ def _render_workbench_agentkit_index() -> str:
         + json.dumps(APP_ROOT_PATH)
         + ";</script>"
     )
-    return html.replace("</head>", runtime_config + "</head>", 1)
+    return html.replace("</head>", runtime_config + _account_script() + "</head>", 1)
 
 
 def _agentkit_workbench_response() -> HTMLResponse:
@@ -1666,7 +1675,7 @@ def get_meta(session_id: str = "") -> JSONResponse:
 
 def _remote_ontology_stats(client: RemoteOntologyClient) -> dict[str, int]:
     now = time.monotonic()
-    cached = getattr(client, "_stats_cache", None)
+    cached = getattr(mal_account.cache_for(client), "_stats_cache", None)
     if cached and now - cached[0] <= client.cache_ttl:
         return dict(cached[1])
     stats: dict[str, int] = {}
@@ -1681,7 +1690,7 @@ def _remote_ontology_stats(client: RemoteOntologyClient) -> dict[str, int]:
             stats[type_name] = int(_scalar_remote_value(value))
         except (OntologyApiError, TypeError, ValueError):
             stats[type_name] = 0
-    client._stats_cache = (now, dict(stats))
+    mal_account.cache_for(client)._stats_cache = (now, dict(stats))
     return stats
 
 
@@ -1759,6 +1768,8 @@ def _platform_catalog_client() -> Optional[RemoteOntologyClient]:
 
 def _platform_repositories(client: RemoteOntologyClient) -> list[dict[str, Any]]:
     key = f"{getattr(client, 'base_url', '')}:{getattr(client, 'repository_id', '')}"
+    if mal_account.account():
+        return _remote_repository_catalog(client)
     cached = _PLATFORM_CATALOG_CACHE.get(key)
     if cached is not None and time.monotonic() - cached[0] < _PLATFORM_CATALOG_TTL:
         return list(cached[1])
@@ -1889,7 +1900,15 @@ _SOURCE_CONTEXT_FIELDS = (
 
 
 def _session_key(session_id: Optional[str]) -> str:
-    return str(session_id or "").strip()[:128]
+    raw = str(session_id or "").strip()
+    owner = mal_account.account()
+    if not owner:
+        if raw.startswith("mal:"):
+            raise HTTPException(400, "无效的会话 ID")
+        return raw[:128]
+    prefix = f"mal:{owner}:"
+    # Some helpers pass an already normalized key, others pass the public ID.
+    return prefix + raw.removeprefix(prefix)[:128]
 
 
 def _snapshot_source(source: Any = None) -> SimpleNamespace:
@@ -3472,7 +3491,7 @@ def activate_conversation(cid: str, session_id: str = "", unified: bool = False)
     if key:
         _ensure_session(key)
     payload = _activate_conversation_record(store, rec, cid, key or None, unified=unified)
-    payload["session_id"] = key
+    payload["session_id"] = str(session_id or "").strip()[:128]
     # One round trip restores both the text history and the AgentKit snapshot
     # (boards/evidence/hits), so the client needs no second record fetch.
     payload["messages"] = [
@@ -5423,7 +5442,9 @@ def _rule_engine_html() -> HTMLResponse:
         version = str(int(max(path.stat().st_mtime for path in folder.iterdir() if path.is_file())))
     except (OSError, ValueError):
         version = "1"
-    html = html.replace("@@APP_ROOT_PATH@@", APP_ROOT_PATH).replace("@@RULE_ENGINE_VERSION@@", version)
+    html = (html.replace("@@APP_ROOT_PATH@@", APP_ROOT_PATH)
+            .replace("@@RULE_ENGINE_VERSION@@", version)
+            .replace("</head>", _account_script() + "</head>", 1))
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
@@ -5459,6 +5480,7 @@ def _cockpit_html(page: str) -> HTMLResponse:
         html.replace("@@APP_ROOT_PATH@@", APP_ROOT_PATH)
         .replace("@@COCKPIT_PAGE@@", page)
         .replace("@@COCKPIT_VERSION@@", asset_version)
+        .replace("</head>", _account_script() + "</head>", 1)
     )
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

@@ -6,7 +6,8 @@ from pydantic import ValidationError
 
 from bi_agent.cockpit import component_publisher
 from bi_agent.cockpit.component_contract import (
-    MARKET_FORECAST_CARD, MARKET_SHARE_CARD, PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD, SHIPMENT_POWER_FIELD,
+    ANALYSIS_CARD_ID, MARKET_FORECAST_CARD, MARKET_SHARE_CARD, PLAN_DEVIATION_CARD,
+    SHIPMENT_CONFIRMATION_CARD, SHIPMENT_POWER_FIELD,
 )
 from bi_agent.cockpit.component_results import ComponentPublication
 from bi_agent.cockpit.component_publisher import ComponentEvidence, Interpretation, build_publications
@@ -144,7 +145,11 @@ def test_generates_same_scope_facts_and_datasets(sample, definitions):
     assert all(row.request.viewpoint.value == "总裁视角" for row in rows)
     assert all(row.request.filters[0].value == ["2026-01-01", "2026-12-31"] for row in rows)
     cards = {row.request.cardId: row.data for row in rows}
-    assert set(cards) == {"growth-summary", "growth-insight", PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD}
+    assert set(cards) == {
+        "growth-summary", "growth-insight", PLAN_DEVIATION_CARD, SHIPMENT_CONFIRMATION_CARD,
+        "overview-risks", "sales-shipment-summary",
+        ANALYSIS_CARD_ID,
+    }
     assert "87.8%" in cards["growth-summary"]["content"]
     assert cards["growth-insight"]["items"][2]["level"] == 3
     assert cards["growth-insight"]["items"][2]["templateId"] == "2130853939575308289"

@@ -1,6 +1,22 @@
 import {withBasePath} from "./api.js";
 
-export const assistantHome = () => withBasePath("cockpit/overview");
+export function assistantHome() {
+  try {
+    const source = new URL(document.referrer);
+    if (["http:", "https:"].includes(source.protocol)
+      && (source.origin !== location.origin || source.pathname !== location.pathname)) {
+      return source.href;
+    }
+  } catch { /* Direct links may have no referrer. */ }
+  return withBasePath("cockpit/overview");
+}
+
+export function returnToAssistantSource(event) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (window.top !== window || window.history.length <= 1) return;
+  event.preventDefault();
+  window.history.back();
+}
 
 const LAST_SESSION = "chuxiaoce.assistant.session";
 

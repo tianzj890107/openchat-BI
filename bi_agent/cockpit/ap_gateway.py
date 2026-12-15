@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from bi_agent import mal_account
 import re
 import threading
 import time
@@ -187,7 +188,7 @@ class APConfig:
     def identity(self):
         import hashlib
         headers=self.headers()
-        scope={'base':self.base_url,**{k.lower():v for k,v in headers.items() if k.lower() in {'x-app-id','x-ontology-repository-id'}}}
+        scope={'base':self.base_url,**{k.lower():v for k,v in headers.items() if k.lower() in {'x-app-id','x-ontology-repository-id','x-user-account'}}}
         return hashlib.sha256(json.dumps(scope,sort_keys=True).encode()).hexdigest()[:20]
 
     def headers(self):
@@ -200,7 +201,9 @@ class APConfig:
             forbidden = {'host', 'content-length', 'connection', 'transfer-encoding'}
             if any(k.lower() in forbidden for k in headers):
                 raise ValueError()
-            headers = {k: v for k, v in headers.items() if k.lower() != 'x-ontology-repository-id'}
+            headers = {k: v for k, v in headers.items() if k.lower() not in {'x-ontology-repository-id', 'x-user-account'}}
+            if mal_account.account():
+                headers[mal_account.HEADER] = mal_account.account()
             return {**headers, 'X-Ontology-Repository-Id': self.repository_id,
                     'Content-Type': 'application/json', 'Accept': 'application/json'}
         except (OSError, ValueError):
@@ -262,7 +265,7 @@ class APGateway:
         results, errors, timings = {}, {}, [{} for _ in parts]
         workers = min(len(parts), max(1, self.config.concurrency))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='cockpit-ap-split') as pool:
-            futures = {pool.submit(self.query, 'analysis', part, _deadline=_deadline,
+            futures = {pool.submit(mal_account.with_context(self.query), 'analysis', part, _deadline=_deadline,
                                    timing=timings[index]): index
                        for index, part in enumerate(parts)}
             for future in as_completed(futures):
@@ -315,7 +318,7 @@ class APGateway:
                 result.append(item)
             if time.monotonic() > deadline:raise HTTPException(504, 'AP整批查询超时，未交付部分结果')
             return result
-        headers = self.config.headers()
+        headers = {**self.config.headers(), **mal_account.outgoing()}
         url = self.config.base_url + PATHS[kind]
         request = Request(url + ('?' + urlencode(payload) if kind == 'helmet' else ''),
             data=None if kind == 'helmet' else encoded, headers=headers,

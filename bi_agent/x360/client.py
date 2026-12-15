@@ -3,7 +3,7 @@
 契约来源：
 
 * ``docs/specs/x360-process-definition-integration.md``（§5 目标设计）
-* ``API/X360提供给AI的接口.md``（两个 GET 路径与响应形状）
+* ``API/received/x360/X360提供给AI的接口.md``（两个 GET 路径与响应形状）
 
 本模块是 X360 接入的**唯一**传输边界：路径、鉴权头、归一化、缓存与错误语义都收敛在
 这里，调用方（``bi_agent/web/app.py`` 的转督办解析）只看到
@@ -22,6 +22,7 @@ import re
 import socket
 import threading
 import time
+from bi_agent import mal_account
 from http.client import HTTPException as _HTTPException
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
@@ -38,7 +39,7 @@ __all__ = [
     "X360ProcessDefinitionClient",
 ]
 
-# 文档逐字给出的两个路径（``API/X360提供给AI的接口.md`` §1 / §2）。
+# 文档逐字给出的两个路径（``API/received/x360/X360提供给AI的接口.md`` §1 / §2）。
 PATH_BY_KEY = "/api/gateway2/x360/v1/process-definitions/ai/key/{selector}"
 PATH_BY_ID = "/api/gateway2/x360/v1/process-definitions/ai/{selector}"
 
@@ -323,6 +324,8 @@ class X360ProcessDefinitionClient:
 
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
+        if mal_account.account():
+            headers[mal_account.HEADER] = mal_account.account()
         if self.app_id:
             headers["X-App-Id"] = self.app_id
         if self.auth_token:

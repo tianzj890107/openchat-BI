@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from bi_agent import mal_account
 import re
 import time
 from collections import deque
@@ -35,7 +36,8 @@ _RECENT_ERRORS: "deque[dict[str, Any]]" = deque(maxlen=30)
 
 
 def recent_errors() -> list[dict[str, Any]]:
-    return list(_RECENT_ERRORS)
+    return [{k: v for k, v in row.items() if k != "_account"}
+            for row in list(_RECENT_ERRORS) if row.get("_account", "") == mal_account.account()]
 
 
 
@@ -287,13 +289,14 @@ class RemoteOntologyClient:
         discover new ontology types instead of only the hard-coded candidates.
         """
         now = time.monotonic()
-        if self._meta_elements_cache and now - self._meta_elements_cache[0] <= self.cache_ttl:
-            return self._meta_elements_cache[1]
+        cache = mal_account.cache_for(self)
+        if cache._meta_elements_cache and now - cache._meta_elements_cache[0] <= self.cache_ttl:
+            return cache._meta_elements_cache[1]
         payload = self._request("GET", "/manual/modeling/meta-elements",
                                 query={"enabled": "true"} if enabled else None)
         data = payload.get("data")
         items = [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
-        self._meta_elements_cache = (now, items)
+        cache._meta_elements_cache = (now, items)
         return items
 
     def _request(
@@ -308,7 +311,7 @@ class RemoteOntologyClient:
         url = f"{self.base_url}/{path.lstrip('/')}"
         if query:
             url += "?" + urlencode(query)
-        headers = {"Accept": "application/json"}
+        headers = {"Accept": "application/json", **mal_account.outgoing()}
         if include_repository_header and self.repository_id:
             headers["X-Ontology-Repository-Id"] = self.repository_id
         if self.app_id:
@@ -336,6 +339,7 @@ class RemoteOntologyClient:
                 or ""
             )
             _RECENT_ERRORS.append({
+                "_account": mal_account.account(),
                 "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                 "method": method.upper(),
                 "path": path,
@@ -364,29 +368,25 @@ class RemoteOntologyClient:
         # The documented wrapper uses either success=true or code=200.
         code = payload.get("code")
         if payload.get("success") is False or (code is not None and code not in (200, "200")):
-            raise OntologyApiError(str(payload.get("msg") or f"本体服务业务错误 code={code}"))
+            denied = {"401": 401, "403": 403, "4003": 403, "403003": 403}.get(str(code))
+            raise OntologyApiError(str(payload.get("msg") or f"本体服务业务错误 code={code}"), status=denied)
         return payload
 
     def _dual_request(self, attempts: list[tuple[str, str, dict[str, Any]]]) -> dict[str, Any]:
         """Send the new-dialect request first, then fall back to the legacy one.
 
-        The ontology service keeps the ``/api/v1/analysis/...`` family and the
-        older ``/agent/...`` / ``/system/...`` paths online at the same time, so
-        the client cannot assume a coordinated cutover.  The first answer wins;
-        if every dialect fails, all error messages are kept so an actionable
-        legacy validation error is not hidden behind an earlier 401.
+        A user-level authentication or permission denial is final, even if an
+        older API dialect might still be available.
         """
         errors: list[OntologyApiError] = []
         for method, path, kwargs in attempts:
             try:
                 return self._request(method, path, **kwargs)
             except OntologyApiError as exc:
+                if mal_account.account() and exc.status in {401, 403}:
+                    raise
                 errors.append(exc)
         if errors:
-            # Keep every dialect's message.  The new endpoint may answer 401
-            # while the legacy endpoint gives the actionable validation error
-            # (for example ``未知本体类型: Rule``); reporting only the first
-            # error would hide the cause from the calling tool.
             raise OntologyApiError(" | ".join(str(item) for item in errors))
         raise OntologyApiError("本体服务请求失败：没有可用的传输方言")
 
@@ -488,7 +488,7 @@ class RemoteOntologyClient:
         safe_relations = max(1, min(int(max_relations), 10000))
         cache_key = (normalized_type, normalized_code, safe_depth, safe_objects, safe_relations)
         now = time.monotonic()
-        cached = self._graph_neighborhood_cache.get(cache_key)
+        cached = mal_account.cache_for(self)._graph_neighborhood_cache.get(cache_key)
         if cached and now - cached[0] <= self.cache_ttl:
             return cached[1]
 
@@ -602,7 +602,7 @@ class RemoteOntologyClient:
             "relations_available": relations_available,
             "relation_error": relation_error,
         }
-        self._graph_neighborhood_cache[cache_key] = (now, graph)
+        mal_account.cache_for(self)._graph_neighborhood_cache[cache_key] = (now, graph)
         return graph
 
     def search_objects(self, type_name: str, text: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -637,7 +637,7 @@ class RemoteOntologyClient:
         of the repository's metadata dialect.
         """
         safe_limit = max(1, min(int(limit), 5000))
-        cached = self._object_cache.get(type_name)
+        cached = mal_account.cache_for(self)._object_cache.get(type_name)
         now = time.monotonic()
         if cached and now - cached[0] <= self.cache_ttl and (cached[2] or len(cached[1]) >= safe_limit):
             return cached[1][:safe_limit]
@@ -649,9 +649,9 @@ class RemoteOntologyClient:
                     rows.append(row)
         # Cache only the largest snapshot seen for the type; a prior LIMIT 1
         # response must not masquerade as a complete later lookup.
-        previous = self._object_cache.get(type_name)
+        previous = mal_account.cache_for(self)._object_cache.get(type_name)
         if previous is None or len(rows) >= len(previous[1]):
-            self._object_cache[type_name] = (now, rows, len(rows) < safe_limit)
+            mal_account.cache_for(self)._object_cache[type_name] = (now, rows, len(rows) < safe_limit)
         return rows[:safe_limit]
 
     def script_query(
@@ -726,7 +726,7 @@ class RemoteOntologyClient:
         safe_page = max(1, page)
         safe_size = max(1, min(size, 100))
         cache_key = (safe_page, safe_size)
-        cached = self._repository_page_cache.get(cache_key)
+        cached = mal_account.cache_for(self)._repository_page_cache.get(cache_key)
         now = time.monotonic()
         if cached and now - cached[0] <= self.cache_ttl:
             return cached[1]
@@ -759,5 +759,5 @@ class RemoteOntologyClient:
             "items": [_repository_fields(item) for item in items],
             "total": total,
         }
-        self._repository_page_cache[cache_key] = (now, normalised)
+        mal_account.cache_for(self)._repository_page_cache[cache_key] = (now, normalised)
         return normalised
