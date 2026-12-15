@@ -40,7 +40,7 @@
 
 1. `docs/specs/ontology-object-resolution-and-repository-detail.md`（本批 Spec，逐节读完，§4 是重点）
 2. `tests/test_ontology_object_resolution_red.py`（红测 = 验收标准）
-3. `API/本体MAL层API.md`：§意图确认(新)、§获取本体库信息(新)、§分页查询本体列表(新)
+3. `API/received/ontology/本体MAL层API.md`：§意图确认(新)、§获取本体库信息(新)、§分页查询本体列表(新)
 4. 生产代码：
    - `bi_agent/ontology/remote.py`：`ensure_object`、`repository_info`、`_dual_request`、
      `_request`、`_object_info_of`、`_repository_fields`、`list_objects`、`script_query`
@@ -152,7 +152,7 @@ confirm_object(client, *, name, candidate_types) -> dict
   （该字段只出现在**智能建模任务上下文**，分析 Agent 不消费建模任务上下文，属建模侧
   `eimosp-ontology-agentic-modeling/docs/specs/cross-schema-database-scope.md`）；并更新
   `ensure_object` / `repository_info` "无调用方"的表述。
-* `API/系统接口调用与代码统计.md:180-190`：详情接口不再"无调用方"。
+* `API/internal/系统接口调用与代码统计.md:180-190`：详情接口不再"无调用方"。
 
 ### 3.5 明确不做
 

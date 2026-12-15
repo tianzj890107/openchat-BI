@@ -1,6 +1,6 @@
 # 本体对象消歧与本体库详情收口 Spec（分析 Agent P1 批）
 
-> 依据：`API/本体MAL层API.md`（2026-09-18 工作区版本）§「意图确认(新)」
+> 依据：`API/received/ontology/本体MAL层API.md`（2026-09-18 工作区版本）§「意图确认(新)」
 > `/api/v1/analysis/context/resolve-ontology-object`、§「获取本体库信息(新)」
 > `/api/v1/analysis/context/ontology-repository/{id}`
 > 红测：`tests/test_ontology_object_resolution_red.py`
@@ -47,7 +47,7 @@
 | 本体库详情接入 | `bi_agent/web/app.py::_remote_repository_catalog`（`app.py:1348`） |
 | `cdcTopicPrefix` 暴露 | `GET /api/sources` 的 `ontology.remote_repositories[]`（`app.py:1834`） |
 | 客户端侧保证 | `bi_agent/ontology/remote.py::ensure_object` / `repository_info`（已实现，本批只补调用方需要的窄接口） |
-| 文档 | `docs/analysis-agent-data-source-and-ontology-consumption.md` §7 表述更正、`API/系统接口调用与代码统计.md:180-190` |
+| 文档 | `docs/analysis-agent-data-source-and-ontology-consumption.md` §7 表述更正、`API/internal/系统接口调用与代码统计.md:180-190` |
 
 ### 1.2 非目标（本批明确不做）
 
@@ -55,7 +55,7 @@
 * **不**改 Prompt / SOP（`.claude/agents/bi-analyst.md`、`bi_agent/web/session.py::_SOP_TOOL_STEP`）；
 * **不**改评测集（`dataset/evals/analytics/**` 保持 570 / P0 147 / P1 388 / P2 35 / known_gap 0）；
 * **不**消费 `qualifiedTables`：该字段只出现在**智能建模任务上下文**
-  （`API/本体MAL层API.md` §获取智能建模任务上下文信息 的 `database` 对象），
+  （`API/received/ontology/本体MAL层API.md` §获取智能建模任务上下文信息 的 `database` 对象），
   分析 Agent 不消费建模任务上下文；跨 Schema 表范围属建模侧
   `eimosp-ontology-agentic-modeling/docs/specs/cross-schema-database-scope.md`。
   **本批同时更正** `docs/analysis-agent-data-source-and-ontology-consumption.md` §7 第 2 条
@@ -307,7 +307,7 @@ R9 与 R15 为绿（护栏）。实测数字见实现提示词 §2 与交付报�
    known_gap 0 不变；
 10. 全量 `pytest -q tests` 失败项不多于基线（本批红测从红转绿）；
 11. `docs/analysis-agent-data-source-and-ontology-consumption.md` §7 更正、
-    `API/系统接口调用与代码统计.md:180-190` 更新（详情接口不再"无调用方"）；
+    `API/internal/系统接口调用与代码统计.md:180-190` 更新（详情接口不再"无调用方"）；
 12. 未部署、未读取真实凭据、未改动路由与评测集。
 
 ---

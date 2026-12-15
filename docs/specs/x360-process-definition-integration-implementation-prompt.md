@@ -14,7 +14,7 @@
 `履约单` 在文档里还是 `订单` 活动下的**任务**；责任人则永远是环境变量
 `TASK_ALERT_DEFAULT_ASSIGNEE=400`，与流程定义无关。
 
-X360 已经提供了 AI 视图接口（`API/X360提供给AI的接口.md` 的两个 GET）。请：
+X360 已经提供了 AI 视图接口（`API/received/x360/X360提供给AI的接口.md` 的两个 GET）。请：
 
 1. 新增只读客户端 `bi_agent/x360/client.py`；
 2. 在 `bi_agent/web/app.py` 新增 `_resolve_task_alert_target(text)`，
@@ -28,7 +28,7 @@ X360 已经提供了 AI 视图接口（`API/X360提供给AI的接口.md` 的两�
 
 1. `docs/specs/x360-process-definition-integration.md`（本批 Spec，逐节读完，§5 与 §8 是重点）
 2. `tests/test_x360_process_definition_red.py`（红测 = 验收标准）
-3. `API/X360提供给AI的接口.md`（对外契约：两个 path、两级 ID、`responsiblePerson`、`tasks[]`）
+3. `API/received/x360/X360提供给AI的接口.md`（对外契约：两个 path、两级 ID、`responsiblePerson`、`tasks[]`）
 4. 生产代码：
    - `bi_agent/web/app.py`：`TASK_ALERT_BP_KEYWORDS`、`_match_task_alert_bp_definition`、
      `_task_alert_enabled`、`_task_alert_timeout`、`_parse_task_alert_response`、
@@ -36,7 +36,7 @@ X360 已经提供了 AI 视图接口（`API/X360提供给AI的接口.md` 的两�
    - `bi_agent/ontology/remote.py`（`_request` 的鉴权头写法，168-176 行）
    - `bi_agent/tools/sql_tools.py`（`DorisHttpConn` 的鉴权头写法，184-195 行）
 5. 配置与文档：`.env.example`、`DEPLOYMENT.md`（448-475 行）、
-   `API/智能分析Agent前端API.md`（§11）、`API/系统接口调用与代码统计.md`（208-211 行）
+   `API/provided/智能分析Agent前端API.md`（§11）、`API/internal/系统接口调用与代码统计.md`（208-211 行）
 6. 既有门禁：`tests/test_regressions.py::TaskAlertProxyTests`（20 条）、
    `tests/test_docker_defaults_and_local_secrets.py`、`tests/test_literal_ip_server_references.py`
 
@@ -127,8 +127,8 @@ X360 已经提供了 AI 视图接口（`API/X360提供给AI的接口.md` 的两�
 * `tests/test_docker_defaults_and_local_secrets.py`：非密键进 `BASELINE_LOCAL_ENV_KEYS`（值进
   `NON_SECRET_DEFAULTS`），`X360_AUTH_TOKEN` 进 `RUNTIME_SECRET_KEYS`，
   `X360_BASE_URL` 进 `ENVIRONMENT_SCOPED_KEYS`；
-* `DEPLOYMENT.md` 的 task-alert 小节、`API/智能分析Agent前端API.md` §11、
-  `API/系统接口调用与代码统计.md:208-211` 同步（把"未接入 X360"的结论改掉）。
+* `DEPLOYMENT.md` 的 task-alert 小节、`API/provided/智能分析Agent前端API.md` §11、
+  `API/internal/系统接口调用与代码统计.md:208-211` 同步（把"未接入 X360"的结论改掉）。
 * 默认值里**不许**出现 mock 的 `MOCK_0728` / `2081949112647405570`；
   `X360_BASE_URL` 必须是域名，不许写 IP 或 SSH 别名。
 

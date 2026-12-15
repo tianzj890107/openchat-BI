@@ -1,7 +1,7 @@
 """RED tests for the X360 流程定义接口接入（第一批：只读客户端 + 转督办换真）。
 
 契约来源：``docs/specs/x360-process-definition-integration.md``；
-接口文档：``API/X360提供给AI的接口.md``。
+接口文档：``API/received/x360/X360提供给AI的接口.md``。
 
 本文件在迁移前必须是 **RED**：它描述"按 API 文档实现之后必须成立的行为"，而不是
 "今天代码做了什么"。全部断言都跑**真实生产入口**：
@@ -33,7 +33,7 @@ from fastapi import HTTPException
 from bi_agent.web import app as web_app
 
 # ---------------------------------------------------------------------------
-# 文档里给出的真实形状（截取自 API/X360提供给AI的接口.md 的示例体）
+# 文档里给出的真实形状（截取自 API/received/x360/X360提供给AI的接口.md 的示例体）
 # ---------------------------------------------------------------------------
 
 PROCESS_DEFINITION_ID = "2081949112647405570"

@@ -209,5 +209,5 @@ DescribeTable: table 'poheader' not found or has no columns.
 | 网关折叠真实报错 | 网关 `/agent/doris/query`、`/meta/query` | 三种不同故障同一句 `500 系统繁忙`，Agent 无法自我纠正 |
 | 数据面不按 repository 隔离 | 网关 | repo 12 活跃时实测可 `SELECT` 到 `ontology_wtttest`（8/5 的 schema）与 `po`/`ods`/`bdm_customer` |
 | 外部入口 | `pdt-dev.eimos.com` → `172.16.5.90` | 解析通常了，但 `:30834` 不可达；可用入口仍是 `172.16.5.181:30834` |
-| 旧出口命名 | `sql_tools.py`、`API/本体MAL层API.md` | `/agent/doris/query` 名称与 PG 引擎不一致（本轮只收敛模型可见文案） |
+| 旧出口命名 | `sql_tools.py`、`API/received/ontology/本体MAL层API.md` | `/agent/doris/query` 名称与 PG 引擎不一致（本轮只收敛模型可见文案） |
 | 直连分支仍只认 MySQL | `_parse_jdbc_mysql`、数据源设置页 JDBC 表单 | 第一轮 F6，未变；主链路走 HTTP 网关 |

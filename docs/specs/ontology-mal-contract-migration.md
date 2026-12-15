@@ -1,9 +1,9 @@
 # 本体 MAL 层「新契约」迁移 Spec（第八批）
 
-> 依据：`API/本体MAL层API.md`（2026-09-18 工作区版本，旧/新两套路径并列）
+> 依据：`API/received/ontology/本体MAL层API.md`（2026-09-18 工作区版本，旧/新两套路径并列）
 > 红测：`tests/test_ontology_mal_contract_red.py`
 > 实现提示词：`docs/specs/ontology-mal-contract-migration-implementation-prompt.md`
-> 范围：**只做 MAL 契约迁移**。X360 流程定义接口（`API/X360提供给AI的接口.md`）**不在本批**。
+> 范围：**只做 MAL 契约迁移**。X360 流程定义接口（`API/received/x360/X360提供给AI的接口.md`）**不在本批**。
 
 ---
 
@@ -42,7 +42,7 @@
 | 业务数据 SQL | `bi_agent/tools/sql_tools.py::_doris_query` 的 `DorisHttpConn` 分支（`sql_tools.py:179`） |
 | 数据源目录 | `bi_agent/web/app.py::_remote_repository_catalog`（`app.py:1347`） |
 | 关联实体宽容解析 | `bi_agent/tools/remote_ontology_tools.py::_related_objects`（`remote_ontology_tools.py:214`） |
-| 文档与配置口径 | `.env.example:85`、`DEPLOYMENT.md:123`、`API/ontology-agent-api-integration.md`、`API/系统接口调用与代码统计.md:179` |
+| 文档与配置口径 | `.env.example:85`、`DEPLOYMENT.md:123`、`API/received/ontology/notes/ontology-agent-api-integration.md`、`API/internal/系统接口调用与代码统计.md:179` |
 
 ### 1.2 非目标（本批明确不做）
 
@@ -305,7 +305,7 @@
 8. 旧方言全部保持可用（`LegacyDialectRegressionTests` 7 项全绿）。
 9. `metadata_query` / `data_query` 请求体未变（`RequestContractTests` 最后两项）。
 10. `.env.example`、`DEPLOYMENT.md` 同时说明旧/新 `DORIS_API_URL`；
-    `API/ontology-agent-api-integration.md` 与 `API/系统接口调用与代码统计.md`
+    `API/received/ontology/notes/ontology-agent-api-integration.md` 与 `API/internal/系统接口调用与代码统计.md`
     更新到新契约（含 X360 两个新接口的"未使用"标注由本批之外处理）。
 11. 红测 70 项全绿；`--suite smoke/adversarial/recorded-provider/regression/all`
     全绿且用例数不变（570 / P0 147 / known_gap 0）。

@@ -1,6 +1,6 @@
 # X360 流程定义接口接入 Spec（X360 第一批：只读客户端 + 转督办换真）
 
-> 依据：`API/X360提供给AI的接口.md`（2026-09-21 工作区版本，458 行）
+> 依据：`API/received/x360/X360提供给AI的接口.md`（2026-09-21 工作区版本，458 行）
 > 红测：`tests/test_x360_process_definition_red.py`
 > 实现提示词：`docs/specs/x360-process-definition-integration-implementation-prompt.md`
 > 上一批终止条件（`docs/specs/ontology-mal-contract-migration.md` §10.5）明确要求：接 X360
@@ -40,7 +40,7 @@ X360 已经提供了 AI 视图接口（`/api/gateway2/x360/v1/process-definition
 | 转督办端点改用解析结果 | `bi_agent/web/app.py::task_alert_manual_create`（`app.py:2958`） |
 | 端点响应增加 `source` / `activityName` / `bpDefinitionId` | 同上 |
 | 降级与开关 | `X360_*` 环境变量（§6） |
-| 配置、部署与接口文档同步 | `.env.example`、`DEPLOYMENT.md`、`API/智能分析Agent前端API.md`、`API/系统接口调用与代码统计.md`（`208-211` 行"未接入"结论作废） |
+| 配置、部署与接口文档同步 | `.env.example`、`DEPLOYMENT.md`、`API/provided/智能分析Agent前端API.md`、`API/internal/系统接口调用与代码统计.md`（`208-211` 行"未接入"结论作废） |
 
 ### 1.2 非目标（本批明确不做）
 
@@ -64,7 +64,7 @@ X360 已经提供了 AI 视图接口（`/api/gateway2/x360/v1/process-definition
 
 | 文档 | 路径 | 用途 |
 | --- | --- | --- |
-| `API/X360提供给AI的接口.md` §1 | `/api/gateway2/x360/v1/process-definitions/ai/{bpProcessDefinitionId}` | 按**流程定义 ID**查询 |
+| `API/received/x360/X360提供给AI的接口.md` §1 | `/api/gateway2/x360/v1/process-definitions/ai/{bpProcessDefinitionId}` | 按**流程定义 ID**查询 |
 | 同 §2 | `/api/gateway2/x360/v1/process-definitions/ai/key/{processDefinitionKey}` | 按**流程定义 KEY**查询 |
 
 ### 2.2 响应形状（文档示例）
@@ -180,7 +180,7 @@ TASK_ALERT_DEFAULT_ASSIGNEE                    == "400"（固定值，与流程�
 
 ### 3.5 缺陷五：X360 完全没接线
 
-`bi_agent/x360/` 不存在、没有 `X360_*` 配置、`API/系统接口调用与代码统计.md:208-211`
+`bi_agent/x360/` 不存在、没有 `X360_*` 配置、`API/internal/系统接口调用与代码统计.md:208-211`
 明确写着"未接入"。也就是说上面四条不是"实现细节不理想"，而是**整块能力缺失**。
 
 ---
@@ -368,9 +368,9 @@ bi_agent/x360/client.py
   `X360_BASE_URL` 进 `ENVIRONMENT_SCOPED_KEYS`（只断言存在，不把环境地址烤进镜像）；
 * `.env.example`（现有 `TASK_ALERT_*` 块之后）与 `DEPLOYMENT.md`（`448-475` 的
   task-alert 小节）同步；
-* `API/智能分析Agent前端API.md` §11：`bpDefinitionId` 语义说明改为"默认流程定义 ID，
+* `API/provided/智能分析Agent前端API.md` §11：`bpDefinitionId` 语义说明改为"默认流程定义 ID，
   由 X360 解析，可用 `X360_BP_ID_LEVEL` 切回活动 ID"，并把示例里的活动 ID 解释清楚；
-* `API/系统接口调用与代码统计.md:208-211` 的"未接入 X360"结论必须改写。
+* `API/internal/系统接口调用与代码统计.md:208-211` 的"未接入 X360"结论必须改写。
 
 ---
 
@@ -494,7 +494,7 @@ bi_agent/x360/client.py
 7. 错误按 §5.7 抛 `X360ApiError`，且消息不含 token/host。
 8. `_resolve_task_alert_target` 实现 §5.8 真值表全部 7 行；非 `x360` 来源的 `activityId`/`activityName` 为 `None`。
 9. `task_alert_manual_create` 只解析一次，响应新增 `source`/`activityName`/`bpDefinitionId`，其余行为（422/409/502/504/幂等）不变。
-10. `.env.example`、`DEPLOYMENT.md`、`API/智能分析Agent前端API.md`、`API/系统接口调用与代码统计.md` 按 §6 同步；`test_docker_defaults_and_local_secrets.py` 键集同步。
+10. `.env.example`、`DEPLOYMENT.md`、`API/provided/智能分析Agent前端API.md`、`API/internal/系统接口调用与代码统计.md` 按 §6 同步；`test_docker_defaults_and_local_secrets.py` 键集同步。
 11. 红测 35 条全绿（其中 32 条从红转绿，3 条护栏始终绿）。
 12. `tests/test_regressions.py::TaskAlertProxyTests` 20 条全绿；
     `tests/test_ontology_mal_contract_red.py` 保持 69 passed / 1 pre-existing failure（§8.1，不得变差）；

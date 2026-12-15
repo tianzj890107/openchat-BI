@@ -1,6 +1,6 @@
 # 本体元数据查询消费收口 Spec（分析 Agent P2 批）
 
-> 依据：`API/本体元数据查询API-WIP.md`（2026-09-18 工作区版本）§获取指标树、
+> 依据：`API/received/ontology/本体元数据查询API-WIP.md`（2026-09-18 工作区版本）§获取指标树、
 > §获取维度树、§获取指标关联的维度列表、§获取逻辑实体关联的业务属性
 > 红测：`tests/test_ontology_metadata_query_consumption_red.py`
 > 实现提示词：`docs/specs/ontology-metadata-query-consumption-implementation-prompt.md`
@@ -20,7 +20,7 @@ P1 之后，"这是哪个对象"已经由本体服务确权；但"**按名字检
 * 维度：`SELECT FROM Dimension LIMIT 2000`；
 * 业务属性：`expand-ontology-context` + `depth=1`（图邻域遍历）。
 
-而 `API/本体元数据查询API-WIP.md` 已经把三条分页查询写清楚了：
+而 `API/received/ontology/本体元数据查询API-WIP.md` 已经把三条分页查询写清楚了：
 `POST /api/v1/analysis/meta/query` + `analysisConfig.vertex` + `commonConfig.filters`
 （`label LIKE` / `LEContainATT` 边）+ `sorts` + `pagination`。
 
@@ -44,7 +44,7 @@ P1 之后，"这是哪个对象"已经由本体服务确权；但"**按名字检
 | 业务属性走 `LEContainATT` 查询 | 同文件 `_make_describe` |
 | 分页与单页上限 | 新增的元数据查询封装（命名自由） |
 | 降级与说明 | 同上：查询失败 → 既有兜底路径 + 追加说明 |
-| 文档 | `API/系统接口调用与代码统计.md`（指标树/维度树/属性查询的调用点） |
+| 文档 | `API/internal/系统接口调用与代码统计.md`（指标树/维度树/属性查询的调用点） |
 
 ### 1.2 非目标（本批明确不做）
 
@@ -52,8 +52,8 @@ P1 之后，"这是哪个对象"已经由本体服务确权；但"**按名字检
 * 不改 Prompt / SOP；不改评测集（570 / P0 147 / P1 388 / P2 35 / known_gap 0 必须不变）；
 * 不改 `ensure_object` / `repository_info` 的既有归一化行为（P1 硬约束）；
 * 不消费 §获取修饰词（`Modifier`）：当前没有任何调用方，也没有产品场景，需先有产品决定；
-* 不实现 `API/本体实例计算API-WIP.md`（内容为 `todo`）与
-  `API/指标维度计算API-WIP.md`（内容只有图片）——**上游文档未完成，无法定义契约**；
+* 不实现 `API/received/ontology/本体实例计算API-WIP.md`（内容为 `todo`）与
+  `API/received/ontology/指标维度计算API-WIP.md`（内容只有图片）——**上游文档未完成，无法定义契约**；
 * 不做 X360 模型工具化、前端消费 `source`、图谱检索增强、性能与索引优化；
 * 不新增数据库能力、不读取真实凭据、不跑 live。
 
@@ -245,7 +245,7 @@ Ontology-EntityDescribe(entity="LE000001")
 6. 指标关联维度查询保持（G2）；
 7. `--suite smoke/adversarial/regression/all` 全绿，570 / P0 147 / known_gap 0 不变；
 8. 全量 `pytest -q tests` 失败项不多于基线；
-9. `API/系统接口调用与代码统计.md` 更新（指标树/维度树/属性查询的调用点）；
+9. `API/internal/系统接口调用与代码统计.md` 更新（指标树/维度树/属性查询的调用点）；
 10. 未部署、未读取真实凭据、未改动路由与评测集。
 
 ---
@@ -265,8 +265,8 @@ Ontology-EntityDescribe(entity="LE000001")
 
 | 项 | 阻塞原因 |
 | --- | --- |
-| 指标维度计算（`API/指标维度计算API-WIP.md`） | 文档目前只有截图，没有可实现的契约 |
-| 本体实例计算（`API/本体实例计算API-WIP.md`） | 文档内容为 `todo` |
+| 指标维度计算（`API/received/ontology/指标维度计算API-WIP.md`） | 文档目前只有截图，没有可实现的契约 |
+| 本体实例计算（`API/received/ontology/本体实例计算API-WIP.md`） | 文档内容为 `todo` |
 | 修饰词（`Modifier`）消费 | 无调用方、无产品场景，需产品决定 |
 | X360 模型工具化 | 需要产品决定 + 工具白名单/策略变更，属新批次 |
 | 前端消费 X360 `source` | 前端 UI 批次 |

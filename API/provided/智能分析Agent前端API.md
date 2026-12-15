@@ -10,12 +10,14 @@
 
 ## 1. 交付结论
 
+2026-12-14 更新 · [Workbench 用户账号对接](mal-user-account.md) 说明跳转参数 `userAccount` 和请求头 `X-User-Account`。登录由宿主负责，原有应用和本体库标识继续传递。
+
 如果新前端与 Agent 通过同一域名、同一网关部署，并且目标是等价替换当前内置工作台，后端业务代码不需要修改，按本文档对接即可。
 
 以下场景不能只靠文档，需补后端或网关能力：
 
 - 前端与 Agent 跨域部署：当前应用未配置 CORS，应由网关同域转发，或在后端增加严格的 CORS 白名单。
-- 面向不受信任用户开放：应用自身没有登录认证、用户身份和租户鉴权，当前只用客户端传入的 `session_id` 隔离会话；应由网关完成认证、鉴权和用户级隔离。
+- 面向不受信任用户开放：网关应校验登录态并核对账号。Workbench 的活动会话按账号和 `session_id` 区分，历史记录的持久化归属另行处理。
 - 前端需要“显式取消”和“从 checkpoint 重试”：当前公开 API 没有独立的 cancel/retry 路由。中止 `fetch` 可以取消当前 SSE 连接；`session/reset` 会取消并重建整个会话，但不是无损取消。
 - 需要依据 OpenAPI 自动生成强类型 SDK：FastAPI 能生成基础 OpenAPI，但多数响应使用动态 `JSONResponse`，没有完整 response model、operationId 和 security scheme。本文档比当前自动 OpenAPI 更完整；若要稳定生成 SDK，仍需补代码契约。
 

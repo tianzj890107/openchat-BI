@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "智能分析 Agent 整体架构",
+    "title": "智能分析 Agent 整体架构（当前版本）",
     "locale": "zh-CN",
     "quality_profile": "showcase",
     "output": "docs/diagrams/archify/analytics-agent-architecture.architecture.html",
@@ -31,7 +31,8 @@
           "label": "取数与知识"
         }
       }
-    }
+    },
+    "subtitle": "当前工作区（2026-11-28）· 正式版本 ontology-v0.1.14 · 只画当前能力；历史版本见 docs/versions"
   },
   "components": [
     {
@@ -44,7 +45,7 @@
         30
       ],
       "size": [
-        180,
+        220,
         64
       ]
     },
@@ -54,7 +55,7 @@
       "label": "其他场景调用",
       "sublabel": "分析能力被别的场景借用",
       "pos": [
-        580,
+        855,
         30
       ],
       "size": [
@@ -110,11 +111,11 @@
       "label": "分析深度判断",
       "sublabel": "这次要取数、找问题还是给行动",
       "pos": [
-        390,
+        600,
         262
       ],
       "size": [
-        220,
+        180,
         64
       ]
     },
@@ -124,11 +125,11 @@
       "label": "信息完整度检查",
       "sublabel": "时间 · 对象 · 范围是否齐",
       "pos": [
-        730,
+        855,
         262
       ],
       "size": [
-        220,
+        180,
         64
       ]
     },
@@ -138,11 +139,11 @@
       "label": "澄清与追问",
       "sublabel": "缺条件先问清再往下",
       "pos": [
-        1070,
+        1110,
         262
       ],
       "size": [
-        220,
+        180,
         64
       ]
     },
@@ -206,7 +207,7 @@
       "id": "permission",
       "type": "security",
       "label": "权限与可见范围",
-      "sublabel": "按职责限定可见数据",
+      "sublabel": "场景 / 角色 / 行 / 字段 / 期间",
       "pos": [
         1110,
         378
@@ -220,7 +221,7 @@
       "id": "fact",
       "type": "database",
       "label": "业务事实取数",
-      "sublabel": "L1 取数：是多少、有哪些",
+      "sublabel": "L1 取数；期间与快照",
       "pos": [
         50,
         494
@@ -346,10 +347,52 @@
       "id": "deliver",
       "type": "frontend",
       "label": "回答交付",
-      "sublabel": "把关通过后讲给业务",
+      "sublabel": "回答、证据与限制",
       "pos": [
         1110,
         610
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "cockpit",
+      "label": "经营看板 / 场景卡片",
+      "sublabel": "从卡片与风险直接提问",
+      "type": "frontend",
+      "pos": [
+        345,
+        30
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "assistant",
+      "label": "嵌入式助手 / 工作台",
+      "sublabel": "会话、看板、历史联动",
+      "type": "frontend",
+      "pos": [
+        600,
+        30
+      ],
+      "size": [
+        180,
+        64
+      ]
+    },
+    {
+      "id": "scenario",
+      "label": "场景规则与风险判定",
+      "sublabel": "商机 / 订单 / 回款等场景",
+      "type": "security",
+      "pos": [
+        345,
+        262
       ],
       "size": [
         180,
@@ -360,9 +403,11 @@
   "boundaries": [
     {
       "kind": "region",
-      "label": "提问受理层",
+      "label": "提问受理层 · 从对话、看板、助手与外部场景进入",
       "wraps": [
         "ask",
+        "cockpit",
+        "assistant",
         "call",
         "context"
       ],
@@ -378,9 +423,10 @@
     },
     {
       "kind": "region",
-      "label": "判断与分流层 · 先定问题类型，再定分析深度",
+      "label": "判断与分流层 · 先判场景与问题，再定深度",
       "wraps": [
         "ptype",
+        "scenario",
         "depth",
         "complete",
         "clarify"
@@ -430,7 +476,22 @@
       "from": "ask",
       "to": "guard",
       "label": "提问先过合规红线",
-      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "cockpit-to-guard",
+      "from": "cockpit",
+      "to": "guard",
+      "label": "看板问题先过合规",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "assistant-to-guard",
+      "from": "assistant",
+      "to": "guard",
+      "label": "助手问题先过合规",
       "fromSide": "bottom",
       "toSide": "top"
     },
@@ -440,11 +501,7 @@
       "to": "guard",
       "label": "被其他场景借用",
       "fromSide": "bottom",
-      "toSide": "top",
-      "labelAt": [
-        670,
-        108
-      ]
+      "toSide": "top"
     },
     {
       "id": "context-to-guard",
@@ -464,10 +521,16 @@
       "toSide": "top"
     },
     {
-      "id": "ptype-to-depth",
+      "id": "ptype-to-scenario",
       "from": "ptype",
+      "to": "scenario",
+      "label": "识别场景与风险"
+    },
+    {
+      "id": "scenario-to-depth",
+      "from": "scenario",
       "to": "depth",
-      "label": "这次问到哪一层"
+      "label": "再定分析深度"
     },
     {
       "id": "depth-to-complete",
@@ -520,19 +583,6 @@
       "variant": "dashed"
     },
     {
-      "id": "ontology-to-fact",
-      "from": "ontology",
-      "to": "fact",
-      "label": "按本体口径取数",
-      "variant": "emphasis",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "labelAt": [
-        160,
-        456
-      ]
-    },
-    {
       "id": "fact-to-doc",
       "from": "fact",
       "to": "doc",
@@ -555,6 +605,19 @@
       "from": "rootcause",
       "to": "forecast",
       "variant": "dashed"
+    },
+    {
+      "id": "ontology-to-fact",
+      "from": "ontology",
+      "to": "fact",
+      "label": "按本体口径取数",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        160,
+        456
+      ]
     },
     {
       "id": "fact-to-conclusion",

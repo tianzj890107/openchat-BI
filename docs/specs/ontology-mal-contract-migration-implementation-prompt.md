@@ -27,7 +27,7 @@ scriptQuery            data.results[].rows   →  新契约 data.result.rows
 
 1. `docs/specs/ontology-mal-contract-migration.md`（本批 Spec，逐节读完）
 2. `tests/test_ontology_mal_contract_red.py`（红测 = 验收标准）
-3. `API/本体MAL层API.md`（对外契约：§2.1 路径表、§2.2 响应形态差异）
+3. `API/received/ontology/本体MAL层API.md`（对外契约：§2.1 路径表、§2.2 响应形态差异）
 4. 生产代码：
    - `bi_agent/ontology/remote.py`（`_request` / `ensure_object` / `find_related` /
      `graph_neighborhood` / `search_objects` / `list_objects` / `script_query` /
@@ -35,8 +35,8 @@ scriptQuery            data.results[].rows   →  新契约 data.result.rows
    - `bi_agent/tools/sql_tools.py`（`_doris_query` 的 `DorisHttpConn` 分支）
    - `bi_agent/web/app.py`（`_remote_repository_catalog`）
    - `bi_agent/tools/remote_ontology_tools.py`（`_related_objects`、`_walk_rows`）
-5. 配置与文档：`.env.example`、`DEPLOYMENT.md`、`API/ontology-agent-api-integration.md`、
-   `API/系统接口调用与代码统计.md`
+5. 配置与文档：`.env.example`、`DEPLOYMENT.md`、`API/received/ontology/notes/ontology-agent-api-integration.md`、
+   `API/internal/系统接口调用与代码统计.md`
 
 ## 2. 先跑红测并确认当前失败
 
@@ -130,8 +130,8 @@ HTTP 非 2xx / 非 JSON → `OntologyApiError`。
 * `.env.example` 与 `DEPLOYMENT.md`：`DORIS_API_URL` 同时给出旧
   （`.../agent/doris/query`）与新（`.../api/v1/analysis/data/query`）两种取值示例，
   并说明客户端两种都支持。
-* `API/ontology-agent-api-integration.md`：更新到新契约（请求体 + `result.rows`）。
-* `API/系统接口调用与代码统计.md`：接口清单补上 `/api/v1/analysis/*` 家族，
+* `API/received/ontology/notes/ontology-agent-api-integration.md`：更新到新契约（请求体 + `result.rows`）。
+* `API/internal/系统接口调用与代码统计.md`：接口清单补上 `/api/v1/analysis/*` 家族，
   并注明 X360 两个接口本批**未接入**。
 * 当周 `changelog/changelog_9_14_18.md` 增补一条（写最终行为，不写中间尝试）。
 

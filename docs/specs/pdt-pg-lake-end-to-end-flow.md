@@ -174,6 +174,6 @@ PDT 目录现为 12 / 8 / 6 / 5，**旧值 3 已不存在**；`configure()` 会 
 | 观察 | 位置 | 说明 |
 | --- | --- | --- |
 | 数据面不按 repository 隔离 | 网关 `/agent/doris/query` | 带 repo 12 仍可读其他 schema 的表；多租户场景需网关侧限制 |
-| 旧出口命名与文档不一致 | `API/本体MAL层API.md:3801`、`sql_tools.py` | `/agent/doris/query` 名称仍带 Doris，文档未随 PG 更新 |
+| 旧出口命名与文档不一致 | `API/received/ontology/本体MAL层API.md:3801`、`sql_tools.py` | `/agent/doris/query` 名称仍带 Doris，文档未随 PG 更新 |
 | 直连 JDBC 表单仍指向 MySQL | `bi_agent/web/app.py:139-152`、`frontend/src/runtime.js:2335-2353` | 见 F6 |
 | 公网域名解析 | `pdt-dev.eimos.com` | 走查当天本机 NXDOMAIN，内部地址正常；非本仓库缺陷 |

@@ -8,7 +8,7 @@ from pathlib import Path
 from bi_agent.cockpit.component_results import ComponentPublication, publish_components
 from bi_agent.web import conversation_pg
 
-FIXTURE_PATH = Path(__file__).resolve().parents[1] / "API/fixtures/cockpit-component-prototype.json"
+FIXTURE_PATH = Path(__file__).resolve().parents[1] / "API/provided/fixtures/cockpit-component-prototype.json"
 
 
 def load_publications() -> list[ComponentPublication]:

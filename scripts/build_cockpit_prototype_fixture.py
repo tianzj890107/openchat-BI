@@ -45,7 +45,7 @@ from bi_agent.cockpit.component_contract import (
 )
 
 DOC = ROOT / "API/AI组件出入参定义.md"
-OUT = ROOT / "API/fixtures/cockpit-component-prototype.json"
+OUT = ROOT / "API/provided/fixtures/cockpit-component-prototype.json"
 VIEWPOINTS = ("总裁视角", "产品部视角")
 SHARED_VIEWPOINTS = "总裁视角和产品部视角只有viewpoint不一样"
 

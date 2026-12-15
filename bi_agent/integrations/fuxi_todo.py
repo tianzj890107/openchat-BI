@@ -2,7 +2,7 @@
 
 The Fuxi control service exposes a source-owned todo mirror.  This module is the
 single translation layer from an accepted analysis action to the API contract in
-``API/risk-todo-source-api.md``.
+``API/received/fuxi/risk-todo-source-api.md``.
 """
 
 from __future__ import annotations
