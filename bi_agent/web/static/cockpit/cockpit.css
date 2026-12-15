@@ -220,6 +220,7 @@ body{overflow-x:hidden;background:var(--pro-bi-color-canvas-bg,#fff);color:#1f23
 html.cockpit-with-assistant-conversation body{padding-left:var(--cockpit-assistant-w)}
 @media (max-width:900px){
   .cockpit-assistant-fab{right:16px;bottom:16px}
-  html.cockpit-with-assistant-conversation body{padding-left:0}
-  .cockpit-assistant-sidebar{position:static;width:100%;height:clamp(380px,60dvh,540px);border-right:0;border-bottom:1px solid var(--cockpit-border,#e4e7ec)}
+  html.cockpit-with-assistant-conversation{--cockpit-assistant-h:min(55dvh,540px)}
+  html.cockpit-with-assistant-conversation body{padding:var(--cockpit-assistant-h) 0 0}
+  .cockpit-assistant-sidebar{inset:0 0 auto;width:100%;height:var(--cockpit-assistant-h);border-right:0;border-bottom:1px solid var(--cockpit-border,#e4e7ec)}
 }

@@ -42,9 +42,10 @@ async function waitFor(predicate, timeout = 4000) {
   throw new Error('timeout waiting for DOM');
 }
 
-async function boot({path = '/cockpit/assistant', surface = 'assistant', history = []} = {}) {
+async function boot({path = '/cockpit/assistant', surface = 'assistant', history = [], referrer} = {}) {
   const dom = new JSDOM(`<!doctype html><html><body><div id="agentkit-root" data-a360="${surface}" data-app-version="ontology-v0.3.6"></div></body></html>`, {
     url: `https://cockpit.example/app${path}`,
+    referrer,
     runScripts: 'outside-only',
     pretendToBeVisual: true,
   });
@@ -160,5 +161,23 @@ test('a selected history entry restores in the full assistant and clears the tem
   await waitFor(() => root.textContent.includes('已保存的答案'));
   assert.ok(calls.some(({url}) => url.endsWith('/api/analysis360/history/a360-test')));
   assert.equal(window.location.search, '');
+  window.close();
+});
+
+test('return home uses the previous browser entry for an assistant opened from another frontend', async () => {
+  const {root, window} = await boot({referrer: 'https://portal.example/'});
+  Object.defineProperty(window.history, 'length', {value: 2});
+  let wentBack = false;
+  window.history.back = () => { wentBack = true; };
+  const link = root.querySelector('.ak-assistant-return');
+  link.click();
+  assert.equal(wentBack, true);
+  window.close();
+});
+
+test('return home uses the frontend referrer when the assistant opens in a new tab', async () => {
+  const source = 'https://portal.example/energy/cockpit?region=domestic';
+  const {root, window} = await boot({referrer: source});
+  assert.equal(root.querySelector('.ak-assistant-return').href, source);
   window.close();
 });
