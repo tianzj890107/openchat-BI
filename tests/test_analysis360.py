@@ -441,8 +441,10 @@ def test_a_cause_handoff_offers_drill_down_or_advice():
 
 def test_the_store_returns_a_context_only_for_its_id():
     store = handoff.HandoffStore()
-    handoff_id, context = store.put(dict(kind="risk", clause=dict(code="RK01", title="商机预测覆盖不足")))
-    assert store.get(handoff_id) == context and store.get("nope") is None and len(handoff_id) >= 20
+    handoff_id, context = store.put(dict(kind="risk", clause=dict(code="RK01", title="商机预测覆盖不足")), owner_key="a")
+    assert store.get(handoff_id, owner_key="a") == context and len(handoff_id) >= 20
+    assert store.get(handoff_id, owner_key="b") is None
+    assert store.get("nope", owner_key="a") is None
 
 
 # ---- agent definition and session wiring ------------------------------------
@@ -473,7 +475,7 @@ class TestHandoffEndpoints:
         ])
         with patch("bi_agent.web.app.OntologyStore.from_xlsx", return_value=OntologyStore()):
             web.configure(self.tmp, self.tmp, self.tmp, agent_name="bi-analyst")
-        self.client = TestClient(web.app)
+        self.client = TestClient(web.app, headers={"X-User-Account": "364"})
 
     def teardown_method(self):
         from bi_agent.concurrency import AdmissionController, SessionSlotRegistry, get_limits, reset_limits, reset_resources
@@ -512,7 +514,7 @@ class TestHandoffEndpoints:
         created = self._handoff()
         response = self._chat(dict(message="深度分析", session_id="tab-360", analysis360_handoff=created["id"]))
         assert response.status_code == 200
-        session = self.web.STATE.sessions["tab-360"]
+        session = self.web.STATE.sessions["mal:364:tab-360"]
         assert session.agent_def.name == "bi-analyst"
         assert session.registered_source.handoff["clause"]["code"] == "RK02"
         first = session.messages[0]["content"]
@@ -521,9 +523,9 @@ class TestHandoffEndpoints:
         assert "储能经营分析" in self.seen["system"]
         # Later turns of the tab stay on the 360 session; other tabs do not.
         self._chat(dict(message="下钻根因", session_id="tab-360"))
-        assert self.web.STATE.sessions["tab-360"] is session
+        assert self.web.STATE.sessions["mal:364:tab-360"] is session
         self._chat(dict(message="你好", session_id="tab-general"))
-        assert self.web.STATE.sessions["tab-general"].agent_def.name == "bi-analyst"
+        assert self.web.STATE.sessions["mal:364:tab-general"].agent_def.name == "bi-analyst"
 
     def test_customer_entry_has_a_360_only_chat_route(self, cockpit_sessions):
         store, owner, headers = cockpit_sessions
@@ -563,13 +565,13 @@ class TestHandoffEndpoints:
         assert [msg["content"] for msg in history["messages"] if msg["role"] == "user"] == [
             "本期商机推进有哪些风险？", "继续下钻",
         ]
-        self.client.headers.update({"X-User-Id": "bob"})
+        self.client.headers.update({"X-User-Account": "365"})
         self._chat(dict(message="Bob 的问题", session_id="assistant-1", analysis360_direct=True), path="/api/analysis360/chat")
         assert "本期商机推进有哪些风险" not in json.dumps(self.seen["messages"], ensure_ascii=False)
         assert self.client.get("/api/analysis360/history/assistant-1").json()["messages"][0]["content"] == "Bob 的问题"
         # The flag does nothing on the general route: that stays the general agent.
         self._chat(dict(message="你好", session_id="general-2", analysis360_direct=True))
-        assert self.web.STATE.sessions["general-2"].agent_def.name == "bi-analyst"
+        assert self.web.STATE.sessions["mal:365:general-2"].agent_def.name == "bi-analyst"
 
     def test_cockpit_choice_restores_the_checkpoint_in_a_new_runtime(self, cockpit_sessions, monkeypatch):
         store, owner, headers = cockpit_sessions
@@ -605,6 +607,10 @@ class TestHandoffEndpoints:
             store = type(store)(store.config)
             store.ensure_table()
             monkeypatch.setattr(self.web, "cockpit_store", lambda: store)
+        denied = self.client.post("/api/analysis360/choice", headers={"X-User-Account": "365"}, json={
+            "session_id": "pending", "choice_ids": ["q3"], "choice_labels": ["三季度"],
+        })
+        assert denied.status_code == 403
         second = self.client.post("/api/analysis360/choice", json={
             "session_id": "pending", "choice_ids": ["q3"], "choice_labels": ["三季度"],
         })
@@ -617,15 +623,15 @@ class TestHandoffEndpoints:
     def test_a_reaped_or_new_conversation_stays_360_and_an_expired_handoff_is_refused(self):
         created = self._handoff()
         self._chat(dict(message="深度分析", session_id="tab-360", analysis360_handoff=created["id"]))
-        self.web.STATE.sessions.pop("tab-360")           # idle reaping
+        self.web.STATE.sessions.pop("mal:364:tab-360")           # idle reaping
         self._chat(dict(message="继续", session_id="tab-360"))
-        rebuilt = self.web.STATE.sessions["tab-360"]
+        rebuilt = self.web.STATE.sessions["mal:364:tab-360"]
         assert rebuilt.agent_def.name == "bi-analyst" and rebuilt.registered_source.handoff["clause"]["code"] == "RK02"
         with self.web.STATE.registry_lock:
-            self.web.STATE.sessions.pop("tab-360")
-            self.web._LEGACY_COCKPIT_HANDOFFS["tab-360"] = {}   # what a new conversation leaves behind
+            self.web.STATE.sessions.pop("mal:364:tab-360")
+            self.web._LEGACY_COCKPIT_HANDOFFS["mal:364:tab-360"] = {}   # what a new conversation leaves behind
         self._chat(dict(message="新问题", session_id="tab-360"))
-        fresh = self.web.STATE.sessions["tab-360"]
+        fresh = self.web.STATE.sessions["mal:364:tab-360"]
         assert fresh.agent_def.name == "bi-analyst" and fresh.registered_source.handoff is None
         refused = self._chat(dict(message="深度分析", session_id="tab-x", analysis360_handoff="expired"))
         assert refused.status_code == 400

@@ -29,6 +29,8 @@ def test_cockpit_uses_shared_tools_and_its_bound_ontology(client, monkeypatch):
     from open_claude.tools import get_filtered_tool_schemas
 
     def turn(session, message, visible):
+        from bi_agent import mal_account
+        assert mal_account.outgoing() == {"X-User-Account": "364"}
         assert session.agent_def.name == "bi-analyst"
         assert "储能经营分析" in session.system_prompt
         assert "Ontology-MetricQuery" in session.allowed_tools
@@ -51,15 +53,15 @@ def test_cockpit_uses_shared_tools_and_its_bound_ontology(client, monkeypatch):
     assert "cockpit_revision" in response.text
     saved = client.get("/api/analysis360/history/shared").json()
     assert "战略客户" in json.dumps(saved["messages"], ensure_ascii=False)
-    other = client.get("/api/analysis360/history/shared", headers={"X-User-Id": "bob"})
+    other = client.get("/api/analysis360/history/shared", headers={"X-User-Account": "365"})
     assert other.status_code == 404
 
 
 def test_registered_graph_uses_cockpit_identity_and_ontology(client):
     route = "/api/analysis360/ontology/subgraph"
     request = {"session_id": "shared", "code": "RK-GD01", "strategy": "expand", "repository_id": "cockpit-360"}
-    denied = client.post(route, json=request, headers={"X-Cockpit-Identity-Key": "invalid"})
-    assert denied.status_code == 401
+    denied = client.post(route, json=request, headers={"X-User-Account": "invalid"})
+    assert denied.status_code == 400
     graph = client.post(route, json=request).json()
     assert graph["anchor"]["code"] == "RK-GD01"
     assert graph["links"] and graph["strategy"] == "expand"

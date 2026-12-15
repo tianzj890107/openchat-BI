@@ -329,8 +329,9 @@ Node 子进程执行。
 
 - [部署与运行](DEPLOYMENT.md)
 - [本地 Excel 本体回退部署说明](docs/local-excel-ontology-fallback.md)
-- [系统接口调用与代码统计](API/系统接口调用与代码统计.md)
-- [智能分析 Agent 前端 API 接口文档](API/智能分析Agent前端API.md)
+- [API 目录与权限接入清单](API/README.md)
+- [系统接口调用与代码统计](API/internal/系统接口调用与代码统计.md)
+- [智能分析 Agent 前端 API 接口文档](API/provided/智能分析Agent前端API.md)
 - [Skills 说明](docs/skills/README.md)
 - [Agent 场景分析 SOP](docs/ChatBI_Agent场景分析SOP.md)
 - [Tools 清单](docs/ChatBI_Tools.md)

@@ -1,7 +1,7 @@
 """RED tests for 本体元数据查询消费收口（分析 Agent P2 批）.
 
 Contract source: ``docs/specs/ontology-metadata-query-consumption.md``
-（依据 ``API/本体元数据查询API-WIP.md`` §获取指标树 / §获取维度树 /
+（依据 ``API/received/ontology/本体元数据查询API-WIP.md`` §获取指标树 / §获取维度树 /
 §获取指标关联的维度列表 / §获取逻辑实体关联的业务属性）。
 
 Every assertion drives the **real production** entry points:

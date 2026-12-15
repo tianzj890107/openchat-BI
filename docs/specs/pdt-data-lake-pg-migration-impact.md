@@ -216,7 +216,7 @@ Agent 侧 `_ALLOWED_LEAD`（`bi_agent/tools/sql_tools.py:289`）放行 `select|w
 | --- | --- |
 | 钱江元数据库 500 的根因 | 网关只回通用错误，未能区分"库未建 / 连接未配 / 权限不足" |
 | `X-Ontology-Repository-Id` 是否影响 `search_path` | 实测未限定名的查询一律失败，倾向"不影响"；需网关侧确认 |
-| 两个查数出口的最终去留 | 旧 `/agent/doris/query` 名字带 Doris，契约文档（`API/本体MAL层API.md:3801`）尚未更新 |
+| 两个查数出口的最终去留 | 旧 `/agent/doris/query` 名字带 Doris，契约文档（`API/received/ontology/本体MAL层API.md:3801`）尚未更新 |
 | 目录字段 `currentDatabase` 的兼容期 | 当前兼容良好，但 `dorisDatabase` 作为主键名散落在 `app.py` 多处，重命名风险需评估 |
 | 数据面跨 schema 可见 | 见 P2-1，属隔离与合规问题，非功能缺陷 |
 

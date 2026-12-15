@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import is_dataclass, replace
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
@@ -364,7 +365,7 @@ router = APIRouter(route_class=ComponentRoute)
     },
 )
 def query_component(request: ComponentRequest):
-    from psycopg import Error
+    from psycopg import Error, InterfaceError, OperationalError
 
     # Card results share the conversation database. A customer delivery has no
     # pdt-dev marker, so config() is None there; reading cards must still work
@@ -372,11 +373,28 @@ def query_component(request: ComponentRequest):
     config = conversation_pg.config() or conversation_pg.builtin_config()
     if config is None:
         return _failure("DATASET_DISABLED", "卡片结果库未配置", 503)
-    try:
-        data = read_component(config, request, READ_DATASET)
-    except Error as exc:
-        logger.warning("Cockpit component read failed (%s)", type(exc).__name__)
-        return _failure("STORAGE_UNAVAILABLE", "卡片结果库暂不可用", 503)
+    # A dashboard page opens several card requests together. The mirror default
+    # of 3 seconds occasionally expires while pdt-dev bursts fresh PG
+    # connections (observed as a 3.17s OperationalError -> 503/10006), even
+    # though the database itself is healthy. Give card reads a longer connect
+    # budget and one retry for transient connection errors.
+    read_config = (
+        replace(config, connect_timeout=max(config.connect_timeout, 10))
+        if is_dataclass(config) else config
+    )
+    data = None
+    for attempt in range(2):
+        try:
+            data = read_component(read_config, request, READ_DATASET)
+            break
+        except Error as exc:
+            logger.warning(
+                "Cockpit component read failed (attempt %s/2, %s)",
+                attempt + 1, type(exc).__name__,
+            )
+            if attempt == 0 and isinstance(exc, (OperationalError, InterfaceError)):
+                continue
+            return _failure("STORAGE_UNAVAILABLE", "卡片结果库暂不可用", 503)
     if data is None:
         return _failure("NO_RESULT", "当前组件及筛选范围暂无已发布结果", 200)
     return ComponentResponse(success=True, code=business_code("OK"), message="ok", data=data)

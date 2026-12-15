@@ -133,7 +133,8 @@ class WorkbenchAgentkitRouteTests(unittest.TestCase):
         self.assertIn('@app.get("/workbench-agentkit")', source)
         # Keep the existing user-facing alias.
         self.assertIn('@app.get("/workbench")', source)
-        self.assertIn('def workbench() -> HTMLResponse:', source)
+        # Verify the mounted account bridge on the actual alias, independent of its Python signature.
+        self.assertIn(f'src="{PREFIX}/static/mal-account.js"', str(probe(PREFIX)["workbench_html"]))
 
 
 if __name__ == "__main__":

@@ -9,8 +9,9 @@
 
 ## 0.1 依赖基础镜像（提速构建）
 
-PDT 的 Kaniko 构建没有层缓存时，每次都要从公网重新下载约 145 MB 的 Python 依赖（pymupdf 69 MB、
-onnxruntime 27.8 MB、numpy 15.7 MB 等），实测约 28 分钟。仓库提供依赖基础镜像：
+业务镜像默认 `FROM` SWR 上预构建的依赖基础镜像，构建期间不再联网下载 Python 依赖；
+基础镜像缺失或依赖不满足时 Dockerfile 直接快速失败，不会回退到公网 PyPI 长时间重试。
+依赖基础镜像由 `Dockerfile.deps` 按 `requirements-docker.lock` 制作一份即可：
 
 ```bash
 # 在能访问 SWR 的机器上执行一次（tag 由 requirements-docker.lock 的 sha256 前 12 位决定）
@@ -18,10 +19,9 @@ bash scripts/build_deps_image.sh
 # 生成并推送 …/eimosp-ontology-agentic-analytics-deps:deps-<hash>
 ```
 
-- 直接在构建机上 `docker build` 时不需要镜像仓库：默认从 SWR 的 python 镜像构建，依赖层会被本机 Docker 缓存，
-  源码改动后只重跑最后两层；如需连首次构建也免下载，在本机构建依赖镜像并用 `--build-arg BASE_IMAGE=eimosp-deps:<tag>` 指定即可；
-- lock 变化（升级依赖）时重新执行一次脚本，并按新 tag 重新构建依赖镜像；
-- 只有多台构建机/CI 之间需要共享依赖层时，才要把依赖镜像推送到 SWR。
+- `Dockerfile` 默认 `BASE_IMAGE` 指向 `swr.cn-east-3.myhuaweicloud.com/release/eimosp-ontology-agentic-analytics-deps:deps-<hash>`；Vane/Kaniko 无需额外 build-arg 即可离线构建；
+- lock 变化（升级依赖）时在具备可用包源/网络的机器上重新执行一次脚本（可用环境变量 `PIP_INDEX_URL` 覆盖构建期包源），并按新 tag 更新 `Dockerfile` 的默认 `BASE_IMAGE`（`tests/test_docker_defaults_and_local_secrets.py` 会校验 tag 与 lock 一致）；
+- 部署构建阶段不再依赖外部 PyPI 镜像，避免网络差时重复下载大包导致部署超时。
 
 ## 0. 应用信息清单（部署清单）
 
@@ -346,7 +346,7 @@ PROCESS360_CANVAS_RECIPIENT=
 - `recipients_raw` 必须是真实手机号；服务端会剥除 `+86`、空格和横线。
 - 空接收人会被拒绝；Fuxi 契约中空数组表示全员广播。
 - 标题、严重程度、截止时间、责任人、证据和追溯信息会写入待办条目；详细字段以
-  `API/risk-todo-source-api.md` 为准。
+  `API/received/fuxi/risk-todo-source-api.md` 为准。
 
 - 客户端断开或 reset 会取消该 turn；被取消 turn 不保存部分回复。
 - TTL/LRU 只回收内存 session 与 source context，不删除历史 JSON、上传、图表或日志。
@@ -415,9 +415,9 @@ journalctl -u eimosp-ontology-agentic-analytics -f
 
 ## 6. Docker 镜像部署
 
-Cockpit 助手和会话栏共用 `bi_agent_analysis360_sessions`，沿用会话 PG 连接和 schema。数据库账号需能在该 schema 建表、建索引及读写。登录网关需删除客户端传入的 `X-User-Id`、`X-Tenant-Id` 和 `X-Cockpit-Identity-Key`，认证成功后用可信身份及部署配置 `COCKPIT_SESSION_GATEWAY_SECRET` 注入这三个头，并通过受控链路转发。对外嵌入时，网关对 iframe 请求执行同样的登录检查与身份注入。
+Cockpit 助手和会话栏共用 `bi_agent_analysis360_sessions`，沿用会话 PG 连接和 schema。数据库账号需能在该 schema 建表、建索引及读写。Cockpit 和 MAL 共用登录账号 `X-User-Account`，包括 iframe 和深度分析。网关须从登录态核验或覆盖账号，清除客户端租户及网关凭据，限制后端直连。旧 Cockpit 专用密钥不再生效。原先依赖该密钥的部署应同步配置通用 `MAL_ACCOUNT_GATEWAY_SECRET` 和网关侧 `X-MAL-Gateway-Key`。
 
-旧 Cockpit 会话可通过只读挂载 `COCKPIT_LEGACY_OWNER_MAP` 导入，格式为 `{"旧会话ID":{"tenant_id":"租户ID","user_id":"用户ID"}}`。旧上传卷和会话镜像保留。未配置明确归属的旧会话由数据负责人核对后补入映射。[详细合同](docs/specs/cockpit-session-postgres.md)
+单租户可设置 `COCKPIT_TENANT_ID`，默认 `default`。多租户部署由已认证的 MAL 网关注入租户，入口应拒绝缺少租户的请求。旧 PG 账号可通过 `COCKPIT_LEGACY_ACCOUNT_MAP` 指定，旧 JSON 和镜像继续使用 `COCKPIT_LEGACY_OWNER_MAP`。上线前核实存量归属，不自动迁移历史。[账号与历史配置](docs/specs/cockpit-session-postgres.md)
 
 镜像固定使用官方 `python:3.13-slim`；容器内部统一监听 `0.0.0.0:8080`
 （Dockerfile `ENV APP_PORT=8080` + `EXPOSE 8080`），宿主机推荐映射 `8765:8080`；

@@ -201,6 +201,26 @@ def test_storage_error_hides_connection_details(client, monkeypatch):
     assert response.json()["message"] == "卡片结果库暂不可用"
 
 
+def test_transient_connection_error_is_retried_with_read_timeout(client, monkeypatch):
+    from psycopg import OperationalError
+
+    calls = []
+
+    def flaky(config, request, dataset):
+        calls.append((config.connect_timeout, dataset))
+        if len(calls) == 1:
+            raise OperationalError("connection timeout")
+        return {"title": "AI 分析", "content": "重试后返回"}
+
+    monkeypatch.setattr(conversation_pg, "config", lambda: conversation_pg.builtin_config())
+    monkeypatch.setattr(component_results, "read_component", flaky)
+    request = PUBLICATIONS[0].request.model_dump(mode="json")
+    response = client.post(API, json=request)
+    assert response.status_code == 200
+    assert response.json()["data"]["content"] == "重试后返回"
+    assert calls == [(10, component_results.READ_DATASET), (10, component_results.READ_DATASET)]
+
+
 @pytest.fixture
 def postgres(monkeypatch):
     from psycopg.conninfo import conninfo_to_dict

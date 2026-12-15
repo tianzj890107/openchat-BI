@@ -87,7 +87,9 @@ from .conversations import (
     sanitize_source_config, write_conversation_snapshot,
 )
 from .report_pg import PostgresReportStore
-from .cockpit_sessions import checked_id as cockpit_session_id, cockpit_store, legacy_ids, verified_owner
+from .cockpit_sessions import (
+    checked_id as cockpit_session_id, cockpit_store, legacy_ids, previous_owner, verified_owner,
+)
 from ..runtime.session import TurnContext, AgentSession as WebSession
 
 
@@ -1903,10 +1905,11 @@ def _session_key(session_id: Optional[str]) -> str:
     raw = str(session_id or "").strip()
     owner = mal_account.account()
     if not owner:
-        if raw.startswith("mal:"):
+        if raw.startswith(("mal:", "mal-tenant:")):
             raise HTTPException(400, "无效的会话 ID")
         return raw[:128]
-    prefix = f"mal:{owner}:"
+    tenant = mal_account.tenant_id()
+    prefix = f"mal:{owner}:" if not tenant else f"mal-tenant:{tenant.encode().hex()}:{owner}:"
     # Some helpers pass an already normalized key, others pass the public ID.
     return prefix + raw.removeprefix(prefix)[:128]
 
@@ -3622,7 +3625,7 @@ def analysis360_handoff(req: Analysis360HandoffRequest) -> JSONResponse:
     """Store a card clause for 深度分析; the analysis page opens with the id."""
     from ..analysis360 import handoff as a360_handoff
     try:
-        handoff_id, context = a360_handoff.STORE.put(req.model_dump())
+        handoff_id, context = a360_handoff.STORE.put(req.model_dump(), owner_key=verified_owner().key())
     except a360_handoff.HandoffRejected as exc:
         raise HTTPException(400, str(exc)) from exc
     return JSONResponse({"id": handoff_id, "prompt": a360_handoff.visible_text(context)})
@@ -3631,12 +3634,13 @@ def analysis360_handoff(req: Analysis360HandoffRequest) -> JSONResponse:
 @app.get("/api/analysis360/handoff/{handoff_id}")
 def analysis360_handoff_get(handoff_id: str) -> JSONResponse:
     from ..analysis360 import handoff as a360_handoff
-    context = a360_handoff.STORE.get(handoff_id)
+    context = a360_handoff.STORE.get(handoff_id, owner_key=verified_owner().key())
     if context is None:
         raise HTTPException(404, "深度分析交接已失效，请回到卡片重新点击“深度分析”")
     return JSONResponse({"id": handoff_id, "kind": context["kind"],
                          "prompt": a360_handoff.visible_text(context),
-                         "clause": context["clause"], "card": context["card"], "period": context["period"]})
+                         "clause": context["clause"], "card": context["card"], "period": context["period"]},
+                        headers=_NO_STORE_HEADERS)
 
 
 def _chat_response(req: ChatRequest):
@@ -3647,7 +3651,7 @@ def _chat_response(req: ChatRequest):
     prompt = f"{scope_text}\n\n用户问: {message}" if scope_text else message
     if req.analysis360_handoff:
         from ..analysis360 import handoff as a360_handoff
-        context = a360_handoff.STORE.get(req.analysis360_handoff)
+        context = a360_handoff.STORE.get(req.analysis360_handoff, owner_key=verified_owner().key())
         if context is None:
             raise HTTPException(400, "深度分析交接已失效，请回到卡片重新点击“深度分析”")
         session = _ensure_analysis360_session(req.session_id, context)
@@ -3681,16 +3685,23 @@ def chat(req: ChatRequest):
 
 
 ANALYSIS360_HISTORY_DIR = Path("dataset/analysis360-history")
-def _cockpit_history_target(request: Request, session_id: Optional[str] = None):
-    owner = verified_owner(request)
+def _cockpit_history_target(session_id: Optional[str] = None):
+    owner = verified_owner()
     if session_id is not None:
         cockpit_session_id(session_id)
+    previous = previous_owner(owner)
     store = cockpit_store()
     legacy_root = project_path(STATE.cwd or os.getcwd(), ANALYSIS360_HISTORY_DIR)
-    for old_id in legacy_ids(owner):
-        if session_id is None or old_id == session_id:
-            store.import_legacy(owner, old_id, legacy_root)
-    return owner, store
+    for target in (owner, previous):
+        if target is None:
+            continue
+        for old_id in legacy_ids(target):
+            if session_id is None or old_id == session_id:
+                store.import_legacy(target, old_id, legacy_root)
+    if session_id and previous and store.get(owner, session_id) is None and store.get(previous, session_id):
+        # Continue the explicitly assigned PG row in place. New IDs always use the account.
+        return previous, store, None
+    return owner, store, previous
 
 
 def _cockpit_text_messages(messages: list[dict]) -> list[dict]:
@@ -3727,14 +3738,14 @@ class Analysis360HistoryRequest(BaseModel):
 
 
 @app.get("/api/analysis360/history")
-def list_analysis360_history(request: Request) -> JSONResponse:
-    owner, store = _cockpit_history_target(request)
-    return JSONResponse({"conversations": store.list(owner)}, headers=_NO_STORE_HEADERS)
+def list_analysis360_history() -> JSONResponse:
+    owner, store, previous = _cockpit_history_target()
+    return JSONResponse({"conversations": store.list(owner, previous)}, headers=_NO_STORE_HEADERS)
 
 
 @app.get("/api/analysis360/history/{session_id}")
-def get_analysis360_history(session_id: str, request: Request) -> JSONResponse:
-    owner, store = _cockpit_history_target(request, session_id)
+def get_analysis360_history(session_id: str) -> JSONResponse:
+    owner, store, _ = _cockpit_history_target(session_id)
     record = store.get(owner, session_id)
     if not record or record["archived_at"]:
         raise HTTPException(404, "未找到该 360 会话")
@@ -3747,15 +3758,15 @@ def get_analysis360_history(session_id: str, request: Request) -> JSONResponse:
 
 
 @app.post("/api/analysis360/history/{session_id}/archive")
-def archive_analysis360_history(session_id: str, request: Request) -> JSONResponse:
-    owner, store = _cockpit_history_target(request, session_id)
+def archive_analysis360_history(session_id: str) -> JSONResponse:
+    owner, store, _ = _cockpit_history_target(session_id)
     store.archive(owner, session_id)
     return JSONResponse({"ok": True, "id": session_id})
 
 
 @app.post("/api/analysis360/history")
-def save_analysis360_history(req: Analysis360HistoryRequest, request: Request) -> JSONResponse:
-    owner, store = _cockpit_history_target(request, req.session_id)
+def save_analysis360_history(req: Analysis360HistoryRequest) -> JSONResponse:
+    owner, store, _ = _cockpit_history_target(req.session_id)
     try:
         snapshot = bounded_agentkit({"turns": req.turns})
     except ValueError as error:
@@ -3780,19 +3791,20 @@ def _restore_cockpit_runtime(session, record) -> None:
         session._pending_sibling_results = runtime.get("pending_siblings", [])
 
 
-def _cockpit_turn_stream(request: Request, session_id: str, generate, *, direct: bool = False, handoff=None):
-    owner, store = _cockpit_history_target(request, session_id)
+def _cockpit_turn_stream(session_id: str, generate, *, direct: bool = False, handoff=None):
+    owner, store, _ = _cockpit_history_target(session_id)
     record = store.get(owner, session_id)
     if record and record["archived_at"]:
         raise HTTPException(404, "未找到该 360 会话")
     if record is None and not (direct or handoff):
         raise HTTPException(403, "请在 Cockpit 中打开或新建会话")
-    key = owner.key(session_id)
+    principal = verified_owner()
+    key = principal.key(session_id)
     saved_handoff = record["runtime"].get("handoff") if record else handoff
     session = _build_cockpit_analysis_session(key, saved_handoff)
     session.registered_source.allow_queries = handoff is None
     try:
-        slot, lease, turn_id, ticket, cancel = _begin_turn("cockpit", key, principal_session_id=owner.key())
+        slot, lease, turn_id, ticket, cancel = _begin_turn("cockpit", key, principal_session_id=principal.key())
     except HTTPException as error:
         return _turn_guard_json_response(error)
 
@@ -3832,22 +3844,21 @@ def _cockpit_turn_stream(request: Request, session_id: str, generate, *, direct:
 
 
 @app.post("/api/analysis360/chat")
-def analysis360_chat(req: ChatRequest, request: Request):
+def analysis360_chat(req: ChatRequest):
     session_id = cockpit_session_id(req.session_id)
     message = (req.message or "").strip()
     if not message:
         raise HTTPException(400, "empty message")
     if req.analysis360_handoff:
-        verified_owner(request)
         from ..analysis360 import handoff as a360_handoff
-        handoff = a360_handoff.STORE.get(req.analysis360_handoff)
+        handoff = a360_handoff.STORE.get(req.analysis360_handoff, owner_key=verified_owner().key())
         if handoff is None:
             raise HTTPException(400, "深度分析交接已失效，请回到卡片重新点击“深度分析”")
-        return _cockpit_turn_stream(request, session_id, lambda session: session.generate_turn(
+        return _cockpit_turn_stream(session_id, lambda session: session.generate_turn(
             a360_handoff.opening_message(handoff), a360_handoff.visible_text(handoff)), handoff=handoff)
     scope_text = _handoff_scope_text(req.scope)
     prompt = f"{scope_text}\n\n用户问: {message}" if scope_text else message
-    return _cockpit_turn_stream(request, session_id, lambda session: _with_scope_ack(
+    return _cockpit_turn_stream(session_id, lambda session: _with_scope_ack(
         req.scope, session.generate_turn(prompt, req.visible_user_text)), direct=req.analysis360_direct)
 
 
@@ -3873,7 +3884,7 @@ def choice(req: ChoiceRequest):
 
 
 @app.post("/api/analysis360/choice")
-def analysis360_choice(req: ChoiceRequest, request: Request):
+def analysis360_choice(req: ChoiceRequest):
     session_id = cockpit_session_id(req.session_id)
     ids, labels = req.normalized()
 
@@ -3882,14 +3893,14 @@ def analysis360_choice(req: ChoiceRequest, request: Request):
             raise HTTPException(409, "没有待处理的澄清问题")
         return session.continue_with_choice(ids, labels)
 
-    return _cockpit_turn_stream(request, session_id, continue_choice)
+    return _cockpit_turn_stream(session_id, continue_choice)
 
 
 @app.post("/api/analysis360/ontology/subgraph")
-def cockpit_ontology_subgraph(req: OntologySubgraphRequest, request: Request):
+def cockpit_ontology_subgraph(req: OntologySubgraphRequest):
     from ..analysis360.ontology import REPOSITORY_ID, load_config, visual_subgraph
 
-    verified_owner(request)
+    verified_owner()
     cockpit_session_id(req.session_id)
     if req.repository_id and req.repository_id != REPOSITORY_ID:
         raise HTTPException(409, "本体实体与当前 Cockpit 本体库不一致")

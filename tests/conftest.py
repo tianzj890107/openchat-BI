@@ -14,9 +14,11 @@ class MemoryCockpitStore:
     def __init__(self):
         self.rows = {}
 
-    def list(self, owner):
+    def list(self, owner, previous=None):
         return [{"id": sid, "title": row["title"]} for (candidate, sid), row in self.rows.items()
-                if candidate == owner and not row["archived_at"]]
+                if not row["archived_at"] and (
+                    candidate == owner or (candidate == previous and (owner, sid) not in self.rows)
+                )]
 
     def get(self, owner, sid, connection=None):
         return deepcopy(self.rows.get((owner, sid)))
@@ -58,7 +60,9 @@ def cockpit_sessions(monkeypatch):
     from bi_agent.web.cockpit_sessions import CockpitOwner, CockpitSessionStore
     from bi_agent.web.conversation_pg import PgConfig, _connect
 
-    monkeypatch.setenv("COCKPIT_SESSION_GATEWAY_SECRET", "test-only-key")
+    monkeypatch.delenv("MAL_ACCOUNT_GATEWAY_SECRET", raising=False)
+    monkeypatch.delenv("COCKPIT_TENANT_ID", raising=False)
+    monkeypatch.delenv("COCKPIT_LEGACY_ACCOUNT_MAP", raising=False)
     monkeypatch.delenv("COCKPIT_LEGACY_OWNER_MAP", raising=False)
     socket = os.environ.get("COCKPIT_TEST_PG_SOCKET", "")
     if socket:
@@ -72,6 +76,4 @@ def cockpit_sessions(monkeypatch):
     else:
         store = MemoryCockpitStore()
     monkeypatch.setattr(web, "cockpit_store", lambda: store)
-    return store, CockpitOwner("alpha", "alice"), {
-        "X-User-Id": "alice", "X-Tenant-Id": "alpha", "X-Cockpit-Identity-Key": "test-only-key",
-    }
+    return store, CockpitOwner("default", "mal:364"), {"X-User-Account": "364"}

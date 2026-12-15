@@ -81,7 +81,7 @@ class HandoffStore:
         self._items = {}
         self._lock = threading.Lock()
 
-    def put(self, payload):
+    def put(self, payload, *, owner_key: str):
         context = normalise(payload)
         handoff_id = secrets.token_urlsafe(18)
         now = time.time()
@@ -90,12 +90,12 @@ class HandoffStore:
                 self._items.pop(key, None)
             while len(self._items) >= MAX_ITEMS:
                 self._items.pop(next(iter(self._items)))
-            self._items[handoff_id] = (now, context)
+            self._items[owner_key, handoff_id] = (now, context)
         return handoff_id, context
 
-    def get(self, handoff_id):
+    def get(self, handoff_id, *, owner_key: str):
         with self._lock:
-            entry = self._items.get(str(handoff_id or ""))
+            entry = self._items.get((owner_key, str(handoff_id or "")))
         if not entry or time.time() - entry[0] > TTL_SECONDS:
             return None
         return entry[1]

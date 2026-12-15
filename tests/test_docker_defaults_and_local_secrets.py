@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import hashlib
 import os
 import re
 import subprocess
@@ -11,6 +12,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+DOCKERFILE_DEPS = (ROOT / "Dockerfile.deps").read_text(encoding="utf-8")
+GITLAB_CI = (ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
 GITIGNORE = (ROOT / ".gitignore").read_text(encoding="utf-8")
 DOCKERIGNORE = (ROOT / ".dockerignore").read_text(encoding="utf-8")
 
@@ -82,6 +85,27 @@ def assignments(text: str) -> dict[str, str]:
 
 
 class DockerDefaultsAndLocalSecretsTests(unittest.TestCase):
+    def test_business_image_uses_swr_dependency_base_without_network_install(self) -> None:
+        lock_hash = hashlib.sha256(
+            (ROOT / "requirements-docker.lock").read_bytes(),
+        ).hexdigest()[:12]
+        expected = (
+            "swr.cn-east-3.myhuaweicloud.com/release/"
+            f"eimosp-ontology-agentic-analytics-deps:deps-{lock_hash}"
+        )
+        self.assertRegex(DOCKERFILE, rf"(?m)^ARG BASE_IMAGE={re.escape(expected)}$")
+        self.assertNotIn("mirrors.aliyun.com", DOCKERFILE)
+        self.assertNotIn("mirrors.aliyun.com", DOCKERFILE_DEPS)
+        self.assertNotIn("pip install --no-cache-dir --retries", DOCKERFILE)
+        self.assertRegex(
+            DOCKERFILE,
+            r"python -m pip install [^\n]*--no-index[^\n]*--no-build-isolation[^\n]*'\.\[web\]'",
+        )
+        self.assertNotIn("mirrors.aliyun.com", GITLAB_CI)
+        self.assertIn("PIP_NO_INDEX", GITLAB_CI)
+        self.assertIn("--no-index", GITLAB_CI)
+        self.assertIn("--no-build-isolation", GITLAB_CI)
+
     def test_dockerfile_contains_all_fixed_non_secret_defaults(self) -> None:
         actual = assignments(DOCKERFILE)
         for name, value in NON_SECRET_DEFAULTS.items():

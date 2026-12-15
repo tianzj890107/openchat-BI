@@ -95,7 +95,7 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 1. 为联调服务配置现有会话 PostgreSQL（`CONVERSATION_PG_*` 或环境已有的会话配置），确保会话使用的 schema 已存在。
 2. 在同一套环境配置下从仓库根目录运行 `python -m scripts.seed_cockpit_component_results`，将原型样例写入独立结果表 `bi_agent_cockpit_component_results`。样例写入 `prototype` 数据集，脚本可以重复运行。
-3. 按常规方式启动联调服务。程序内的 `READ_DATASET` 固定为 `prototype`。[联调样例](fixtures/cockpit-component-prototype.json)中每个 `requests[].request` 都可以发送到此接口。其 `payload` 对应 `payloads` 下的预期响应数据。
+3. 按常规方式启动联调服务。程序内的 `READ_DATASET` 默认读取 `published`（夜间卡片生成结果）；`prototype` 仅保留为原型样例数据集，与正式读取隔离。[联调样例](fixtures/cockpit-component-prototype.json)中每个 `requests[].request` 都可以发送到此接口。其 `payload` 对应 `payloads` 下的预期响应数据。
 
 | 卡片 | 联调 `cardId` |
 | --- | --- |
@@ -155,16 +155,21 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
 
 ### 夜间卡片生成和写库
 
+本作业的发布阶段使用专用账号上下文，与 [交互入口传入的账号](mal-user-account.md) 分开。作业读取已有证据文件，业务取数若在独立进程完成，需由取数端对 MAL 请求设置对应账号。
+
 作业按视角和日期区间消费一份业务证据快照。当前从本地的总裁／产品部本体工作簿及两份 V1.6 需求说明书加载定义。指标或明细快照由业务取数侧准备，生成任务与结果库连接各自独立。
 
-| V1.6 场景 | 首批发布项 |
+| V1.6 场景 | 发布项 |
 | --- | --- |
 | HOME-01 增长风险 | `growth-summary`、`growth-insight`、`market-region-growth`、`market-share` |
+| HOME-02 转化风险 | `conversion-summary`、`conversion-insight`、`opportunity-conversion-details`、`opportunity-loss-details` |
+| OV-01 问题概览 | `sales-shipment-summary`、`overview-risks` |
+| OPP-01/02/03 商机 | `opportunity-order-delivery-analysis`（商机节点）、三个客户总结 |
+| ORD-01 价格 / ORD-02 结构 | `opportunity-order-delivery-analysis`（订单节点）、三张价格趋势、三张结构变化 |
+| DEL-01 产销协同 | `opportunity-order-delivery-analysis`（交付节点）、`plan-deviation-summary`、`capacity-deviation-summary` |
 | DEL-02 收入确认 | `recognition-unplanned-ship`、`plan-deviation` |
 
-收入确认总结随 `data.datasets.table` 返回按滞留天数降序的未按计划出货 TOP10。统计全量未按计划出货订单及影响金额，明细只截取展示所需的前十项。金额计划偏差以月、型号和客户为粒度计算，月内的正负差额分别累加。计划偏差率的等级边界在本体中仍待确认，折线展示金额事实。
-
-首页风险组与交付风险组分别依赖 HOME-02 和 DEL-01 的证据，首批优先发布可以完整生成的独立组件。V1.6 与现有接口的对应关系见 `bi_agent/cockpit/component_workbooks.py`。
+两个视角（`总裁视角`、`产品部视角`）共用同一套生成器，38 条 AI 分析需求对应 24 个 `cardId`、26 个查询范围。视角差异与阈值边界说明见 [储小策 V1.6 卡片生成说明](../../docs/specs/chuxiaoce-v16-component-publisher.md)。全部风险等级、阈值和事实由程序计算；推新系统类/新产品的缺失分档、合同签订整卡 L1–L4、仅因严重超期触发的平均转化周期均不补造等级，展示事实并标记待评估。
 
 #### 业务证据快照
 
@@ -183,6 +188,7 @@ PDT 完整地址为 `http://pdt-dev.eimos.com/api/ontology-agentic-analytics/api
   订单提供 `order_id`、`customer`、`name`、`region`、`department`、`application`、`product_type`、`model`、`planned_mwh`、`planned_date`、`pending_yuan`、`salesperson`。
   计划记录提供 `month`（`YYYY-MM`）、`model`、`customer`、`actual_yuan`、`target_yuan`。
   月份须覆盖筛选范围截至观察日的全部月份。有证据的零值可以传 0，未完成取数的场景应视为作业失败。
+- 全部 V1.6 场景所需的新增片段（均可选）：`growth.coverage_breakdown`、`growth.launch`、`conversion`、`customers`、`targets`、`orders`、`shipments`、`coordination`，以及 `delivery.previous_pending_yuan`。字段与校验规则见上述生成说明文档和 `bi_agent/cockpit/component_evidence.py`。
 
 ```bash
 # 生成预览，适合对接取数样例
@@ -195,4 +201,4 @@ python -m scripts.publish_cockpit_components --evidence /path/to/evidence.json -
 python -m scripts.publish_cockpit_components --evidence /path/to/evidence.json --publish --result-dsn-file /path/to/test.dsn
 ```
 
-可用 `--workbook-dir` 指定四份输入工作簿的位置，`--model` 接入已有分析模型，对增长证据及候选根因排序筛选。发布前先完成整份快照的生成和校验，随后通过 `publish_components` 事务写入 `published`。前端当前继续查询 `prototype`，已生成结果需完成验收后再切正式读数据集。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。
+可用 `--workbook-dir` 指定四份输入工作簿的位置，`--model` 接入已有分析模型，对增长证据及候选根因排序筛选。发布前先完成整份快照的生成和校验，随后通过 `publish_components` 事务写入 `published`。前端读取默认使用 `published` 数据集，`prototype` 数据不再参与正式读取。正式数据由部署入口按用户和视角授权，`viewpoint.value` 仅参与查询范围匹配。

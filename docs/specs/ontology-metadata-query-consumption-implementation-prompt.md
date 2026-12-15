@@ -18,7 +18,7 @@ P1 之后"这是哪个对象"已经由本体服务确权；但"按名字检索�
 * `Ontology-EntityDescribe` 的业务属性 → `find_related(kind, code, depth=1)`
   （`expand-ontology-context` 图邻域遍历）。
 
-而 `API/本体元数据查询API-WIP.md` 已经把三条分页查询写清楚了：`POST /api/v1/analysis/meta/query`
+而 `API/received/ontology/本体元数据查询API-WIP.md` 已经把三条分页查询写清楚了：`POST /api/v1/analysis/meta/query`
 + `analysisConfig.vertex` + `commonConfig.filters`（`label LIKE` / `LEContainATT` 边）
 + `sorts` + `pagination`。
 
@@ -36,7 +36,7 @@ P1 之后"这是哪个对象"已经由本体服务确权；但"按名字检索�
 
 1. `docs/specs/ontology-metadata-query-consumption.md`（本批 Spec，逐节读完，§4 与 §6 是重点）
 2. `tests/test_ontology_metadata_query_consumption_red.py`（红测 = 验收标准）
-3. `API/本体元数据查询API-WIP.md`：§获取指标树、§获取维度树、§获取指标关联的维度列表、
+3. `API/received/ontology/本体元数据查询API-WIP.md`：§获取指标树、§获取维度树、§获取指标关联的维度列表、
    §获取逻辑实体关联的业务属性（请求体与响应体 mock 都在里面）
 4. 生产代码：
    - `bi_agent/tools/remote_ontology_tools.py`：`_make_metric`、`_make_query`、
@@ -126,7 +126,7 @@ fetch_entity_attributes(client, *, entity_code) -> list[dict]  # BusinessAttribu
 
 ### 3.4 文档同步
 
-更新 `API/系统接口调用与代码统计.md`：指标树 / 维度树 / 业务属性三个查询的调用点。
+更新 `API/internal/系统接口调用与代码统计.md`：指标树 / 维度树 / 业务属性三个查询的调用点。
 
 ### 3.5 明确不做
 

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 import hashlib
-import hmac
 import json
 import logging
 import os
@@ -15,8 +14,9 @@ from pathlib import Path
 import re
 from threading import Lock
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 
+from .. import mal_account
 from . import conversation_pg
 
 
@@ -34,16 +34,30 @@ class CockpitOwner:
         return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def verified_owner(request: Request) -> CockpitOwner:
-    secret = os.environ.get("COCKPIT_SESSION_GATEWAY_SECRET", "")
-    proof = request.headers.get("X-Cockpit-Identity-Key", "")
-    tenant = request.headers.get("X-Tenant-Id", "").strip()
-    user = request.headers.get("X-User-Id", "").strip()
-    if not secret or not hmac.compare_digest(secret.encode(), proof.encode()) or not all(
-        value and len(value) <= 128 for value in (tenant, user)
-    ):
-        raise HTTPException(401, "请通过已登录的 Cockpit 入口访问")
-    return CockpitOwner(tenant, user)
+def verified_owner() -> CockpitOwner:
+    # Only AccountMiddleware decides which account was supplied by the host.
+    account = mal_account.account()
+    if not account:
+        raise HTTPException(400, "缺少 X-User-Account")
+    # Keep numeric legacy user IDs separate even when the digits coincide.
+    return CockpitOwner(mal_account.tenant_id() or "default", f"mal:{account}")
+
+
+def previous_owner(owner: CockpitOwner) -> CockpitOwner | None:
+    """Explicit, tenant-local aliases for existing PG rows. Never infer from request IDs."""
+    path = os.getenv("COCKPIT_LEGACY_ACCOUNT_MAP")
+    if not path:
+        return None
+    mapping = _legacy_record(Path(path))
+    aliases = mapping.get(owner.tenant_id, {}) if isinstance(mapping, dict) else None
+    if not isinstance(aliases, dict) or any(
+        not re.fullmatch(r"[0-9]+", account) or not isinstance(old, str)
+        or not old.strip() or old != old.strip() or len(old) > 128 or old.startswith("mal:")
+        for account, old in aliases.items()
+    ) or len(set(aliases.values())) != len(aliases):
+        raise HTTPException(503, "Cockpit 旧账号归属映射无效")
+    old = aliases.get(owner.user_id.removeprefix("mal:"))
+    return CockpitOwner(owner.tenant_id, old) if old else None
 
 
 def checked_id(value: str | None) -> str:
@@ -92,11 +106,18 @@ class CockpitSessionStore:
                     ON {self.table} (tenant_id, user_id, updated_at DESC) WHERE archived_at IS NULL""")
             self._ready = True
 
-    def list(self, owner: CockpitOwner):
+    def list(self, owner: CockpitOwner, previous: CockpitOwner | None = None):
+        # A current row (even if archived) shadows a legacy row with the same ID.
         with self._connection() as connection:
-            rows = connection.execute(f"""SELECT session_id, title, updated_at FROM {self.table}
-                WHERE tenant_id = %s AND user_id = %s AND archived_at IS NULL
-                ORDER BY updated_at DESC, session_id LIMIT 40""", (owner.tenant_id, owner.user_id)).fetchall()
+            rows = connection.execute(f"""SELECT s.session_id, s.title, s.updated_at FROM {self.table} s
+                WHERE s.tenant_id = %s AND s.archived_at IS NULL
+                  AND (s.user_id = %s OR (s.user_id = %s AND NOT EXISTS (
+                      SELECT 1 FROM {self.table} newer
+                      WHERE newer.tenant_id = s.tenant_id AND newer.user_id = %s
+                        AND newer.session_id = s.session_id)))
+                ORDER BY s.updated_at DESC, s.session_id LIMIT 40""",
+                (owner.tenant_id, owner.user_id, previous.user_id if previous else None,
+                 owner.user_id)).fetchall()
         return [{"id": row[0], "title": row[1], "updated": row[2].isoformat()} for row in rows]
 
     def get(self, owner: CockpitOwner, session_id: str, connection=None):

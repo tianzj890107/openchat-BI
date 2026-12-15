@@ -129,11 +129,7 @@
   写入 `changelog_11_16_11_20.md`）；下周文件不存在时按上一条直接创建。周文件正文覆盖
   周一至周五，周末变更以实际日期标注并入下周文件，不得留在上一周文件里。
 
-执行 changelog 任务前，先读取：
-
-- `changelog/` 下已有周记录，了解历史功能和记录格式；
-- 当前周文件（例如 `changelog/changelog_9_7_11.md`）；
-- 相关 Git 提交和最终代码状态，核对完成范围。
+维护周记录时核对本周文件、相关提交及最终差异。补建、跨周延续或需要核实历史时，再查对应周。
 
 如果当周文件不存在，创建 `changelog/changelog_M_D-D.md`，并沿用现有格式：
 
@@ -184,14 +180,7 @@
 
 ## Git 推送与部署规则
 
-- 分支模型、PR 合并流程与 release / hotfix 机制见 `docs/git-branch-workflow.md`；若与本节冲突，以本节为准。
-- 完成代码修改并验证通过后，默认交付方式是提交并 push 到 GitLab 上与本地同名的临时分支（`git push gitlab <branch>`，分支为 `feature/*`、`bugfix/*`、`hotfix/*`）；`master` 是唯一发布主线，merge 到 `master` 需要 `tianzijing` code review 后单独发起 Merge Request。
-- `main` 已退役并删除，禁止重新创建、不得 push、不得作为 Merge Request 的 source/target；`master` 是唯一发布主线，普通开发不得直接 push `master`。
-- 默认禁止部署、服务器同步、服务重启和服务器配置修改。
-- 只有用户在当前任务中明确要求部署时，才能执行部署。
-- 历史任务中的部署授权不得延续。
-- “完成”“修复”“验收通过”等表述不构成部署授权。
-- 用户明确要求“不部署”时，不得执行任何服务器写操作。
+- 分支、推送与部署遵循文首规则和任务动作映射。与 `docs/git-branch-workflow.md` 冲突时，以本文件为准。明确要求不部署时，禁止任何服务器写操作。
 - push 前检查当前分支、remote、upstream、工作区和待提交文件。
 - 禁止 force push，禁止提交 secret、`.env`、用户数据和运行产物。
 - 如果 push 会自动触发部署，应先停止并报告，不得通过 push 间接部署。
