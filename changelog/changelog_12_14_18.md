@@ -37,6 +37,10 @@
 
 - 2026-12-15，`POST /api/cockpit/ai-components/query` 在并发加载多张卡片时偶发连接超时返回 `503 / 10006`（实测约 3.17s，命中 PG `connect_timeout=3`；顺序请求与直连数据库均正常）。卡片读取副本将连接超时提高到 10 秒，并在 `OperationalError`/`InterfaceError` 时重试一次；表不存在等其他数据库错误仍立即返回 10006。
 - 验证：`tests/test_cockpit_component_results.py` 新增重试与读超时用例，组件测试 45 项通过、7 项数据库测试跳过。
+
+## GitLab CI 离线安装绕过公网构建依赖
+
+- 2026-12-15，master 流水线 4706 的 `unit-tests` 在 `pip install -e . --no-deps` 阶段失败：pip 构建隔离去 `mirrors.aliyun.com` 拉取 `setuptools>=68.0` 超时。`.gitlab-ci.yml` 改为 `--no-build-isolation`，直接使用镜像预装的构建工具与依赖，不再访问外网。
 - 2026-12-15，新增 `docs/specs/chuxiaoce-v16-acceptance-and-next-steps.md`，按总裁视角 38 条需求记录验收结果、10 组反例与联调条件。双视角 52 个范围在内存替代数据库时回读一致，实际数据、权限及 PostgreSQL 端到端验收仍待完成。
 
 ## PDT 本体权限账号透传补齐
