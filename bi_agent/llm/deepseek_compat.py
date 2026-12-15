@@ -67,8 +67,16 @@ def create_stream(client, kwargs, *, deepseek=False):
             status = getattr(exc, "status_code", None)
             if status != 400 and (status is not None or not re.search(r"\b400\b", message)):
                 raise
+            # LiteLLM/DeepSeek word this protocol error differently across
+            # versions ("must be passed back", "must be provided", "is
+            # required", "missing"...). Any 400 naming reasoning content is the
+            # same replay problem and is safe to repair the same way.
             requires_reasoning = "reasoning content" in message and any(
-                term in message for term in ("passed back", "not passed", "missing", "required")
+                term in message
+                for term in (
+                    "passed", "pass back", "not passed", "returned", "return back",
+                    "provided", "provide", "missing", "required", "must",
+                )
             )
             rejects_parameters = any(
                 term in message
